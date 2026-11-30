@@ -1,0 +1,86 @@
+# Safety Model
+
+## 1. Enforcement boundary
+
+The Rust application core is the enforcement boundary. Prompts, AGENTS.md, MCP tool descriptions, client-side dialogs, and package knowledge data are not trusted enforcement mechanisms.
+
+Every mutation must pass through the same policy service regardless of whether it originates from CLI, MCP, or a future GUI.
+
+## 2. Modes
+
+- **Inspect:** read-only discovery, inventory, permissions, and APK analysis.
+- **Plan:** create a deterministic reviewable plan; no mutation.
+- **Approve:** record explicit approval bound to plan, device identity, and operations.
+- **Execute:** run only approved operations after precondition checks.
+- **Verify:** inspect the device again and compare actual with expected state.
+- **Recover:** offer only supported inverse operations whose prerequisites still hold.
+
+Default mode is Inspect. There is no implicit auto-clean mode.
+
+## 3. Risk tiers
+
+| Tier | Meaning | Required treatment |
+|---|---|---|
+| R0 — Read-only | Observation and analysis | No mutation approval. |
+| R1 — Low | Reversible, narrowly scoped change | Explicit plan approval. |
+| R2 — Medium | Feature-affecting or OEM-sensitive change | Operation-level approval and compatibility evidence. |
+| R3 — High | Uninstall-for-user, sensitive permission/AppOps changes, uncertain impact | Separate explicit approval immediately before execution; show consequences and recovery limits. |
+| Blocked | Unsupported or prohibited | Reject in core; no override. |
+
+Risk is contextual. A package is not globally safe to disable across all devices and OS versions.
+
+## 4. Prohibited initial-scope operations
+
+- Root escalation or root as a product prerequisite.
+- System partition writes, firmware flashing, bootloader changes.
+- Automatic deletion of app data, cache wiping, or package data reset.
+- Arbitrary shell/script execution supplied by knowledge packs or AI output.
+- Silent enabling of TCP/IP ADB or leaving debugging ports exposed.
+- Bulk uninstall without per-operation review.
+- Treating unknown packages as safe.
+- Guaranteed full app-data backup or restoration claims.
+
+## 5. Approval binding
+
+An approval record binds to:
+- unique plan ID and immutable plan digest;
+- selected device identity and current session;
+- exact package/component identifiers and operation parameters;
+- risk tier and displayed consequence summary;
+- approving user action and timestamp;
+- expiry and invalidation conditions.
+
+Approval is invalidated if device identity, package version/state, or relevant preconditions change. The executor revalidates before each batch.
+
+MCP elicitation may be used when supported. Clients without it must use a CLI approval fallback. Tool invocation itself is not approval.
+
+## 6. Execution safeguards
+
+- Construct structured arguments; never concatenate untrusted text into shell commands.
+- Allowlist operations and validate every argument.
+- Use bounded batches with stop-on-unexpected-state behavior.
+- Apply timeouts and cancellation; record command outcome.
+- Do not continue after failed preconditions or unexpected verification.
+- Prevent target ambiguity when multiple devices are connected.
+- Avoid retries for non-idempotent actions unless current state proves safe.
+- Close sessions and never leave legacy TCP/IP debugging enabled by default.
+
+## 7. Unknowns and false positives
+
+Unknown package state is conservative and non-actionable by default. Heuristics, SDK signatures, and package relationships must include evidence, version, source, and confidence. A finding is not proof that an app is malicious or unnecessary.
+
+AI-generated explanations are summaries only. Action eligibility comes from deterministic inspection and trusted policy data.
+
+## 8. Recovery contract
+
+Store pre-change observations and supported inverse operations. Before recovery, confirm device identity and check current state. Report partial recovery honestly.
+
+Some permissions, AppOps, OEM settings, app data, and protected system state may not be readable or writable on every device. Label each field as observed/restorable, observed/not restorable, inferred, or inaccessible/unknown.
+
+A backup is not a full device image and does not replace the manufacturer's backup process.
+
+## 9. Untrusted inputs and audit
+
+Treat ADB output, package metadata, APK contents, filenames, imported lists, and remote repositories as untrusted. Validate schemas, sizes, and paths; reject traversal; never execute data-pack contents.
+
+Record device/session identity, scan evidence, source versions, plan digest, approval, operation start/end, outcome, verification, and recovery availability. Never log ADB pairing secrets, private keys, or unrelated personal data.
