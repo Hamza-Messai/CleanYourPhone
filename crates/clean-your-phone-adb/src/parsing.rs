@@ -104,10 +104,12 @@ pub fn parse_packages(input: &str) -> Result<Vec<AndroidPackage>, CleanYourPhone
 fn is_valid_package_name(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 255
-        && !value.starts_with('/')
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_'))
+        && value.split('.').all(|segment| {
+            !segment.is_empty()
+                && segment
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        })
 }
 
 fn is_user_path(path: &str) -> bool {
@@ -177,8 +179,17 @@ mod tests {
     }
 
     #[test]
-    fn ignores_invalid_package_names() {
-        let packages = parse_packages("package:/tmp/evil.apk=bad name\n").unwrap();
-        assert!(packages.is_empty());
+    fn rejects_empty_segments_and_invalid_package_names() {
+        let input = concat!(
+            "package:com..broken\n",
+            "package:.leading\n",
+            "package:trailing.\n",
+            "package:bad name\n",
+            "package:good.example_app\n",
+        );
+
+        let packages = parse_packages(input).unwrap();
+        assert_eq!(packages.len(), 1);
+        assert_eq!(packages[0].package_name, "good.example_app");
     }
 }

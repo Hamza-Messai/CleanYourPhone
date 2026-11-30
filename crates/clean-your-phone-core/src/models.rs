@@ -11,11 +11,14 @@ pub struct DeviceId(String);
 impl DeviceId {
     pub fn new(value: impl Into<String>) -> Result<Self, CleanYourPhoneError> {
         let value = value.into();
+        let valid_characters = value.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':' | b'?')
+        });
+
         if value.is_empty()
             || value.len() > 255
-            || value
-                .chars()
-                .any(|character| character.is_control() || character.is_whitespace())
+            || value.starts_with('-')
+            || !valid_characters
         {
             return Err(CleanYourPhoneError::InvalidDeviceId(value));
         }
@@ -121,13 +124,20 @@ mod tests {
             DeviceId::new("192.168.1.40:5555").unwrap().as_str(),
             "192.168.1.40:5555"
         );
+        assert_eq!(
+            DeviceId::new("????????????").unwrap().as_str(),
+            "????????????"
+        );
     }
 
     #[test]
-    fn rejects_empty_or_whitespace_serials() {
+    fn rejects_empty_or_unsafe_serials() {
         assert!(DeviceId::new("").is_err());
         assert!(DeviceId::new("device one").is_err());
         assert!(DeviceId::new("device\n").is_err());
+        assert!(DeviceId::new("--help").is_err());
+        assert!(DeviceId::new("../device").is_err());
+        assert!(DeviceId::new("设备").is_err());
     }
 
     #[test]
