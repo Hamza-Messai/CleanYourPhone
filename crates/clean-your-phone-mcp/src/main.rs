@@ -14,7 +14,7 @@ use rmcp::{
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-struct ListPackagesArgs {
+struct DeviceArgs {
     /// Exact serial returned by list_devices. Never use a display label as an identifier.
     serial: String,
 }
@@ -47,11 +47,29 @@ impl CleanYourPhoneMcp {
     }
 
     #[tool(
+        description = "Read allow-listed Android build and product properties for one explicitly selected device using the read-only getprop query."
+    )]
+    async fn inspect_device(
+        &self,
+        Parameters(args): Parameters<DeviceArgs>,
+    ) -> Result<CallToolResult, McpError> {
+        let device_id = DeviceId::new(args.serial)
+            .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
+
+        match self.inspection.inspect_device(&device_id).await {
+            Ok(info) => Ok(json_tool_result(&info)),
+            Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                "Device inspection failed: {error}"
+            ))])),
+        }
+    }
+
+    #[tool(
         description = "Read-only inventory of installed package names and observable APK paths for one explicitly selected device. This invokes only the Android package-list query; it does not modify the device."
     )]
     async fn list_installed_packages(
         &self,
-        Parameters(args): Parameters<ListPackagesArgs>,
+        Parameters(args): Parameters<DeviceArgs>,
     ) -> Result<CallToolResult, McpError> {
         let device_id = DeviceId::new(args.serial)
             .map_err(|error| McpError::invalid_params(error.to_string(), None))?;

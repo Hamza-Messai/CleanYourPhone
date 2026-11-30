@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case", tag = "event")]
 pub enum AuditEventKind {
     DeviceDiscoveryCompleted { reported_device_count: usize },
+    DeviceInspectionCompleted,
     PackageInventoryCompleted { package_count: usize },
 }
 

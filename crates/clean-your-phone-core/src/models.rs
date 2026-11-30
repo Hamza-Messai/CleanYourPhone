@@ -97,6 +97,28 @@ pub struct AndroidDevice {
     pub transport_id: Option<u64>,
 }
 
+/// Read-only Android build and product properties collected from getprop.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct AndroidDeviceInfo {
+    pub id: DeviceId,
+    pub api_level: Option<u32>,
+    pub android_release: Option<String>,
+    pub manufacturer: Option<String>,
+    pub model: Option<String>,
+    pub product: Option<String>,
+    pub device: Option<String>,
+    pub build_id: Option<String>,
+    pub build_fingerprint: Option<String>,
+    pub security_patch: Option<String>,
+}
+
+impl AndroidDeviceInfo {
+    /// Indicates whether the reported API level satisfies the requested minimum.
+    pub fn supports_minimum_api(&self, minimum_api: u32) -> bool {
+        self.api_level.is_some_and(|api_level| api_level >= minimum_api)
+    }
+}
+
 /// Approximate APK location classification, not a security verdict.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -144,6 +166,31 @@ mod tests {
     fn deserialization_cannot_bypass_device_id_validation() {
         let result = serde_json::from_str::<DeviceId>("\"invalid serial\"");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn api_support_requires_a_known_sufficient_level() {
+        let info = AndroidDeviceInfo {
+            id: DeviceId::new("test-device").unwrap(),
+            api_level: Some(32),
+            android_release: Some("12".to_owned()),
+            manufacturer: None,
+            model: None,
+            product: None,
+            device: None,
+            build_id: None,
+            build_fingerprint: None,
+            security_patch: None,
+        };
+
+        assert!(info.supports_minimum_api(30));
+        assert!(!info.supports_minimum_api(33));
+
+        let unknown = AndroidDeviceInfo {
+            api_level: None,
+            ..info
+        };
+        assert!(!unknown.supports_minimum_api(30));
     }
 
     #[test]

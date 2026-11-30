@@ -1,4 +1,7 @@
-use crate::{AuditEvent, AndroidDevice, AndroidPackage, CleanYourPhoneError, DeviceId};
+use crate::{
+    AndroidDevice, AndroidDeviceInfo, AndroidPackage, AuditEvent, AuditRecord,
+    CleanYourPhoneError, DeviceId,
+};
 use async_trait::async_trait;
 
 /// Read-only device access required by the initial application layer.
@@ -7,6 +10,11 @@ use async_trait::async_trait;
 #[async_trait]
 pub trait DeviceBackend: Send + Sync {
     async fn list_devices(&self) -> Result<Vec<AndroidDevice>, CleanYourPhoneError>;
+
+    async fn inspect_device(
+        &self,
+        device_id: &DeviceId,
+    ) -> Result<AndroidDeviceInfo, CleanYourPhoneError>;
 
     async fn list_packages(
         &self,

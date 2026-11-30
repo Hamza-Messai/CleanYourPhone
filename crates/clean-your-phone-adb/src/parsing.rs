@@ -1,6 +1,6 @@
 use clean_your_phone_core::{
-    AndroidDevice, AndroidPackage, CleanYourPhoneError, DeviceConnectionState, DeviceId,
-    PackageOrigin,
+    AndroidDevice, AndroidDeviceInfo, AndroidPackage, CleanYourPhoneError,
+    DeviceConnectionState, DeviceId, PackageOrigin,
 };
 
 /// Parses the text output of `adb devices -l`.
@@ -63,6 +63,57 @@ pub fn parse_devices(input: &str) -> Result<Vec<AndroidDevice>, CleanYourPhoneEr
     }
 
     Ok(devices)
+}
+
+/// Parses the text output of `getprop` into an allow-listed set of device facts.
+pub fn parse_device_info(
+    device_id: &DeviceId,
+    input: &str,
+) -> AndroidDeviceInfo {
+    let mut info = AndroidDeviceInfo {
+        id: device_id.clone(),
+        api_level: None,
+        android_release: None,
+        manufacturer: None,
+        model: None,
+        product: None,
+        device: None,
+        build_id: None,
+        build_fingerprint: None,
+        security_patch: None,
+    };
+
+    for line in input.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        let Some(property) = line.strip_prefix('[') else {
+            continue;
+        };
+        let Some((key, raw_value)) = property.split_once("]: [") else {
+            continue;
+        };
+        let Some(value) = raw_value.strip_suffix(']') else {
+            continue;
+        };
+
+        let value = value.trim();
+        if value.is_empty() {
+            continue;
+        }
+
+        match key {
+            "ro.build.version.sdk" => info.api_level = value.parse().ok(),
+            "ro.build.version.release" => info.android_release = Some(value.to_owned()),
+            "ro.product.manufacturer" => info.manufacturer = Some(value.to_owned()),
+            "ro.product.model" => info.model = Some(value.to_owned()),
+            "ro.product.name" => info.product = Some(value.to_owned()),
+            "ro.product.device" => info.device = Some(value.to_owned()),
+            "ro.build.display.id" => info.build_id = Some(value.to_owned()),
+            "ro.build.fingerprint" => info.build_fingerprint = Some(value.to_owned()),
+            "ro.build.version.security_patch" => info.security_patch = Some(value.to_owned()),
+            _ => {}
+        }
+    }
+
+    info
 }
 
 /// Parses the text output of `pm list packages -f`.
@@ -159,6 +210,45 @@ mod tests {
         .unwrap();
 
         assert_eq!(devices[0].state, DeviceConnectionState::NoPermissions);
+    }
+
+    #[test]
+    fn parses_selected_device_properties_only() {
+        let device_id = DeviceId::new("test-device").unwrap();
+        let input = concat!(
+            "[ro.build.version.sdk]: [32]\n",
+            "[ro.build.version.release]: [12]\n",
+            "[ro.product.manufacturer]: [Xiaomi]\n",
+            "[ro.product.model]: [Redmi Note 9S]\n",
+            "[ro.product.name]: [curtana_global]\n",
+            "[ro.product.device]: [curtana]\n",
+            "[ro.build.display.id]: [V14.0.3.0.SJWMIXM]\n",
+            "[ro.build.fingerprint]: [Xiaomi/curtana_global/curtana:12/SKQ1/123:user/release-keys]\n",
+            "[ro.build.version.security_patch]: [2023-01-01]\n",
+            "[ro.serialno]: [private-serial-must-not-be-returned]\n",
+            "malformed property\n",
+        );
+
+        let info = parse_device_info(&device_id, input);
+        assert_eq!(info.api_level, Some(32));
+        assert_eq!(info.android_release.as_deref(), Some("12"));
+        assert_eq!(info.manufacturer.as_deref(), Some("Xiaomi"));
+        assert_eq!(info.model.as_deref(), Some("Redmi Note 9S"));
+        assert_eq!(info.build_id.as_deref(), Some("V14.0.3.0.SJWMIXM"));
+        assert!(info.supports_minimum_api(30));
+    }
+
+    #[test]
+    fn malformed_api_level_remains_unknown() {
+        let device_id = DeviceId::new("test-device").unwrap();
+        let info = parse_device_info(
+            &device_id,
+            "[ro.build.version.sdk]: [not-a-number]\n[ro.product.model]: []\n",
+        );
+
+        assert_eq!(info.api_level, None);
+        assert_eq!(info.model, None);
+        assert!(!info.supports_minimum_api(30));
     }
 
     #[test]

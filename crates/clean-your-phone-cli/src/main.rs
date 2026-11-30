@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use clean_your_phone_adb::AdbClient;
 use clean_your_phone_app::InspectionService;
-use clean_your_phone_core::{AndroidDevice, AndroidPackage, DeviceId};
+use clean_your_phone_core::{AndroidDevice, AndroidDeviceInfo, AndroidPackage, DeviceId};
 use serde::Serialize;
 
 #[derive(Debug, Parser)]
@@ -12,7 +12,7 @@ use serde::Serialize;
     name = "clean-your-phone",
     version,
     about = "Local-first Android debloating and privacy auditing",
-    long_about = "CleanYourPhone is currently in its read-only foundation phase. This CLI only provides host diagnostics, device discovery, and package inventory. It does not modify Android devices."
+    long_about = "CleanYourPhone is currently in its read-only foundation phase. This CLI only provides host diagnostics, device discovery, device-property inspection, and package inventory. It does not modify Android devices."
 )]
 struct Cli {
     /// Optional path to the official Android Debug Bridge executable.
@@ -33,6 +33,12 @@ enum Commands {
     Doctor,
     /// List devices known to the local ADB server.
     Devices,
+    /// Read allow-listed Android build and product properties.
+    DeviceInfo {
+        /// Exact serial shown by the devices command.
+        #[arg(long, value_name = "SERIAL")]
+        serial: String,
+    },
     /// List installed packages for one explicitly selected device (read-only).
     Packages {
         /// Exact serial shown by the devices command.
@@ -87,6 +93,18 @@ async fn main() -> Result<()> {
                 print_devices(&devices);
             }
         }
+        Commands::DeviceInfo { serial } => {
+            let device_id = DeviceId::new(serial).context("invalid device serial")?;
+            let info = inspection
+                .inspect_device(&device_id)
+                .await
+                .context("could not inspect Android device properties")?;
+            if cli.json {
+                print_json(&info)?;
+            } else {
+                print_device_info(&info);
+            }
+        }
         Commands::Packages { serial } => {
             let device_id = DeviceId::new(serial).context("invalid device serial")?;
             let packages = inspection
@@ -127,6 +145,27 @@ fn print_devices(devices: &[AndroidDevice]) {
             device.model.as_deref().unwrap_or("-")
         );
     }
+}
+
+fn print_device_info(info: &AndroidDeviceInfo) {
+    println!("Device serial: {}", info.id);
+    print_optional("Manufacturer", info.manufacturer.as_deref());
+    print_optional("Model", info.model.as_deref());
+    print_optional("Product", info.product.as_deref());
+    print_optional("Device codename", info.device.as_deref());
+    print_optional("Android release", info.android_release.as_deref());
+    print_optional("API level", info.api_level.map(|level| level.to_string()).as_deref());
+    print_optional("Build ID", info.build_id.as_deref());
+    print_optional("Security patch", info.security_patch.as_deref());
+    print_optional("Build fingerprint", info.build_fingerprint.as_deref());
+
+    if !info.supports_minimum_api(30) {
+        println!("Compatibility: Android 11 / API 30 support was not confirmed.");
+    }
+}
+
+fn print_optional(label: &str, value: Option<&str>) {
+    println!("{label}: {}", value.unwrap_or("unknown"));
 }
 
 fn print_packages(packages: &[AndroidPackage]) {

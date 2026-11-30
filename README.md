@@ -4,7 +4,7 @@
 
 CleanYourPhone helps users inspect Android devices, understand installed packages and privacy exposure, prepare explainable cleanup plans, approve changes, execute them safely through ADB, and verify the results.
 
-> **Project status:** Phase 1 — Rust Core Foundation is in progress. The current implementation is read-only: host ADB diagnostics, device discovery, and package inventory. No install, uninstall, disable, enable, permission mutation, reset, or other device-changing command is implemented.
+> **Project status:** Phase 1 — Rust Core Foundation is in progress. The current implementation is read-only: host ADB diagnostics, device discovery, selected Android build-property inspection, and package inventory. No install, uninstall, disable, enable, permission mutation, reset, or other device-changing command is implemented.
 
 ## Principles
 
@@ -28,9 +28,9 @@ CleanYourPhone helps users inspect Android devices, understand installed package
 
 - **clean-your-phone-core:** validated device/package models, read-only backend contracts, risk tiers, and centralized safety decisions.
 - **clean-your-phone-app:** shared inspection use cases and an in-memory, count-only audit log used by CLI and MCP.
-- **clean-your-phone-adb:** bounded, read-only adapter for official ADB.
-- **clean-your-phone:** CLI host diagnostics, device listing, and package inventory.
-- **clean-your-phone-mcp:** stdio MCP server exposing read-only device and package inspection tools.
+- **clean-your-phone-adb:** bounded, read-only adapter for official ADB, device build-property queries, and package inventory.
+- **clean-your-phone:** CLI host diagnostics, device listing, device-property inspection, and package inventory.
+- **clean-your-phone-mcp:** stdio MCP server exposing read-only device, property, and package inspection tools.
 
 ### CLI
 
@@ -39,10 +39,11 @@ From the repository root:
 ```sh
 cargo run -p clean-your-phone -- doctor
 cargo run -p clean-your-phone -- devices
+cargo run -p clean-your-phone -- device-info --serial <DEVICE_SERIAL>
 cargo run -p clean-your-phone -- packages --serial <DEVICE_SERIAL>
 ```
 
-Pass `--json` for machine-readable output or `--adb-path <PATH>` to select a specific ADB executable. The package inventory command uses the read-only Android package listing query.
+Pass `--json` for machine-readable output or `--adb-path <PATH>` to select a specific ADB executable. Device information is limited to an allow-list of Android build/product properties. Package inventory uses the read-only package listing query.
 
 ### MCP server
 
@@ -52,7 +53,7 @@ Run the stdio server with:
 cargo run -p clean-your-phone-mcp
 ```
 
-The server exposes `list_devices` and `list_installed_packages`. Set `CLEANYOURPHONE_ADB` to use a specific ADB executable. MCP protocol messages use stdout; diagnostics must use stderr.
+The server exposes `list_devices`, `inspect_device`, and `list_installed_packages`. Set `CLEANYOURPHONE_ADB` to use a specific ADB executable. MCP tool results provide structured JSON. Protocol messages use stdout; diagnostics must use stderr.
 
 ### Manual quality checks
 
@@ -68,9 +69,9 @@ The repository intentionally does not configure GitHub Actions CI workflows.
 
 ## Safety boundary
 
-The current code has no device mutation API. Package listing is read-only. The central policy classifies future operations by risk and distinguishes read-only actions, changes requiring explicit approval, and prohibited actions. The policy does not itself execute operations or turn an approval requirement into authorization.
+The current code has no device mutation API. Package listing and property inspection are read-only. The central policy classifies future operations by risk and distinguishes read-only actions, changes requiring explicit approval, and prohibited actions. A policy decision requiring approval is not an approval token and does not authorize execution.
 
-The in-memory audit trail records counts and timestamps only. It does not persist across process runs and omits package names, APK paths, and raw device serials.
+The in-memory audit trail records event counts and timestamps only. It does not persist across process runs and omits package names, APK paths, and raw device serials.
 
 Unknown packages must never be presumed safe. Future plans must explain evidence, confidence, compatibility, risk, expected effect, and rollback availability. The project does not promise that app data or every system setting can be backed up or restored.
 

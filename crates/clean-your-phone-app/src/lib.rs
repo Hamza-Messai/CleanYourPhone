@@ -9,8 +9,8 @@ use std::{
 };
 
 use clean_your_phone_core::{
-    AndroidDevice, AndroidPackage, AuditEvent, AuditEventKind, AuditRecord, AuditSink,
-    CleanYourPhoneError, DeviceBackend, DeviceId,
+    AndroidDevice, AndroidDeviceInfo, AndroidPackage, AuditEvent, AuditEventKind, AuditRecord,
+    AuditSink, CleanYourPhoneError, DeviceBackend, DeviceId,
 };
 
 /// In-memory append-only audit log for the current application process.
@@ -94,6 +94,19 @@ where
         Ok(devices)
     }
 
+    /// Reads an allow-listed set of Android build and product properties.
+    pub async fn inspect_device(
+        &self,
+        device_id: &DeviceId,
+    ) -> Result<AndroidDeviceInfo, CleanYourPhoneError> {
+        let info = self.backend.inspect_device(device_id).await?;
+        self.audit.append(AuditEvent {
+            occurred_at_unix_ms: current_unix_time_ms(),
+            kind: AuditEventKind::DeviceInspectionCompleted,
+        })?;
+        Ok(info)
+    }
+
     /// Lists visible installed packages for one explicitly selected device.
     pub async fn inspect_packages(
         &self,
@@ -123,7 +136,7 @@ fn current_unix_time_ms() -> u64 {
 mod tests {
     use async_trait::async_trait;
     use clean_your_phone_core::{
-        AndroidDevice, AndroidPackage, AuditEventKind, CleanYourPhoneError,
+        AndroidDevice, AndroidDeviceInfo, AndroidPackage, AuditEventKind, CleanYourPhoneError,
         DeviceConnectionState, DeviceId, PackageOrigin,
     };
 
@@ -142,6 +155,24 @@ mod tests {
                 device: Some("test_device".to_owned()),
                 transport_id: Some(1),
             }])
+        }
+
+        async fn inspect_device(
+            &self,
+            device_id: &DeviceId,
+        ) -> Result<AndroidDeviceInfo, CleanYourPhoneError> {
+            Ok(AndroidDeviceInfo {
+                id: device_id.clone(),
+                api_level: Some(32),
+                android_release: Some("12".to_owned()),
+                manufacturer: Some("Xiaomi".to_owned()),
+                model: Some("Redmi Note 9S".to_owned()),
+                product: Some("curtana_global".to_owned()),
+                device: Some("curtana".to_owned()),
+                build_id: Some("V14.0.3.0.SJWMIXM".to_owned()),
+                build_fingerprint: None,
+                security_patch: None,
+            })
         }
 
         async fn list_packages(
@@ -172,6 +203,24 @@ mod tests {
             AuditEventKind::DeviceDiscoveryCompleted {
                 reported_device_count: 1
             }
+        );
+    }
+
+    #[tokio::test]
+    async fn device_inspection_returns_allow_listed_metadata_and_audits() {
+        let service = InspectionService::new(FakeBackend);
+        let device_id = DeviceId::new("test-device").unwrap();
+        let info = service.inspect_device(&device_id).await.unwrap();
+
+        assert_eq!(info.api_level, Some(32));
+        assert_eq!(info.manufacturer.as_deref(), Some("Xiaomi"));
+        assert_eq!(info.model.as_deref(), Some("Redmi Note 9S"));
+
+        let audit = service.audit_log().records().unwrap();
+        assert_eq!(audit.len(), 1);
+        assert_eq!(
+            audit[0].event.kind,
+            AuditEventKind::DeviceInspectionCompleted
         );
     }
 

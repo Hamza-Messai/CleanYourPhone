@@ -6,7 +6,7 @@ use std::{
 };
 
 use clean_your_phone_core::{
-    AndroidDevice, AndroidPackage, CleanYourPhoneError, DeviceBackend, DeviceId,
+    AndroidDevice, AndroidDeviceInfo, AndroidPackage, CleanYourPhoneError, DeviceBackend, DeviceId,
 };
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
@@ -125,6 +125,23 @@ impl AdbClient {
         crate::parse_devices(&output)
     }
 
+    async fn inspect_device_inner(
+        &self,
+        device_id: &DeviceId,
+    ) -> Result<AndroidDeviceInfo, CleanYourPhoneError> {
+        // getprop is a read-only Android property query. The serial remains a separate argv item.
+        let output = self
+            .run([
+                OsString::from("-s"),
+                OsString::from(device_id.as_str()),
+                OsString::from("shell"),
+                OsString::from("getprop"),
+            ])
+            .await?;
+
+        Ok(crate::parse_device_info(device_id, &output))
+    }
+
     async fn list_packages_inner(
         &self,
         device_id: &DeviceId,
@@ -172,6 +189,13 @@ where
 impl DeviceBackend for AdbClient {
     async fn list_devices(&self) -> Result<Vec<AndroidDevice>, CleanYourPhoneError> {
         self.list_devices_inner().await
+    }
+
+    async fn inspect_device(
+        &self,
+        device_id: &DeviceId,
+    ) -> Result<AndroidDeviceInfo, CleanYourPhoneError> {
+        self.inspect_device_inner(device_id).await
     }
 
     async fn list_packages(
