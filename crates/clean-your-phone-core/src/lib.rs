@@ -1,8 +1,18 @@
-//! Platform-independent domain types and read-only ports.
+//! Platform-independent domain types, safety policy, audit contracts, and read-only ports.
 //! This crate contains no ADB process execution or device-mutating API.
+
+pub mod audit;
 pub mod error;
 pub mod models;
+pub mod policy;
 pub mod ports;
+
+pub use audit::{AuditEvent, AuditEventKind, AuditRecord};
 pub use error::CleanYourPhoneError;
-pub use models::{AndroidDevice, AndroidPackage, DeviceConnectionState, DeviceId, PackageOrigin};
-pub use ports::DeviceBackend;
+pub use models::{
+    AndroidDevice, AndroidPackage, DeviceConnectionState, DeviceId, PackageOrigin,
+};
+pub use policy::{
+    PolicyDecision, PolicyReason, RequestedOperation, RiskTier, SafetyPolicy,
+};
+pub use ports::{AuditSink, DeviceBackend};

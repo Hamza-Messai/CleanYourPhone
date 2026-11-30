@@ -10,19 +10,22 @@ Updated: 2026-11-30
 
 - Rust workspace and shared dependency policy.
 - Platform-independent device/package models and a read-only backend contract.
+- Central safety policy with risk tiers and typed decisions for read-only, approval-required, and prohibited future actions.
+- Typed audit event and append-only audit sink contracts.
 - Shared application inspection service used by CLI and MCP adapters.
+- Process-local in-memory audit log that stores event counts and timestamps without package names, APK paths, or raw device serials.
 - Validated ADB device identifiers, including validation during Serde deserialization.
 - Official ADB process adapter with separate argv values, process timeout, bounded output readers, null stdin, and child termination on cancellation.
 - Parsers for ADB device discovery and package inventory with fixture-based unit tests.
 - CLI commands for host-side ADB version diagnostics, device discovery, and package listing.
 - stdio MCP server with read-only device and package inventory tools.
-- Unit tests for domain validation, ADB output parsing, CLI formatting, and application service delegation.
+- Unit tests for policy decisions, domain validation, ADB output parsing, CLI formatting, and application service/audit behavior.
 
 ## Explicitly not implemented
 
 - Any ADB device mutation command.
 - Install, uninstall, disable, enable, permission/AppOps mutation, app-data deletion, reboot, root, or system-partition operations.
-- Approval engine, operation planner/executor, recovery store, or backup export.
+- Approval-token lifecycle, operation planner/executor, recovery store, or durable audit storage.
 - APK analysis, package knowledge packs, manufacturer profiles, or community source verification.
 - GUI.
 

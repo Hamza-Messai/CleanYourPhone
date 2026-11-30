@@ -26,8 +26,8 @@ CleanYourPhone helps users inspect Android devices, understand installed package
 
 ## Current Rust workspace
 
-- **clean-your-phone-core:** validated domain types and read-only device backend contract.
-- **clean-your-phone-app:** shared inspection use cases used by the CLI and MCP adapters.
+- **clean-your-phone-core:** validated device/package models, read-only backend contracts, risk tiers, and centralized safety decisions.
+- **clean-your-phone-app:** shared inspection use cases and an in-memory, count-only audit log used by CLI and MCP.
 - **clean-your-phone-adb:** bounded, read-only adapter for official ADB.
 - **clean-your-phone:** CLI host diagnostics, device listing, and package inventory.
 - **clean-your-phone-mcp:** stdio MCP server exposing read-only device and package inspection tools.
@@ -68,7 +68,9 @@ The repository intentionally does not configure GitHub Actions CI workflows.
 
 ## Safety boundary
 
-The current code has no device mutation API. Package listing is read-only. Reversible package disabling may become a later capability only after the core approval/policy model is implemented and tested.
+The current code has no device mutation API. Package listing is read-only. The central policy classifies future operations by risk and distinguishes read-only actions, changes requiring explicit approval, and prohibited actions. The policy does not itself execute operations or turn an approval requirement into authorization.
+
+The in-memory audit trail records counts and timestamps only. It does not persist across process runs and omits package names, APK paths, and raw device serials.
 
 Unknown packages must never be presumed safe. Future plans must explain evidence, confidence, compatibility, risk, expected effect, and rollback availability. The project does not promise that app data or every system setting can be backed up or restored.
 

@@ -1,4 +1,4 @@
-use crate::{AndroidDevice, AndroidPackage, CleanYourPhoneError, DeviceId};
+use crate::{AuditEvent, AndroidDevice, AndroidPackage, CleanYourPhoneError, DeviceId};
 use async_trait::async_trait;
 
 /// Read-only device access required by the initial application layer.
@@ -12,4 +12,12 @@ pub trait DeviceBackend: Send + Sync {
         &self,
         device_id: &DeviceId,
     ) -> Result<Vec<AndroidPackage>, CleanYourPhoneError>;
+}
+
+/// Append-only audit sink port.
+///
+/// Implementations should not silently discard failed writes. The first release uses an
+/// in-memory implementation; a later persistence adapter can implement this same contract.
+pub trait AuditSink: Send + Sync {
+    fn append(&self, event: AuditEvent) -> Result<AuditRecord, CleanYourPhoneError>;
 }
