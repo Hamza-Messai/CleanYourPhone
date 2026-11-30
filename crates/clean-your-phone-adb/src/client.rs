@@ -94,19 +94,18 @@ impl AdbClient {
 
         let execution = async {
             tokio::try_join!(
-                async {
-                    child.wait().await.map_err(CleanYourPhoneError::Io)
-                },
+                async { child.wait().await.map_err(CleanYourPhoneError::Io) },
                 read_limited(stdout, output_limit_bytes),
                 read_limited(stderr, output_limit_bytes)
             )
         };
 
-        let (status, stdout, stderr) = timeout(self.command_timeout, execution)
-            .await
-            .map_err(|_| CleanYourPhoneError::CommandTimedOut {
-                timeout_ms: u64::try_from(self.command_timeout.as_millis()).unwrap_or(u64::MAX),
-            })??;
+        let (status, stdout, stderr) =
+            timeout(self.command_timeout, execution)
+                .await
+                .map_err(|_| CleanYourPhoneError::CommandTimedOut {
+                    timeout_ms: u64::try_from(self.command_timeout.as_millis()).unwrap_or(u64::MAX),
+                })??;
 
         if !status.success() {
             return Err(CleanYourPhoneError::CommandFailed {
@@ -120,7 +119,9 @@ impl AdbClient {
     }
 
     async fn list_devices_inner(&self) -> Result<Vec<AndroidDevice>, CleanYourPhoneError> {
-        let output = self.run([OsString::from("devices"), OsString::from("-l")]).await?;
+        let output = self
+            .run([OsString::from("devices"), OsString::from("-l")])
+            .await?;
         crate::parse_devices(&output)
     }
 
@@ -145,10 +146,7 @@ impl AdbClient {
     }
 }
 
-async fn read_limited<R>(
-    mut reader: R,
-    limit_bytes: usize,
-) -> Result<Vec<u8>, CleanYourPhoneError>
+async fn read_limited<R>(mut reader: R, limit_bytes: usize) -> Result<Vec<u8>, CleanYourPhoneError>
 where
     R: AsyncRead + Unpin,
 {

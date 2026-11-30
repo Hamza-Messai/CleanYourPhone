@@ -57,7 +57,10 @@ async fn main() -> Result<()> {
 
     match cli.command {
         Commands::Doctor => {
-            let version = adb.version().await.context("could not run ADB version check")?;
+            let version = adb
+                .version()
+                .await
+                .context("could not run ADB version check")?;
             let report = DoctorReport {
                 adb_version: version.trim().to_owned(),
                 device_operations_performed: false,
@@ -71,7 +74,10 @@ async fn main() -> Result<()> {
             }
         }
         Commands::Devices => {
-            let devices = adb.list_devices().await.context("could not list ADB devices")?;
+            let devices = adb
+                .list_devices()
+                .await
+                .context("could not list ADB devices")?;
             if cli.json {
                 print_json(&devices)?;
             } else {

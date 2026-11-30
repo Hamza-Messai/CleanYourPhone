@@ -20,18 +20,17 @@ pub fn parse_devices(input: &str) -> Result<Vec<AndroidDevice>, CleanYourPhoneEr
             continue;
         };
 
-        let (state_text, remaining): (String, Vec<&str>) =
-            if raw_state == "no" {
-                let mut rest: Vec<&str> = fields.collect();
-                if rest.first() == Some(&"permissions") {
-                    rest.remove(0);
-                    ("no permissions".to_owned(), rest)
-                } else {
-                    ("no".to_owned(), rest)
-                }
+        let (state_text, remaining): (String, Vec<&str>) = if raw_state == "no" {
+            let mut rest: Vec<&str> = fields.collect();
+            if rest.first() == Some(&"permissions") {
+                rest.remove(0);
+                ("no permissions".to_owned(), rest)
             } else {
-                (raw_state.to_owned(), fields.collect())
-            };
+                ("no".to_owned(), rest)
+            }
+        } else {
+            (raw_state.to_owned(), fields.collect())
+        };
 
         let id = DeviceId::new(serial.to_owned())?;
         let mut device = AndroidDevice {

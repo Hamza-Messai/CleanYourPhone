@@ -4,9 +4,10 @@ use anyhow::Result;
 use clean_your_phone_adb::AdbClient;
 use clean_your_phone_core::{DeviceBackend, DeviceId};
 use rmcp::{
+    ErrorData as McpError, ServiceExt,
     handler::server::wrapper::Parameters,
     model::{CallToolResult, ContentBlock},
-    schemars, tool, tool_router, ErrorData as McpError, ServiceExt,
+    schemars, tool, tool_router,
     transport::stdio,
 };
 use serde::{Deserialize, Serialize};
@@ -36,9 +37,9 @@ impl CleanYourPhoneMcp {
     async fn list_devices(&self) -> Result<CallToolResult, McpError> {
         match self.adb.list_devices().await {
             Ok(devices) => Ok(json_tool_result(&devices)),
-            Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(
-                format!("ADB device discovery failed: {error}"),
-            )])),
+            Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                "ADB device discovery failed: {error}"
+            ))])),
         }
     }
 
@@ -54,9 +55,9 @@ impl CleanYourPhoneMcp {
 
         match self.adb.list_packages(&device_id).await {
             Ok(packages) => Ok(json_tool_result(&packages)),
-            Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(
-                format!("Package inventory failed: {error}"),
-            )])),
+            Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                "Package inventory failed: {error}"
+            ))])),
         }
     }
 }
@@ -80,7 +81,9 @@ fn configured_adb() -> AdbClient {
 #[tokio::main]
 async fn main() -> Result<()> {
     // MCP stdio reserves stdout for protocol messages. Diagnostics must go to stderr.
-    let service = CleanYourPhoneMcp::new(configured_adb()).serve(stdio()).await?;
+    let service = CleanYourPhoneMcp::new(configured_adb())
+        .serve(stdio())
+        .await?;
     service.waiting().await?;
     Ok(())
 }
