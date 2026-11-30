@@ -1,6 +1,6 @@
 //! Shared application use cases for the CLI, MCP server, and future desktop UI.
 //!
-//! Interface crates must call this layer instead of implementing device workflows themselves.
+//! Interface crates call this layer instead of implementing device workflows themselves.
 //! Only read-only use cases are exposed during the core-foundation phase.
 
 use clean_your_phone_core::{
@@ -8,6 +8,7 @@ use clean_your_phone_core::{
 };
 
 /// Coordinates read-only Android inspection through a replaceable device backend.
+#[derive(Clone)]
 pub struct InspectionService<B> {
     backend: B,
 }

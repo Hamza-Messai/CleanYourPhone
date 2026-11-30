@@ -27,6 +27,7 @@ CleanYourPhone helps users inspect Android devices, understand installed package
 ## Current Rust workspace
 
 - **clean-your-phone-core:** validated domain types and read-only device backend contract.
+- **clean-your-phone-app:** shared inspection use cases used by the CLI and MCP adapters.
 - **clean-your-phone-adb:** bounded, read-only adapter for official ADB.
 - **clean-your-phone:** CLI host diagnostics, device listing, and package inventory.
 - **clean-your-phone-mcp:** stdio MCP server exposing read-only device and package inspection tools.
@@ -53,13 +54,17 @@ cargo run -p clean-your-phone-mcp
 
 The server exposes `list_devices` and `list_installed_packages`. Set `CLEANYOURPHONE_ADB` to use a specific ADB executable. MCP protocol messages use stdout; diagnostics must use stderr.
 
-### Quality checks
+### Manual quality checks
+
+Run these locally when reviewing Rust changes:
 
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
 ```
+
+The repository intentionally does not configure GitHub Actions CI workflows.
 
 ## Safety boundary
 
@@ -73,6 +78,7 @@ Unknown packages must never be presumed safe. Future plans must explain evidence
 - [Accepted product decisions](docs/DECISIONS.md)
 - [Safety model](docs/SAFETY_MODEL.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Implementation status](docs/IMPLEMENTATION_STATUS.md)
 - [Agent instructions](AGENTS.md)
 - [Agent task entry point](PROMPT.md)
 - [Security policy](SECURITY.md)

@@ -66,8 +66,8 @@ impl CleanYourPhoneMcp {
 }
 
 fn json_tool_result<T: Serialize>(value: &T) -> CallToolResult {
-    match serde_json::to_string_pretty(value) {
-        Ok(payload) => CallToolResult::success(vec![ContentBlock::text(payload)]),
+    match serde_json::to_value(value) {
+        Ok(payload) => CallToolResult::structured(payload),
         Err(error) => CallToolResult::error(vec![ContentBlock::text(format!(
             "Could not serialize inspection result: {error}"
         ))]),

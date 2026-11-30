@@ -9,5 +9,8 @@ description = "Shared application services for CleanYourPhone interfaces."
 async-trait.workspace = true
 clean-your-phone-core = { path = "../clean-your-phone-core" }
 
+[dev-dependencies]
+tokio.workspace = true
+
 [lints]
 workspace = true
