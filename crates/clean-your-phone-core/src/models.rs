@@ -1,0 +1,86 @@
+use serde::{Deserialize, Serialize};
+use std::{fmt, str::FromStr};
+use crate::CleanYourPhoneError;
+
+/// A validated ADB serial passed as one process argument, never interpolated into a shell.
+#[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct DeviceId(String);
+impl DeviceId {
+    pub fn new(value: impl Into<String>) -> Result<Self, CleanYourPhoneError> {
+        let value = value.into();
+        if value.is_empty() || value.len() > 255
+            || value.chars().any(|c| c.is_control() || c.is_whitespace()) {
+            return Err(CleanYourPhoneError::InvalidDeviceId(value));
+        }
+        Ok(Self(value))
+    }
+    pub fn as_str(&self) -> &str { &self.0 }
+}
+impl fmt::Display for DeviceId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(&self.0) }
+}
+impl FromStr for DeviceId {
+    type Err = CleanYourPhoneError;
+    fn from_str(value: &str) -> Result<Self, Self::Err> { Self::new(value) }
+}
+/// State reported by the ADB devices listing.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceConnectionState {
+    Device, Offline, Unauthorized, Bootloader, Recovery, Sideload, NoPermissions, Unknown(String),
+}
+impl DeviceConnectionState {
+    pub fn from_adb(value: &str) -> Self {
+        match value {
+            "device" => Self::Device,
+            "offline" => Self::Offline,
+            "unauthorized" => Self::Unauthorized,
+            "bootloader" => Self::Bootloader,
+            "recovery" => Self::Recovery,
+            "sideload" => Self::Sideload,
+            "no permissions" => Self::NoPermissions,
+            other => Self::Unknown(other.to_owned()),
+        }
+    }
+    pub fn is_ready(&self) -> bool { matches!(self, Self::Device) }
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct AndroidDevice {
+    pub id: DeviceId,
+    pub state: DeviceConnectionState,
+    pub product: Option<String>,
+    pub model: Option<String>,
+    pub device: Option<String>,
+    pub transport_id: Option<u64>,
+}
+/// Approximate APK location classification, not a security verdict.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PackageOrigin { User, System, Unknown }
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct AndroidPackage {
+    pub package_name: String,
+    pub apk_path: Option<String>,
+    pub origin: PackageOrigin,
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn validates_usb_and_wireless_serials() {
+        assert_eq!(DeviceId::new("R58M123456").unwrap().as_str(), "R58M123456");
+        assert_eq!(DeviceId::new("192.168.1.40:5555").unwrap().as_str(), "192.168.1.40:5555");
+    }
+    #[test]
+    fn rejects_empty_or_whitespace_serials() {
+        assert!(DeviceId::new("").is_err());
+        assert!(DeviceId::new("device one").is_err());
+        assert!(DeviceId::new("device\n").is_err());
+    }
+    #[test]
+    fn readiness_is_explicit() {
+        assert!(DeviceConnectionState::Device.is_ready());
+        assert!(!DeviceConnectionState::Unauthorized.is_ready());
+    }
+}
