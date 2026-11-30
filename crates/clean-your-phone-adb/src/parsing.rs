@@ -236,6 +236,8 @@ mod tests {
         assert_eq!(info.model.as_deref(), Some("Redmi Note 9S"));
         assert_eq!(info.build_id.as_deref(), Some("V14.0.3.0.SJWMIXM"));
         assert!(info.supports_minimum_api(30));
+        let serialized = serde_json::to_string(&info).unwrap();
+        assert!(!serialized.contains("private-serial-must-not-be-returned"));
     }
 
     #[test]

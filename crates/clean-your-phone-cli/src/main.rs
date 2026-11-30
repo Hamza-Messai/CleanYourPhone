@@ -154,7 +154,8 @@ fn print_device_info(info: &AndroidDeviceInfo) {
     print_optional("Product", info.product.as_deref());
     print_optional("Device codename", info.device.as_deref());
     print_optional("Android release", info.android_release.as_deref());
-    print_optional("API level", info.api_level.map(|level| level.to_string()).as_deref());
+    let api_level = info.api_level.map(|level| level.to_string());
+    print_optional("API level", api_level.as_deref());
     print_optional("Build ID", info.build_id.as_deref());
     print_optional("Security patch", info.security_patch.as_deref());
     print_optional("Build fingerprint", info.build_fingerprint.as_deref());
