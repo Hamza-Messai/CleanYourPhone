@@ -1,0 +1,67 @@
+# Roadmap
+
+Each phase must produce testable deliverables. No phase silently expands the approved scope.
+
+## Phase 0 — Specification and technical validation
+- Finalize product, architecture, safety, CLI/MCP contracts, schemas, and contribution workflow.
+- Verify ADB behavior on Android 11+ and supported host OSes.
+- Prototype package inventory, permission observations, wireless pairing, and APK extraction limits.
+- Review Rust dependencies, licensing, maintenance, and security.
+**Exit:** reviewed specifications and validated technical decisions. No destructive operations.
+
+## Phase 1 — Core Foundation
+- Rust workspace and domain model.
+- Host/ADB diagnostics, device discovery, and explicit session selection.
+- Read-only package inventory.
+- CLI read-only commands and structured output.
+- MCP read-only tools backed by shared services.
+- Core policy framework and audit events.
+**Exit:** reliable read-only scans.
+
+## Phase 2 — Device Intelligence
+- Versioned local knowledge schema and bundled baseline.
+- Device/ROM profile matching.
+- Package classifications, provenance, compatibility, confidence, and risk.
+- Dependency/service relationship signals.
+- Explainable plan generation without mutation.
+**Exit:** deterministic plans with clear evidence and unknown-safe behavior.
+
+## Phase 3 — Privacy and APK Analysis
+- Permission and supported AppOps inspection.
+- APK manifest, components, signing information, and SDK indicator analysis.
+- Device APK extraction and user-provided APK/split import.
+- Local tracker/ad/analytics signatures.
+- HTML and Markdown reporting.
+**Exit:** locally analyzed, source-attributed privacy findings with qualified limitations.
+
+## Phase 4 — Safe Execution and Recovery
+- Approval records bound to immutable plans and device state.
+- Reversible disable/enable where supported.
+- Approved permission changes where supported.
+- Explicitly approved uninstall-for-user.
+- Batch execution, precondition checks, verification, snapshots, supported inverse operations.
+**Exit:** auditable end-to-end safe workflow.
+
+## Phase 5 — Community Ecosystem
+- Official signed data repository and update metadata.
+- Community data-pack schema and validation CLI.
+- Trusted source registry, key rotation, and revocation.
+- Device test submissions and compatibility evidence.
+- Review workflow and contributor documentation.
+- Later: reviewed plugin SDK, permission declaration, and isolation.
+**Exit:** community contributions cannot bypass core policy.
+
+## Phase 6 — Desktop GUI
+- GUI consumes core application services.
+- Device overview, scan findings, plan review, approval, execution, verification, and history.
+- No duplicated cleanup logic.
+**Exit:** GUI shares the same policy and execution behavior as CLI/MCP.
+
+## Cross-phase quality gates
+
+- Unit, integration, property, and contract tests.
+- Android emulator and real-device coverage.
+- Windows, Linux, and macOS CI.
+- Clippy, formatting, dependency checks, secret scanning, and static analysis.
+- Signed releases and verifiable checksums.
+- English, Arabic RTL, and French localization tests.
