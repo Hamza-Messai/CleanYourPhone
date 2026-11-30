@@ -1,6 +1,7 @@
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
+    process::Stdio,
     time::Duration,
 };
 
@@ -8,6 +9,7 @@ use clean_your_phone_core::{
     AndroidDevice, AndroidPackage, CleanYourPhoneError, DeviceBackend, DeviceId,
 };
 use tokio::{
+    io::{AsyncRead, AsyncReadExt},
     process::Command,
     time::timeout,
 };
@@ -30,7 +32,7 @@ impl Default for AdbClient {
 }
 
 impl AdbClient {
-    /// Uses the `adb` executable resolved from the host PATH.
+    /// Uses the ADB executable resolved from the host PATH.
     pub fn new() -> Self {
         Self {
             executable: PathBuf::from("adb"),
@@ -51,7 +53,7 @@ impl AdbClient {
         self
     }
 
-    /// Sets the combined stdout/stderr size limit.
+    /// Sets the maximum number of bytes accepted from each output stream.
     pub fn with_output_limit(mut self, output_limit_bytes: usize) -> Self {
         self.output_limit_bytes = output_limit_bytes;
         self
@@ -69,36 +71,51 @@ impl AdbClient {
         let mut command = Command::new(&self.executable);
         command
             .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .kill_on_drop(true);
 
-        let output = timeout(self.command_timeout, command.output())
+        let mut child = command.spawn().map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                CleanYourPhoneError::AdbNotFound(self.executable.display().to_string())
+            } else {
+                CleanYourPhoneError::Io(error)
+            }
+        })?;
+
+        let stdout = child.stdout.take().ok_or_else(|| {
+            CleanYourPhoneError::InvalidAdbOutput("ADB stdout pipe was not available".to_owned())
+        })?;
+        let stderr = child.stderr.take().ok_or_else(|| {
+            CleanYourPhoneError::InvalidAdbOutput("ADB stderr pipe was not available".to_owned())
+        })?;
+        let output_limit_bytes = self.output_limit_bytes;
+
+        let execution = async {
+            tokio::try_join!(
+                async {
+                    child.wait().await.map_err(CleanYourPhoneError::Io)
+                },
+                read_limited(stdout, output_limit_bytes),
+                read_limited(stderr, output_limit_bytes)
+            )
+        };
+
+        let (status, stdout, stderr) = timeout(self.command_timeout, execution)
             .await
             .map_err(|_| CleanYourPhoneError::CommandTimedOut {
                 timeout_ms: u64::try_from(self.command_timeout.as_millis()).unwrap_or(u64::MAX),
-            })?
-            .map_err(|error| {
-                if error.kind() == std::io::ErrorKind::NotFound {
-                    CleanYourPhoneError::AdbNotFound(self.executable.display().to_string())
-                } else {
-                    CleanYourPhoneError::Io(error)
-                }
-            })?;
+            })??;
 
-        let total_bytes = output.stdout.len().saturating_add(output.stderr.len());
-        if total_bytes > self.output_limit_bytes {
-            return Err(CleanYourPhoneError::OutputLimitExceeded {
-                limit_bytes: self.output_limit_bytes,
-            });
-        }
-
-        if !output.status.success() {
+        if !status.success() {
             return Err(CleanYourPhoneError::CommandFailed {
-                code: output.status.code(),
-                stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+                code: status.code(),
+                stderr: String::from_utf8_lossy(&stderr).trim().to_owned(),
             });
         }
 
-        String::from_utf8(output.stdout)
+        String::from_utf8(stdout)
             .map_err(|error| CleanYourPhoneError::InvalidAdbOutput(error.to_string()))
     }
 
@@ -126,6 +143,31 @@ impl AdbClient {
 
         crate::parse_packages(&output)
     }
+}
+
+async fn read_limited<R>(
+    mut reader: R,
+    limit_bytes: usize,
+) -> Result<Vec<u8>, CleanYourPhoneError>
+where
+    R: AsyncRead + Unpin,
+{
+    let mut output = Vec::with_capacity(limit_bytes.min(64 * 1024));
+    let mut buffer = [0_u8; 8 * 1024];
+
+    loop {
+        let bytes_read = reader.read(&mut buffer).await?;
+        if bytes_read == 0 {
+            break;
+        }
+
+        if output.len().saturating_add(bytes_read) > limit_bytes {
+            return Err(CleanYourPhoneError::OutputLimitExceeded { limit_bytes });
+        }
+        output.extend_from_slice(&buffer[..bytes_read]);
+    }
+
+    Ok(output)
 }
 
 #[async_trait::async_trait]

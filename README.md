@@ -4,7 +4,7 @@
 
 CleanYourPhone helps users inspect Android devices, understand installed packages and privacy exposure, prepare explainable cleanup plans, approve changes, execute them safely through ADB, and verify the results.
 
-> **Project status:** specification and architecture planning. Implementation has not started. This repository does not currently modify Android devices.
+> **Project status:** Phase 1 — Rust Core Foundation is in progress. The current implementation is read-only: host ADB diagnostics, device discovery, and package inventory. No install, uninstall, disable, enable, permission mutation, reset, or other device-changing command is implemented.
 
 ## Principles
 
@@ -15,19 +15,57 @@ CleanYourPhone helps users inspect Android devices, understand installed package
 - Local-first privacy: no telemetry, accounts, automatic uploads, or mandatory cloud services.
 - Community-extensible knowledge: device profiles and package intelligence evolve independently from core code.
 
-## Initial support
+## Initial support target
 
 - Android 11 / API 30 and later.
 - Android phones and tablets.
-- USB ADB, Android Wireless Debugging pairing, and optional legacy TCP/IP ADB with explicit warnings.
+- Windows, Linux, and macOS hosts.
+- USB ADB and Android Wireless Debugging pairing; legacy TCP/IP ADB remains a later opt-in capability.
 - Debloating and privacy auditing. Storage cleanup and performance tools are out of scope initially.
 - No Root requirement, system-partition changes, automatic app-data deletion, or required Android companion app.
 
-## Safety
+## Current Rust workspace
 
-Reversible package disabling is preferred where supported. Uninstall-for-user and sensitive permission changes require separate explicit approval. Unknown packages are not presumed safe. Every plan explains evidence, confidence, compatibility, risk, expected effect, and available rollback.
+- **clean-your-phone-core:** validated domain types and read-only device backend contract.
+- **clean-your-phone-adb:** bounded, read-only adapter for official ADB.
+- **clean-your-phone:** CLI host diagnostics, device listing, and package inventory.
+- **clean-your-phone-mcp:** stdio MCP server exposing read-only device and package inspection tools.
 
-The project does not promise that app data or every system setting can be backed up or restored. Recovery is limited to state that can actually be observed and restored on the target device.
+### CLI
+
+From the repository root:
+
+```sh
+cargo run -p clean-your-phone -- doctor
+cargo run -p clean-your-phone -- devices
+cargo run -p clean-your-phone -- packages --serial <DEVICE_SERIAL>
+```
+
+Pass `--json` for machine-readable output or `--adb-path <PATH>` to select a specific ADB executable. The package inventory command uses the read-only Android package listing query.
+
+### MCP server
+
+Run the stdio server with:
+
+```sh
+cargo run -p clean-your-phone-mcp
+```
+
+The server exposes `list_devices` and `list_installed_packages`. Set `CLEANYOURPHONE_ADB` to use a specific ADB executable. MCP protocol messages use stdout; diagnostics must use stderr.
+
+### Quality checks
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --all-targets
+```
+
+## Safety boundary
+
+The current code has no device mutation API. Package listing is read-only. Reversible package disabling may become a later capability only after the core approval/policy model is implemented and tested.
+
+Unknown packages must never be presumed safe. Future plans must explain evidence, confidence, compatibility, risk, expected effect, and rollback availability. The project does not promise that app data or every system setting can be backed up or restored.
 
 ## Documentation
 

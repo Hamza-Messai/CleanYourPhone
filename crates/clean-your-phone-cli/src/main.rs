@@ -30,10 +30,8 @@ struct Cli {
 enum Commands {
     /// Check the host-side ADB executable. Does not contact a device.
     Doctor,
-
     /// List devices known to the local ADB server.
     Devices,
-
     /// List installed packages for one explicitly selected device (read-only).
     Packages {
         /// Exact serial shown by the devices command.
@@ -64,12 +62,18 @@ async fn main() -> Result<()> {
                 adb_version: version.trim().to_owned(),
                 device_operations_performed: false,
             };
-            print_value(&report, cli.json)?;
+            if cli.json {
+                print_json(&report)?;
+            } else {
+                println!("ADB executable: available");
+                println!("{}", report.adb_version);
+                println!("Android device commands executed: no");
+            }
         }
         Commands::Devices => {
             let devices = adb.list_devices().await.context("could not list ADB devices")?;
             if cli.json {
-                print_value(&devices, true)?;
+                print_json(&devices)?;
             } else {
                 print_devices(&devices);
             }
@@ -82,7 +86,7 @@ async fn main() -> Result<()> {
                 .context("could not list installed packages")?;
 
             if cli.json {
-                print_value(&packages, true)?;
+                print_json(&packages)?;
             } else {
                 print_packages(&packages);
             }
@@ -92,10 +96,8 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-fn print_value<T: Serialize>(value: &T, json: bool) -> Result<()> {
-    if json {
-        println!("{}", serde_json::to_string_pretty(value)?);
-    }
+fn print_json<T: Serialize>(value: &T) -> Result<()> {
+    println!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
 }
 
