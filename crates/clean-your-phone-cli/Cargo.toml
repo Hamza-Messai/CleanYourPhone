@@ -1,0 +1,23 @@
+[package]
+name = "clean-your-phone"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Cross-platform CLI for read-only Android inspection."
+repository = "https://github.com/Hamza-Messai/CleanYourPhone"
+
+[[bin]]
+name = "clean-your-phone"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+clean-your-phone-adb = { path = "../clean-your-phone-adb" }
+clean-your-phone-core = { path = "../clean-your-phone-core" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

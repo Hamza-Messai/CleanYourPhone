@@ -1,0 +1,168 @@
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+use clap::{Parser, Subcommand};
+use clean_your_phone_adb::AdbClient;
+use clean_your_phone_core::{AndroidDevice, AndroidPackage, DeviceBackend, DeviceId};
+use serde::Serialize;
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "clean-your-phone",
+    version,
+    about = "Local-first Android debloating and privacy auditing",
+    long_about = "CleanYourPhone is currently in its read-only foundation phase. This CLI only provides host diagnostics, device discovery, and package inventory. It does not modify Android devices."
+)]
+struct Cli {
+    /// Optional path to the official Android Debug Bridge executable.
+    #[arg(long, global = true, value_name = "PATH")]
+    adb_path: Option<PathBuf>,
+
+    /// Print machine-readable JSON instead of a human-readable view.
+    #[arg(long, global = true)]
+    json: bool,
+
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Debug, Subcommand)]
+enum Commands {
+    /// Check the host-side ADB executable. Does not contact a device.
+    Doctor,
+
+    /// List devices known to the local ADB server.
+    Devices,
+
+    /// List installed packages for one explicitly selected device (read-only).
+    Packages {
+        /// Exact serial shown by the devices command.
+        #[arg(long, value_name = "SERIAL")]
+        serial: String,
+    },
+}
+
+#[derive(Serialize)]
+struct DoctorReport {
+    adb_version: String,
+    device_operations_performed: bool,
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let cli = Cli::parse();
+    let mut adb = AdbClient::new();
+
+    if let Some(path) = cli.adb_path.as_ref() {
+        adb = adb.with_executable(path);
+    }
+
+    match cli.command {
+        Commands::Doctor => {
+            let version = adb.version().await.context("could not run ADB version check")?;
+            let report = DoctorReport {
+                adb_version: version.trim().to_owned(),
+                device_operations_performed: false,
+            };
+            print_value(&report, cli.json)?;
+        }
+        Commands::Devices => {
+            let devices = adb.list_devices().await.context("could not list ADB devices")?;
+            if cli.json {
+                print_value(&devices, true)?;
+            } else {
+                print_devices(&devices);
+            }
+        }
+        Commands::Packages { serial } => {
+            let device_id = DeviceId::new(serial).context("invalid device serial")?;
+            let packages = adb
+                .list_packages(&device_id)
+                .await
+                .context("could not list installed packages")?;
+
+            if cli.json {
+                print_value(&packages, true)?;
+            } else {
+                print_packages(&packages);
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn print_value<T: Serialize>(value: &T, json: bool) -> Result<()> {
+    if json {
+        println!("{}", serde_json::to_string_pretty(value)?);
+    }
+    Ok(())
+}
+
+fn print_devices(devices: &[AndroidDevice]) {
+    if devices.is_empty() {
+        println!("No Android devices reported by ADB.");
+        return;
+    }
+
+    println!("{:<28} {:<15} {:<24} MODEL", "SERIAL", "STATE", "PRODUCT");
+    for device in devices {
+        let state = format!("{:?}", device.state);
+        println!(
+            "{:<28} {:<15} {:<24} {}",
+            truncate(device.id.as_str(), 28),
+            truncate(&state, 15),
+            truncate(device.product.as_deref().unwrap_or("-"), 24),
+            device.model.as_deref().unwrap_or("-")
+        );
+    }
+}
+
+fn print_packages(packages: &[AndroidPackage]) {
+    if packages.is_empty() {
+        println!("No packages were returned by the selected device.");
+        return;
+    }
+
+    println!("{:<48} {:<10} APK PATH", "PACKAGE", "ORIGIN");
+    for package in packages {
+        println!(
+            "{:<48} {:<10} {}",
+            truncate(&package.package_name, 48),
+            format!("{:?}", package.origin),
+            package.apk_path.as_deref().unwrap_or("-")
+        );
+    }
+    println!("\n{} package(s)", packages.len());
+}
+
+fn truncate(value: &str, max_chars: usize) -> String {
+    let mut chars = value.chars();
+    let truncated: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{truncated}…")
+    } else {
+        truncated
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truncate_is_unicode_safe() {
+        assert_eq!(truncate("مرحبا بالعالم", 5), "مرحبا…");
+        assert_eq!(truncate("short", 10), "short");
+    }
+
+    #[test]
+    fn doctor_report_explicitly_states_no_device_mutations() {
+        let report = DoctorReport {
+            adb_version: "Android Debug Bridge version 1.0.41".to_owned(),
+            device_operations_performed: false,
+        };
+        let json = serde_json::to_value(report).unwrap();
+        assert_eq!(json["device_operations_performed"], false);
+    }
+}
