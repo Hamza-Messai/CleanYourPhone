@@ -2,7 +2,8 @@ use std::{env, path::PathBuf};
 
 use anyhow::Result;
 use clean_your_phone_adb::AdbClient;
-use clean_your_phone_core::{DeviceBackend, DeviceId};
+use clean_your_phone_app::InspectionService;
+use clean_your_phone_core::DeviceId;
 use rmcp::{
     ErrorData as McpError, ServiceExt,
     handler::server::wrapper::Parameters,
@@ -20,12 +21,14 @@ struct ListPackagesArgs {
 
 #[derive(Clone)]
 struct CleanYourPhoneMcp {
-    adb: AdbClient,
+    inspection: InspectionService<AdbClient>,
 }
 
 impl CleanYourPhoneMcp {
     fn new(adb: AdbClient) -> Self {
-        Self { adb }
+        Self {
+            inspection: InspectionService::new(adb),
+        }
     }
 }
 
@@ -35,7 +38,7 @@ impl CleanYourPhoneMcp {
         description = "Read-only discovery of Android devices currently reported by the local ADB server. Does not modify or configure devices."
     )]
     async fn list_devices(&self) -> Result<CallToolResult, McpError> {
-        match self.adb.list_devices().await {
+        match self.inspection.discover_devices().await {
             Ok(devices) => Ok(json_tool_result(&devices)),
             Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "ADB device discovery failed: {error}"
@@ -53,7 +56,7 @@ impl CleanYourPhoneMcp {
         let device_id = DeviceId::new(args.serial)
             .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
 
-        match self.adb.list_packages(&device_id).await {
+        match self.inspection.inspect_packages(&device_id).await {
             Ok(packages) => Ok(json_tool_result(&packages)),
             Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "Package inventory failed: {error}"

@@ -14,6 +14,7 @@ path = "src/main.rs"
 anyhow.workspace = true
 clap.workspace = true
 clean-your-phone-adb = { path = "../clean-your-phone-adb" }
+clean-your-phone-app = { path = "../clean-your-phone-app" }
 clean-your-phone-core = { path = "../clean-your-phone-core" }
 serde.workspace = true
 serde_json.workspace = true

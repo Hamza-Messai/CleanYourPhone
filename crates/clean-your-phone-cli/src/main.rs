@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use clean_your_phone_adb::AdbClient;
-use clean_your_phone_core::{AndroidDevice, AndroidPackage, DeviceBackend, DeviceId};
+use clean_your_phone_app::InspectionService;
+use clean_your_phone_core::{AndroidDevice, AndroidPackage, DeviceId};
 use serde::Serialize;
 
 #[derive(Debug, Parser)]
@@ -55,6 +56,8 @@ async fn main() -> Result<()> {
         adb = adb.with_executable(path);
     }
 
+    let inspection = InspectionService::new(adb.clone());
+
     match cli.command {
         Commands::Doctor => {
             let version = adb
@@ -74,8 +77,8 @@ async fn main() -> Result<()> {
             }
         }
         Commands::Devices => {
-            let devices = adb
-                .list_devices()
+            let devices = inspection
+                .discover_devices()
                 .await
                 .context("could not list ADB devices")?;
             if cli.json {
@@ -86,8 +89,8 @@ async fn main() -> Result<()> {
         }
         Commands::Packages { serial } => {
             let device_id = DeviceId::new(serial).context("invalid device serial")?;
-            let packages = adb
-                .list_packages(&device_id)
+            let packages = inspection
+                .inspect_packages(&device_id)
                 .await
                 .context("could not list installed packages")?;
 

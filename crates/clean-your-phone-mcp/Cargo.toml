@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 clean-your-phone-adb = { path = "../clean-your-phone-adb" }
+clean-your-phone-app = { path = "../clean-your-phone-app" }
 clean-your-phone-core = { path = "../clean-your-phone-core" }
 rmcp.workspace = true
 serde.workspace = true
