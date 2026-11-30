@@ -1,0 +1,11 @@
+[package]
+name = "clean-your-phone-adb"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Read-only Android Debug Bridge adapter for CleanYourPhone."
+[dependencies]
+clean-your-phone-core = { path = "../clean-your-phone-core" }
+tokio.workspace = true
+[lints]
+workspace = true
