@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated: 2026-12-01 (deterministic repository refresh coordinator added)
+Updated: 2026-12-01 (durable repository refresh retry/backoff added)
 
 ## Active phase
 
@@ -13,7 +13,7 @@ Updated: 2026-12-01 (deterministic repository refresh coordinator added)
 - Pinned public-key registry with root/release roles, sequence validity, root-authorized release-key addition, and root-authorized key revocation.
 - Pack identity/version binding, expiry, minimum-client-version checks, 16 MiB payload limit, and rollback comparison when a trusted high-water mark is supplied.
 - Signature validity remains separate from editorial review and source activation; verified packs remain unverified for policy trust and are not persisted or activated.
-- The first production Ed25519 root public key is now compiled into the knowledge trust bundle with an independently recomputed SHA-256 fingerprint check. `SqliteTrustStore::open_production` provisions new databases and now fails closed for existing databases unless every compiled production root is already present, active, and byte-for-byte identical; it never silently overwrites or reconciles legacy roots. This is a pinned source-level bootstrap, not a root-bundle update channel. Durable ETag/cache coordination for signed indexes and index-bound manifests is now implemented in SQLite schema v6. Automatic refresh scheduling, OS key-store/ACL integration, authenticated backup, tamper-evident audit, and explicit reviewed-pack activation remain incomplete. Durable per-source anti-rollback, key/source revocation, signed revocation snapshot freshness, and root-signed repository-index discovery with persisted index anti-rollback are implemented. Explicit reviewed-pack activation remains separate and unimplemented. Gate A remains incomplete.
+- The first production Ed25519 root public key is now compiled into the knowledge trust bundle with an independently recomputed SHA-256 fingerprint check. `SqliteTrustStore::open_production` provisions new databases and now fails closed for existing databases unless every compiled production root is already present, active, and byte-for-byte identical; it never silently overwrites or reconciles legacy roots. This is a pinned source-level bootstrap, not a root-bundle update channel. Durable ETag/cache coordination for signed indexes and index-bound manifests is now implemented in SQLite schema v7. Automatic refresh scheduling, OS key-store/ACL integration, authenticated backup, tamper-evident audit, and explicit reviewed-pack activation remain incomplete. Durable per-source anti-rollback, key/source revocation, signed revocation snapshot freshness, and root-signed repository-index discovery with persisted index anti-rollback are implemented. Explicit reviewed-pack activation remains separate and unimplemented. Gate A remains incomplete.
 
 
 
@@ -94,7 +94,7 @@ Updated: 2026-12-01 (deterministic repository refresh coordinator added)
 - Package resolution validates the requested package identifier and no longer uses self-asserted trust labels to rank consistent records; classification/risk conflicts remain explicit.
 
 ### Durable knowledge trust store foundation (Gate A partial)
-- SQLite-backed local storage for public root/release keys, root-authorized revocations, per-source accepted sequence checkpoints, and the accepted root-signed repository-index sequence (schema v6, including the bounded response cache).
+- SQLite-backed local storage for public root/release keys, root-authorized revocations, per-source accepted sequence checkpoints, and the accepted root-signed repository-index sequence (schema v7, including the bounded response cache and durable metadata-refresh retry state).
 - Signature verification and source high-water advancement are committed in one transaction, preventing replay after a successful acceptance. Root-signed repository-index verification and its monotonic sequence checkpoint are likewise committed atomically; schema v1-v4 migrate to v5.
 - Initial root provisioning is allowed only for an empty trust database; later opens use persisted trust state and cannot silently replace it.
 - WAL and FULL synchronous mode are enabled. The caller must select a private per-user data path and enforce OS file permissions. OS key-store integration and authenticated backup/restore remain outstanding.
@@ -165,3 +165,4 @@ The presence of a planned batch does not mean its capability exists. No device-c
 - `refresh_due` refreshes revocation snapshots before the signed repository index, using the bounded HTTPS client and existing durable ETag/cache verification paths.
 - The coordinator returns errors on refresh failures; callers must keep new activation blocked. It does not activate packs.
 - Hosts must invoke the coordinator on application startup/resume. No background daemon, timer, or platform scheduler is installed yet; retry cadence and last-attempt backoff remain host-integration work.
+- SQLite schema v7 persists independent retry checkpoints for revocation snapshots and repository indexes. Failed refreshes use deterministic exponential backoff (30 seconds initially, capped at six hours); successful acceptance clears only its own retry state. Raw error text is not persisted. A refresh deferred by backoff returns an explicit error so callers cannot treat stale metadata as refreshed. This remains invocation-based: no timer, daemon, OS scheduler, or host lifecycle hook is installed.
