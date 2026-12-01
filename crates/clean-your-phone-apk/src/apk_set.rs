@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fmt, path::Path};
 
-const MAX_ARCHIVE: u64 = 2 * 1024 * 1024 * 1024;
+const MAX_ARCHIVE: u64 = 256 * 1024 * 1024;
 const MAX_CENTRAL: usize = 32 * 1024 * 1024;
 const MAX_ENTRIES: usize = 4096;
 const MAX_APK: u64 = 1024 * 1024 * 1024;
@@ -43,7 +43,7 @@ impl fmt::Display for ApkSetError {
         match self {
             Self::Io(v) => write!(f, "could not read APK Set archive: {v}"),
             Self::WrongExtension => f.write_str("input must use the .apks extension"),
-            Self::ArchiveTooLarge => f.write_str("APK Set exceeds the 2 GiB inspection limit"),
+            Self::ArchiveTooLarge => f.write_str("APK Set exceeds the 256 MiB in-memory inspection limit"),
             Self::InvalidZip(v) => write!(f, "invalid or unsupported ZIP archive: {v}"),
             Self::Zip64Unsupported => f.write_str("ZIP64 APK Set archives are not supported yet"),
             Self::MultiDiskUnsupported => f.write_str("multi-disk ZIP archives are not supported"),
