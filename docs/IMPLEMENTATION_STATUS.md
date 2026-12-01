@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated: 2026-12-01 (durable repository refresh retry/backoff added)
+Updated: 2026-12-01 (signed root rotation and lineage verification added)
 
 ## Active phase
 
@@ -13,7 +13,7 @@ Updated: 2026-12-01 (durable repository refresh retry/backoff added)
 - Pinned public-key registry with root/release roles, sequence validity, root-authorized release-key addition, and root-authorized key revocation.
 - Pack identity/version binding, expiry, minimum-client-version checks, 16 MiB payload limit, and rollback comparison when a trusted high-water mark is supplied.
 - Signature validity remains separate from editorial review and source activation; verified packs remain unverified for policy trust and are not persisted or activated.
-- The first production Ed25519 root public key is now compiled into the knowledge trust bundle with an independently recomputed SHA-256 fingerprint check. `SqliteTrustStore::open_production` provisions new databases and now fails closed for existing databases unless every compiled production root is present byte-for-byte in a verified signed rotation lineage and at least one successor root remains active; it never silently overwrites or reconciles legacy roots. This is a pinned source-level bootstrap, not a root-bundle update channel. Durable ETag/cache coordination for signed indexes and index-bound manifests is implemented; SQLite schema v8 also records signed root-rotation lineage. Host startup/resume invocation, lost-root recovery and HTTPS root-bundle distribution, OS key-store/ACL integration, authenticated backup, tamper-evident audit, and explicit reviewed-pack activation remain incomplete. Durable per-source anti-rollback, key/source revocation, signed revocation snapshot freshness, and root-signed repository-index discovery with persisted index anti-rollback are implemented. Explicit reviewed-pack activation remains separate and unimplemented. Gate A remains incomplete.
+- The first production Ed25519 root public key is now compiled into the knowledge trust bundle with an independently recomputed SHA-256 fingerprint check. `SqliteTrustStore::open_production` provisions new databases and now fails closed for existing databases unless every compiled production root is present byte-for-byte in a verified signed rotation lineage and at least one active root remains; it never silently overwrites or reconciles legacy roots. This is a pinned source-level bootstrap, not a root-bundle update channel. Durable ETag/cache coordination for signed indexes and index-bound manifests is implemented; SQLite schema v8 also records signed root-rotation lineage. Host startup/resume invocation, lost-root recovery and HTTPS root-bundle distribution, OS key-store/ACL integration, authenticated backup, tamper-evident audit, and explicit reviewed-pack activation remain incomplete. Durable per-source anti-rollback, key/source revocation, signed revocation snapshot freshness, and root-signed repository-index discovery with persisted index anti-rollback are implemented. Explicit reviewed-pack activation remains separate and unimplemented. Gate A remains incomplete.
 
 
 
