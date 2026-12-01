@@ -68,7 +68,7 @@ Recommended initial policy:
 - A revoked or expired release key/source remains rejected even if a later repository response omits the revocation.
 - Local clock rollback, future-dated snapshot metadata, or an unavailable trusted time source must fail closed for activation.
 
-The current code persists individual root-signed source revocations but does not yet implement a signed snapshot envelope, snapshot sequence/freshness checkpoint, HTTP downloader, ETag handling, or automatic refresh. The 24-hour value is a policy recommendation, not an implemented guarantee.
+The local trust store now verifies root-signed snapshot envelopes, enforces a monotonic snapshot sequence and a maximum 24-hour validity interval, and persists revocations plus the freshness checkpoint atomically. A repository transport, HTTP downloader, ETag handling, and automatic refresh remain unimplemented. A client that cannot refresh must fail closed for new signed-pack acceptance.
 
 ## 5.1 Signed revocation snapshot envelope (implemented foundation)
 
