@@ -42,6 +42,7 @@ cargo run -p clean-your-phone -- doctor
 cargo run -p clean-your-phone -- devices
 cargo run -p clean-your-phone -- device-info --serial <DEVICE_SERIAL>
 cargo run -p clean-your-phone -- packages --serial <DEVICE_SERIAL>
+cargo run -p clean-your-phone -- permissions --serial <DEVICE_SERIAL> --package <PACKAGE_NAME>
 cargo run -p clean-your-phone -- analyze --serial <DEVICE_SERIAL>
 ```
 
