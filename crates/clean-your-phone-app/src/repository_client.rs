@@ -24,6 +24,13 @@ pub enum ConditionalFetch {
     Modified { bytes: Vec<u8>, etag: Option<String> },
 }
 
+/// Typed result for a conditional signed-manifest request.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ConditionalManifestFetch {
+    NotModified { etag: Option<String> },
+    Modified { manifest: SignedKnowledgePack, etag: Option<String> },
+}
+
 #[derive(Debug, Error)]
 pub enum RepositoryClientError {
     #[error("invalid repository base URL or endpoint path")]
@@ -96,10 +103,10 @@ impl KnowledgeRepositoryClient {
         &self,
         relative_path: &str,
         if_none_match: Option<&str>,
-    ) -> Result<ConditionalFetch, RepositoryClientError> {
+    ) -> Result<ConditionalManifestFetch, RepositoryClientError> {
         let fetched = self.fetch_bounded_conditional(relative_path, MAX_SNAPSHOT_BYTES, if_none_match).await?;
         match fetched {
-            ConditionalFetch::NotModified { etag } => Ok(ConditionalFetch::NotModified { etag }),
+            ConditionalFetch::NotModified { etag } => Ok(ConditionalManifestFetch::NotModified { etag }),
             ConditionalFetch::Modified { bytes, etag } => {
                 let manifest: SignedKnowledgePack = serde_json::from_slice(&bytes)?;
                 // Validate canonical manifest metadata before exposing it to callers.
@@ -107,7 +114,7 @@ impl KnowledgeRepositoryClient {
                 if manifest.signature_hex.len() != 128 || !manifest.signature_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
                     return Err(RepositoryClientError::InvalidManifest);
                 }
-                Ok(ConditionalFetch::Modified { bytes: serde_json::to_vec(&manifest)?, etag })
+                Ok(ConditionalManifestFetch::Modified { manifest, etag })
             }
         }
     }
