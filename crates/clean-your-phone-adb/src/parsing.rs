@@ -203,7 +203,7 @@ pub fn parse_package_permissions(input: &str) -> Result<Vec<AndroidPermission>, 
         }
     }
 
-    let names: BTreeSet<String> = requested.union(&grants.keys().cloned().collect()).cloned().collect();
+    let mut names = requested.clone();\n    names.extend(grants.keys().cloned());
     Ok(names.into_iter().map(|name| AndroidPermission {
         requested: requested.contains(&name),
         granted: grants.get(&name).copied(),
