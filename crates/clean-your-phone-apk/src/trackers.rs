@@ -246,6 +246,7 @@ mod tests {
                 component("com.google.android.gms.measurement.AppMeasurementReceiver", "receiver"),
                 component("com.appsflyer.SingleInstallBroadcastReceiver", "receiver"),
             ],
+            ..ApkComponentInventory::default()
         };
         let result = analyze_trackers(&metadata("org.example.app"), &inventory);
         assert_eq!(result.catalog_version, TRACKER_CATALOG_VERSION);
@@ -263,6 +264,7 @@ mod tests {
                 component(".AdActivity", "activity"),
                 component("AdActivity", "activity"),
             ],
+            ..ApkComponentInventory::default()
         };
         let result = analyze_trackers(&metadata("com.google.android.gms.ads"), &inventory);
         assert_eq!(result.matches.len(), 1);
@@ -277,6 +279,7 @@ mod tests {
                 component("com.vungle.ads.internal.ui.VungleActivity", "activity"),
                 component("com.vungle.ads.internal.util.VungleProvider", "provider"),
             ],
+            ..ApkComponentInventory::default()
         };
         let result = analyze_trackers(&metadata("org.example.app"), &inventory);
         assert_eq!(result.catalog_version, "1.2.0");
@@ -297,6 +300,7 @@ mod tests {
                 component("com.bytedance.sdk.openadsdk.activity.TTFullScreenVideoActivity", "activity"),
                 component("com.inmobi.ads.rendering.InMobiAdActivity", "activity"),
             ],
+            ..ApkComponentInventory::default()
         };
         let result = analyze_trackers(&metadata("org.example.app"), &inventory);
         assert_eq!(result.catalog_version, "1.2.0");
@@ -314,6 +318,7 @@ mod tests {
                 component("com.example.analytics.AnalyticsService", "service"),
                 component("com.facebook.ads.CustomActivity", "activity"),
             ],
+            ..ApkComponentInventory::default()
         };
         let result = analyze_trackers(&metadata("org.example.app"), &inventory);
         assert!(result.matches.is_empty());
@@ -330,6 +335,7 @@ mod tests {
     fn preserves_declared_component_as_evidence() {
         let inventory = ApkComponentInventory {
             components: vec![component("com.adjust.sdk.AdjustReferrerReceiver", "receiver")],
+            ..ApkComponentInventory::default()
         };
         let result = analyze_trackers(&metadata("org.example.app"), &inventory);
         assert_eq!(
