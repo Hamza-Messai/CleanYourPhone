@@ -38,6 +38,7 @@ cargo run -p clean-your-phone -- analyze --serial <DEVICE_SERIAL>
 ```sh
 cargo run -p clean-your-phone -- permissions --serial <DEVICE_SERIAL> --package <PACKAGE_NAME>
 cargo run -p clean-your-phone -- appops --serial <DEVICE_SERIAL> --package <PACKAGE_NAME>
+cargo run -p clean-your-phone -- apk-metadata --apk <LOCAL_APK_PATH> --aapt-path <AAPT_PATH>
 ```
 
 يعرض الصلاحيات المطلوبة وحالة المنح التي أبلغ عنها Android مع تصنيف محلي للحساسية. وجود الصلاحية أو منحها لا يثبت أن التطبيق استخدمها أو أرسل بيانات.
