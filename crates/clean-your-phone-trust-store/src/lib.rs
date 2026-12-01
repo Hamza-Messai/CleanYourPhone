@@ -1090,7 +1090,7 @@ impl SqliteTrustStore {
             let revoked:Option<i64>=tx.query_row("SELECT effective_sequence FROM source_revocations WHERE source_id=?1",[&source_id],|row|row.get(0)).optional()?;
             if revoked.map(to_u64).transpose()?.is_some_and(|effective|to_u64(sequence).map_or(true,|seq|seq>=effective)){return Err(TrustStoreError::KnowledgePackRevoked);}
             let verified=verify_signed_pack(&signed,payload.as_bytes(),&ring,now_unix,client_version,None)?;
-            if verified.payload_sha256!=digest||verified.pack.pack_id!=pack_id||verified.pack.pack_version!=version{return Err(TrustStoreError::InvalidState);}
+            if verified.payload_sha256!=digest||verified.manifest.source_id!=source_id||verified.manifest.pack_id!=pack_id||verified.manifest.pack_version!=version||verified.manifest.sequence!=to_u64(sequence)?{return Err(TrustStoreError::InvalidState);}
             let mut pack=verified.pack;
             pack.source.kind=SourceKind::CommunityRepository;pack.source.display_name=name;pack.source.homepage=homepage;
             pack.source.trust=TrustLevel::CommunityReviewed;pack.source.validation=ValidationStatus::SignatureValid;
