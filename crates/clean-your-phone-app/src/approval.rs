@@ -138,10 +138,10 @@ impl PlanApprovalService {
                     || !package_targets.insert(item.package_name.as_str())
                     || item.confidence > 100
                     || !matches!(
-                        item.classification,
+                        &item.classification,
                         PackageClassification::Bloatware | PackageClassification::TrackingAnalytics
                     )
-                    || !matches!(item.risk, PackageRisk::Low | PackageRisk::Medium)
+                    || !matches!(&item.risk, PackageRisk::Low | PackageRisk::Medium)
                     || !item.requires_user_approval
                     || item.package_name != item.preconditions.package_must_be_installed
                     || !item.preconditions.device_must_be_explicitly_selected
