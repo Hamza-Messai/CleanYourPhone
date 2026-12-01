@@ -27,6 +27,13 @@ pub enum ConditionalFetch {
 /// Typed result for a conditional signed-manifest request.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ConditionalManifestFetch {
+    NotModified { etag: Option<String> },
+    Modified { manifest: SignedKnowledgePack, etag: Option<String> },
+}
+
+/// Result for a manifest whose exact bytes are bound by the currently verified repository index.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ConditionalIndexedManifestFetch {
     NotModified { manifest: SignedKnowledgePack, etag: Option<String> },
     Modified { manifest: SignedKnowledgePack, etag: Option<String> },
 }
@@ -171,7 +178,7 @@ impl KnowledgeRepositoryClient {
                 if now_unix < manifest.manifest.created_at_unix || now_unix >= manifest.manifest.expires_at_unix {
                     return Err(RepositoryClientError::InvalidManifest);
                 }
-                Ok(ConditionalManifestFetch::NotModified { manifest, etag: Some(cached.etag) })
+                Ok(ConditionalIndexedManifestFetch::NotModified { manifest, etag: Some(cached.etag) })
             }
             ConditionalFetch::Modified { bytes, etag } => {
                 if sha256_hex(&bytes) != entry.manifest_sha256 {
@@ -188,7 +195,7 @@ impl KnowledgeRepositoryClient {
                         entry.pack_sequence,manifest.manifest.expires_at_unix,now_unix,
                     )?;
                 }
-                Ok(ConditionalManifestFetch::Modified { manifest, etag })
+                Ok(ConditionalIndexedManifestFetch::Modified { manifest, etag })
             }
         }
     }
