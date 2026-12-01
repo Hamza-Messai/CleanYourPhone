@@ -7,6 +7,7 @@ description = "Local read-only Android APK metadata inspection."
 
 [dependencies]
 serde.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true
