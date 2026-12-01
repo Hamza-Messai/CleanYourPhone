@@ -173,7 +173,7 @@ impl AdbClient {
             ));
         }
         if remote_paths.len() > MAX_DEVICE_APK_COUNT {
-            return Err(CleanYourPhoneError::OutputLimitExceeded { limit_bytes: MAX_DEVICE_APK_COUNT });
+            return Err(CleanYourPhoneError::InvalidAdbOutput(format!("package manager returned more than {MAX_DEVICE_APK_COUNT} APK paths")));
         }
 
         let root = destination_root.as_ref();
@@ -191,7 +191,7 @@ impl AdbClient {
                 .ok_or_else(|| CleanYourPhoneError::InvalidAdbOutput("invalid APK filename in pm path output".to_owned()))?;
             let local_path = destination.join(filename);
             let temporary_path = destination.join(format!(".{filename}.part"));
-            let mut file = OpenOptions::new().write(true).create_new(true).open(&temporary_path).await?;
+            let mut file = match OpenOptions::new().write(true).create_new(true).open(&temporary_path).await {\n                Ok(file) => file,\n                Err(error) => {\n                    for item in &extracted { let _ = fs::remove_file(&item.local_path).await; }\n                    let _ = fs::remove_dir(&destination).await;\n                    return Err(CleanYourPhoneError::Io(error));\n                }\n            };
             let remaining = MAX_DEVICE_APK_TOTAL_BYTES.saturating_sub(total_bytes);
             let limit = MAX_DEVICE_APK_BYTES.min(remaining);
             let transfer = self.stream_remote_file(device_id, &remote_path, &mut file, limit).await;

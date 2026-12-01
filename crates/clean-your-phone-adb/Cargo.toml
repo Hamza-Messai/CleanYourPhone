@@ -7,7 +7,6 @@ description = "Read-only Android Debug Bridge adapter for CleanYourPhone."
 
 [dependencies]
 async-trait.workspace = true
-serde.workspace = true
 clean-your-phone-core = { path = "../clean-your-phone-core" }
 tokio.workspace = true
 
