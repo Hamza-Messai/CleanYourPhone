@@ -477,6 +477,52 @@ mod tests {
     }
 
     #[test]
+    fn migrates_schema_two_to_three_without_changing_trust_keys() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE trust_meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
+             CREATE TABLE signing_keys(
+               key_id TEXT PRIMARY KEY, public_key_hex TEXT NOT NULL,
+               role TEXT NOT NULL, valid_from INTEGER NOT NULL, revoked_at INTEGER NULL);
+             CREATE TABLE source_revocations(
+               source_id TEXT PRIMARY KEY, effective_sequence INTEGER NOT NULL,
+               root_key_id TEXT NOT NULL, issued_at INTEGER NOT NULL, reason TEXT NOT NULL,
+               signature_hex TEXT NOT NULL, statement_digest TEXT NOT NULL);
+             INSERT INTO trust_meta(k,v) VALUES('schema','2');"
+        ).unwrap();
+        let key = root();
+        db.execute(
+            "INSERT INTO signing_keys(key_id,public_key_hex,role,valid_from,revoked_at) VALUES(?1,?2,'root',1,NULL)",
+            params![key.key_id, key.public_key_hex]
+        ).unwrap();
+        let store = SqliteTrustStore::initialize(db, Vec::new()).unwrap();
+        assert_eq!(store.public_keys().unwrap(), vec![key]);
+        assert!(matches!(store.require_fresh_revocation_snapshot(500), Err(TrustStoreError::MissingSnapshot)));
+    }
+
+    #[test]
+    fn revocation_snapshot_is_atomic_monotonic_and_expires() {
+        use ed25519_dalek::{Signer, SigningKey};
+        let signing = SigningKey::from_bytes(&[7; 32]);
+        let store = SqliteTrustStore::open_in_memory(vec![root()]).unwrap();
+        assert!(matches!(store.require_fresh_revocation_snapshot(500), Err(TrustStoreError::MissingSnapshot)));
+        let mut snapshot = SignedSourceRevocationSnapshot {
+            root_key_id: "test-root".into(),
+            sequence: 1,
+            issued_at_unix: 400,
+            expires_at_unix: 86_800,
+            statements: Vec::new(),
+            signature_hex: String::new(),
+        };
+        snapshot.signature_hex = signing.sign(&snapshot.signing_bytes().unwrap()).to_bytes()
+            .iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(store.apply_source_revocation_snapshot(&snapshot, 500).unwrap().sequence, 1);
+        assert_eq!(store.require_fresh_revocation_snapshot(500).unwrap().sequence, 1);
+        assert!(matches!(store.apply_source_revocation_snapshot(&snapshot, 500), Err(TrustStoreError::SnapshotRollback)));
+        assert!(matches!(store.require_fresh_revocation_snapshot(86_800), Err(TrustStoreError::StaleSnapshot)));
+    }
+
+    #[test]
     fn persists_only_root_authorized_source_revocations() {
         use ed25519_dalek::{Signer, SigningKey};
         let root_signing = SigningKey::from_bytes(&[7; 32]);
