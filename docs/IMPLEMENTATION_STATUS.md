@@ -19,12 +19,12 @@ Updated: 2026-12-01
 
 ### Signed revocation snapshot freshness (Gate A partial)
 - Added root-signed, domain-separated snapshot envelopes with monotonic snapshot sequence, issuance/expiry times, sorted unique source statements, and individual statement signature verification.
-- Trust-store schema v4 stores the last accepted snapshot sequence, expiry, and last-observed wall-clock checkpoint.
+- Trust-store schema v5 stores the last accepted revocation-snapshot sequence and expiry/checkpoint, plus the accepted signed repository-index sequence, canonical digest, validity window, and last-observed wall-clock checkpoint.
 - Snapshot statements and the freshness checkpoint are committed atomically; invalid/conflicting snapshots and sequence rollback fail closed.
 - Enforces a maximum 24-hour snapshot validity interval, rejects local clock rollback relative to the persisted last-checkpoint, and requires a fresh verified snapshot before accepting any new signed knowledge pack.
-- Schema v1, v2, and v3 databases migrate forward without replacing configured public roots.
+- Schema v1 through v4 databases migrate forward without replacing configured public roots.
 - The shared application service exposes snapshot application and freshness checks.
-- Still missing: a real repository transport/downloader, automatic refresh scheduling, production root provisioning, OS-specific data-directory permissions/key-store integration, authenticated backup and tamper-evident audit, and explicit reviewed-pack activation.
+- The bounded HTTPS transport fetches a root-signed discovery index, verifies it against persisted root keys, and atomically persists its anti-rollback checkpoint. Index entries bind exact manifest response digests and pack identity/version/sequence; the client checks these before returning release-signed manifests. Still missing: automatic refresh scheduling, production root provisioning, OS-specific data-directory permissions/key-store integration, authenticated backup and tamper-evident audit, durable ETag/cache coordination, and explicit reviewed-pack activation.
 
 ### Phase 1 — Core Foundation
 - Rust workspace with core, application, ADB, CLI, and MCP crates.
@@ -95,7 +95,7 @@ Updated: 2026-12-01
 
 ### Durable knowledge trust store foundation (Gate A partial)
 - SQLite-backed local storage for public root/release keys, root-authorized revocations, per-source accepted sequence checkpoints, and the accepted root-signed repository-index sequence (schema v5).
-- Signature verification and source high-water advancement are committed in one transaction, preventing replay after a successful acceptance.
+- Signature verification and source high-water advancement are committed in one transaction, preventing replay after a successful acceptance. Root-signed repository-index verification and its monotonic sequence checkpoint are likewise committed atomically; schema v1-v4 migrate to v5.
 - Initial root provisioning is allowed only for an empty trust database; later opens use persisted trust state and cannot silently replace it.
 - WAL and FULL synchronous mode are enabled. The caller must select a private per-user data path and enforce OS file permissions. OS key-store integration and authenticated backup/restore remain outstanding.
 
