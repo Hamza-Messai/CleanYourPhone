@@ -25,7 +25,7 @@ pub fn default_trust_database_path() -> Result<PathBuf, TrustStorageError> {
     } else if cfg!(target_os = "macos") {
         env::var_os("HOME").map(|home| PathBuf::from(home).join("Library").join("Application Support"))
     } else {
-        env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| {
+        env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|path| path.is_absolute()).or_else(|| {
             env::var_os("HOME").map(|home| PathBuf::from(home).join(".local").join("share"))
         })
     }.filter(|path| path.is_absolute()).ok_or(TrustStorageError::NoUserDataDirectory)?;
@@ -51,6 +51,13 @@ pub fn prepare_trust_database_path(path: &Path) -> Result<PathBuf, TrustStorageE
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
+        // Create a new database file with its final private mode before SQLite opens it.
+        use std::os::unix::fs::OpenOptionsExt;
+        match fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path) {
+            Ok(file) => file.sync_all()?,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {},
+            Err(error) => return Err(error.into()),
+        }
         if let Ok(file_metadata) = fs::symlink_metadata(path) {
             if file_metadata.file_type().is_symlink() || !file_metadata.is_file() {
                 return Err(TrustStorageError::UnsafeDirectory(path.to_path_buf()));
