@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use clean_your_phone_adb::AdbClient;
-use clean_your_phone_apk::{AaptClient, AaptComponentClient, ApkComponentInventory, ApkMetadata, ApkSignatureReport, ApkSignerClient, ApkSdkAnalysis, analyze_sdk_compatibility};
+use clean_your_phone_apk::{AaptClient, AaptComponentClient, ApkComponentInventory, ApkFeature, ApkMetadata, ApkSignatureReport, ApkSignerClient, ApkSdkAnalysis, analyze_sdk_compatibility};
 use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport};
 use clean_your_phone_core::{AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
@@ -372,11 +372,33 @@ fn print_apk_metadata(metadata: &ApkMetadata) {
     print_optional("Target SDK", metadata.target_sdk.as_deref());
     print_optional("Launchable activity", metadata.launchable_activity.as_deref());
     println!("Native ABIs: {}", if metadata.native_code.is_empty() { "unknown".to_owned() } else { metadata.native_code.join(", ") });
+    print_apk_features(&metadata.features);
     println!("\nREQUESTED MANIFEST PERMISSIONS ({})", metadata.requested_permissions.len());
     for permission in &metadata.requested_permissions {
         println!("- {permission}");
     }
     println!("\nManifest metadata describes declarations, not runtime grant state or actual access.");
+}
+
+fn print_apk_features(features: &[ApkFeature]) {
+    println!("\nMANIFEST FEATURES ({})", features.len());
+    if features.is_empty() {
+        println!("No feature declarations were reported by aapt.");
+        return;
+    }
+    for feature in features {
+        let name = feature.name.as_deref().unwrap_or("OpenGL ES");
+        let requirement = match feature.required {
+            Some(true) => "required",
+            Some(false) => "optional",
+            None => "not stated",
+        };
+        println!("- {name}: {requirement} ({})", feature.source);
+        if let Some(version) = feature.gl_es_version.as_deref() {
+            println!("  OpenGL ES version: {version}");
+        }
+    }
+    println!("Feature declarations describe compatibility/filtering metadata, not proof that hardware is present or currently usable.");
 }
 
 fn print_apk_components(inventory: &ApkComponentInventory) {
