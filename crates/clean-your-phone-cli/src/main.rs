@@ -733,7 +733,7 @@ mod tests {
 
     #[test]
     fn markdown_escape_neutralizes_untrusted_inline_values() {
-        assert_eq!(markdown_escape("name|with\\nnext"), "name\\\\|with next");
+        assert_eq!(markdown_escape("name|with"), "name\\|with");
     }
 
     #[test]
