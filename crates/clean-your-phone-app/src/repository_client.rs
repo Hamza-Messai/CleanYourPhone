@@ -157,10 +157,15 @@ impl KnowledgeRepositoryClient {
     pub async fn fetch_indexed_manifest(
         &self,
         service: &SignedKnowledgeService,
+        index: &SignedKnowledgeRepositoryIndex,
         entry: &RepositoryIndexEntry,
         if_none_match: Option<&str>,
         now_unix: u64,
     ) -> Result<ConditionalIndexedManifestFetch, RepositoryClientError> {
+        service.confirm_cached_repository_index(index,now_unix)?;
+        if !index.entries.contains(entry) {
+            return Err(RepositoryClientError::IndexBindingMismatch);
+        }
         let origin = self.base_url.origin().ascii_serialization();
         let cached = service.latest_cached_repository_response(&origin,&entry.manifest_path,now_unix)?;
         let validator_owned = if_none_match.map(str::to_owned).or_else(||cached.as_ref().map(|item|item.etag.clone()));
