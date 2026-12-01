@@ -1021,12 +1021,14 @@ impl SqliteTrustStore {
         let db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
         let current:Option<(String,String)>=db.query_row("SELECT pack_version,payload_sha256 FROM knowledge_pack_active WHERE source_id=?1 AND pack_id=?2",params![source_id,pack_id],|row|Ok((row.get(0)?,row.get(1)?))).optional()?;
         if current.is_none(){return Err(TrustStoreError::KnowledgePackNotFound);}
+        let (current_version,current_digest)=current.as_ref().ok_or(TrustStoreError::KnowledgePackNotFound)?;
         let candidate:Option<(String,String)>=db.query_row(
             "SELECT h.pack_version,h.payload_sha256 FROM knowledge_pack_activation_history h
              JOIN knowledge_pack_versions p ON p.source_id=h.source_id AND p.pack_id=h.pack_id AND p.pack_version=h.pack_version AND p.payload_sha256=h.payload_sha256
              WHERE h.source_id=?1 AND h.pack_id=?2 AND h.action IN ('activate','rollback') AND p.review_status='approved'
-             ORDER BY h.id DESC",params![source_id,pack_id],|row|Ok((row.get(0)?,row.get(1)?))
-        ).optional()?.filter(|candidate|current.as_ref()!=Some(candidate));
+               AND NOT (h.pack_version=?3 AND h.payload_sha256=?4)
+             ORDER BY h.id DESC",params![source_id,pack_id,current_version,current_digest],|row|Ok((row.get(0)?,row.get(1)?))
+        ).optional()?;
         let (version,digest)=candidate.ok_or(TrustStoreError::KnowledgePackNotFound)?;
         // Activation replaces the current pointer and records its prior version atomically.
         self.activate_community_pack(source_id,pack_id,&version,&digest,now_unix,client_version)?;
