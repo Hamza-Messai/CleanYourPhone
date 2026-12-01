@@ -91,3 +91,8 @@ Updated: 2026-12-01
 
 The application layer now provides a coordinator that sequences the existing opaque trust contracts:
 authentication challenge → authenticated principal validation → exact plan/device confirmation challenge → trusted confirmation receipt validation → process-local approval recording. A returned grant retains the non-serializable evidence required for subsequent approval validation. The coordinator has no default providers, and the test providers are private test fixtures only; no production authentication or human-confirmation implementation is shipped. Challenge IDs must be generated inside trusted application wiring and must never be accepted from an agent as proof. The coordinator does not execute device operations or revalidate live Android state.
+
+
+## Read-only device preflight foundation
+
+Added an application-layer preflight service that checks a trusted approval record's plan/device/time binding, confirms the selected device is uniquely connected and ready, verifies that the inspected device identity matches the selection, and captures exact observations for each target package. Evidence is opaque and process-local. Revalidation repeats device discovery, build-property inspection, and package inventory, rejecting device/build or target-package observation drift. This is a read-only precondition foundation only: it does not replace full approval/session/receipt validation, does not observe package version or signing-certificate changes, does not guarantee atomicity between inspection and a later operation, and is not consumed by an executor. A future executor must revalidate immediately before each bounded batch and add richer package identity/version/signature evidence.

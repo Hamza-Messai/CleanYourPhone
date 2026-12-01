@@ -1,0 +1,5 @@
+[alias]
+fmt-check = "fmt --all -- --check"
+check-workspace = "check --workspace --all-targets"
+test-workspace = "test --workspace --all-targets"
+clippy-workspace = "clippy --workspace --all-targets"

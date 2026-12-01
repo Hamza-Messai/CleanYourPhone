@@ -93,3 +93,8 @@ The application now defines opaque authenticated-principal and human-confirmatio
 
 
 The application layer now offers an orchestration seam that orders authentication, exact-plan/device human confirmation, and approval recording. The flow rejects principals for another local operator or whose lifetime exceeds the issued authentication challenge. Confirmation challenge lifetime is capped by principal expiry, and receipt validation rechecks the challenge principal, plan digest, device, confirmation timestamp, and expiry relationship. The returned grant is process-local and non-serializable. No production providers, device-state revalidation, executor, persistence, or recovery mechanism is included.
+
+
+## Read-only preflight implementation boundary
+
+The application now has an opaque, process-local preflight snapshot tied to an approved plan and device. It checks that the selected device is uniquely present and in the ready state, compares device-list identity and allow-listed build properties, and records the exact package-manager observations for every target package. A later read-only revalidation rejects changes in those observations. This snapshot is not a bearer capability or proof of authorization: callers must separately validate the trusted approval, principal, receipt, and session. Package version/signature state is not yet observed, ADB inspection is not atomic with a future operation, and no executor consumes this evidence. A future executor must revalidate immediately before each small batch.

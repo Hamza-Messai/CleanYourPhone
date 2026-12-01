@@ -47,7 +47,7 @@ Read relevant module specifications and tests for each task.
 2. Inspect repository and branch before editing.
 3. Make the smallest coherent change.
 4. Add/update tests and documentation.
-5. Run formatting, linting, and host-only tests where the Rust toolchain is available.
+5. Use the workspace aliases `cargo fmt-check`, `cargo check-workspace`, `cargo test-workspace`, and `cargo clippy-workspace` where the Rust toolchain is available; checks must remain host-only.
 6. Never execute ADB against a physical device as part of routine checks.
 7. Report exact files changed, commands run, results, and unresolved risks.
 8. Never claim tests passed if they were not run.
@@ -56,4 +56,4 @@ Read relevant module specifications and tests for each task.
 
 Discover → Inspect → Analyze → Plan → Explain → Request approval → Revalidate → Execute small batches → Verify → Report.
 
-Package intelligence, read-only privacy/APK analysis, and non-executable plan generation are implemented. The process-local approval registry is bounded and binds each approval to the exact plan, device, local operator ID, and session ID. `PlanApprovalService` owns the session registry used for recording and validation, so callers cannot replace it per call; cloned service handles share revocation state. This remains contextual attribution, not authentication or proof of human confirmation. Opaque provider contracts and an application-layer orchestration seam now exist, but no production authentication or human-confirmation provider is implemented. Durable approvals, device-changing execution, verification, and recovery are not implemented. Do not improvise a device-mutating workaround.
+Package intelligence, read-only privacy/APK analysis, and non-executable plan generation are implemented. The process-local approval registry is bounded and binds each approval to the exact plan, device, local operator ID, and session ID. `PlanApprovalService` owns the session registry used for recording and validation, so callers cannot replace it per call; cloned service handles share revocation state. This remains contextual attribution, not authentication or proof of human confirmation. Opaque provider contracts and an application-layer orchestration seam now exist, but no production authentication or human-confirmation provider is implemented. A read-only preflight snapshot can recheck device/build identity and target package observations, but does not replace trusted approval validation and is not consumed by an executor. Durable approvals, device-changing execution, verification, and recovery are not implemented. Do not improvise a device-mutating workaround.
