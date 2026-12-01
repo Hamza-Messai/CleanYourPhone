@@ -13,8 +13,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct DeviceAnalysisReport {
     pub profile: ProfileResolution,
     pub findings: Vec<PackageFinding>,
@@ -29,6 +27,8 @@ pub enum AnalysisServiceError {
     Knowledge(#[from] KnowledgeError),
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FindingStatus {
     Known,
     Unknown,
