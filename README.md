@@ -4,7 +4,7 @@
 
 CleanYourPhone helps users inspect Android devices, understand installed packages and privacy exposure, prepare explainable cleanup plans, approve changes, execute them safely through ADB, and verify the results.
 
-> **Project status:** Phase 2 — Device Intelligence and Phase 3 — Privacy and APK Analysis have substantial merged read-only foundations. Phase 4 — Safe Execution and Recovery is active: the application library records process-local approvals bound to immutable plan digests and device identity, with bounded registry capacity. No device-changing command or executor is implemented.
+> **Project status — Phase 4: Safe Execution and Recovery (foundation only).** Read-only device inspection and local APK analysis are implemented. The application library now contains trusted-approval contracts, read-only preflight/revalidation, and a bounded audit log. **No device-changing command or executor exists; cleanup proposals remain non-executable.**
 
 ## Principles
 
@@ -23,6 +23,19 @@ CleanYourPhone helps users inspect Android devices, understand installed package
 - USB ADB and Android Wireless Debugging pairing; legacy TCP/IP ADB remains a later opt-in capability.
 - Debloating and privacy auditing. Storage cleanup and performance tools are out of scope initially.
 - No Root requirement, system-partition changes, automatic app-data deletion, or required Android companion app.
+
+## Quick start
+
+Install Rust (stable) and Android SDK Platform Tools. For APK analysis, install Android SDK Build Tools (`aapt` and `apksigner`). Run from the repository root:
+
+```sh
+cargo run -p clean-your-phone -- doctor
+cargo run -p clean-your-phone -- devices
+cargo run -p clean-your-phone -- packages --serial <DEVICE_SERIAL>
+cargo run -p clean-your-phone -- analyze --serial <DEVICE_SERIAL>
+```
+
+Select a device explicitly using the serial reported by `devices`. Add `--json` for machine-readable output or `--adb-path <PATH>` to select ADB. These commands inspect only; they do not clean or modify the phone.
 
 ## Current Rust workspace
 
@@ -58,7 +71,7 @@ cargo run -p clean-your-phone -- analyze --serial <DEVICE_SERIAL>
 
 Pass `--json` for machine-readable output or `--adb-path <PATH>` to select a specific ADB executable. Device information is limited to an allow-list of Android build/product properties. Package inventory uses the read-only package listing query. The `permissions` command uses `dumpsys package` for one validated package identifier and reports requested/grant state plus local capability sensitivity. Its built-in rules include common personal-data, device, special-access, Android Privacy Sandbox advertising, UWB ranging, and typed foreground-service permissions, but are not an exhaustive Android permission database; unknown permissions remain unclassified. Permission declarations and special-access declarations do not prove effective runtime access or actual app behavior. The `appops` command uses the read-only package-scoped `cmd appops get` query and preserves reported modes, including unfamiliar values; modes are policy observations, not proof of actual access. `apk-metadata` reads a user-selected local APK with Android SDK Build Tools `aapt`, extracting package/version, SDK indicators, launchable activity, requested manifest permissions, native ABIs, and declared/implied hardware or software features. Feature declarations include explicit required/optional entries, permission-implied entries, and OpenGL ES metadata; they do not prove hardware presence or runtime availability. It does not execute APK code, access a device, or upload the file; use trusted, updated `aapt` and `apksigner` because APK files are untrusted parser input. `apk-signature` verifies the APK and reports signer certificate fingerprints; a fingerprint alone does not establish publisher trust. `apk-components` inventories activities, activity aliases, services, receivers, and providers, including explicitly declared exported/enabled flags, permissions, and intent-filter presence. Missing exported/enabled declarations remain unknown; the inventory also records explicit application-level debuggable, backup, cleartext-traffic, test-only, legacy-storage, and network-security-config declarations without inferring defaults. `apk-sdk-analysis` maps numeric min/target SDK values to known Android releases and reports limited compatibility observations against the project's API 30 baseline, including legacy runtime-permission and background-execution compatibility. Unknown or preview SDK values remain unknown; these observations are not vulnerability findings. `apk-trackers` matches a versioned, deliberately small catalog of exact SDK component names (advertising, analytics, and attribution) from the local manifest. Results include the matched component as evidence; they are partial indicators, not proof of SDK activity or data transmission. A clean result does not mean the APK is tracker-free. `apk-report` consolidates metadata, requested permissions with the project's existing sensitivity/domain labels, features, signature verification, component inventory, exported-component exposure observations, SDK compatibility observations, and tracker indicators into one report. Use `--format markdown|json|html` to select the format (`--json` remains a backward-compatible JSON option); HTML is a self-contained, offline document with escaped untrusted APK values. Use `--output <PATH>` to save the selected format locally. Exported-component observations preserve unknown declarations and distinguish component-level permission declarations from cases where application-level permission inheritance was not evaluated; they are not vulnerability verdicts. APK-only permission findings always preserve grant state as unknown and do not infer runtime access. The report omits the source APK path and clearly states analysis limitations. For a connected device, `apk-device-analyze` first extracts the selected package's APK splits into a new host directory using the bounded read-only transfer path, then analyzes that directory with local `aapt`. It returns both extraction metadata and per-split manifest analysis; if analysis fails after extraction, the host files are retained and the error identifies the extracted location. The device is never modified. The MCP server also exposes `extract_and_analyze_package_apks` with the same workflow; supply `serial`, `package`, `destination`, and optionally `aapt_path`.
 
-The `PlanApprovalService` is currently a library foundation, not a CLI/MCP command. It accepts an explicit caller-supplied approval event, hashes the complete serialized plan with SHA-256, and validates plan/device identity, validity window, and invalidation. Its process-local registry defaults to a maximum of 1,024 records and can be configured with a non-zero capacity. It rejects malformed or duplicate package targets and out-of-range confidence/classification values before recording. It rejects new records when full and does not evict expired or invalidated records. Records disappear on exit. They do not make a plan executable, and no device mutation path consumes them yet.
+The `PlanApprovalService` and trusted pre-execution guard are library foundations, not CLI/MCP approval or execution commands. It accepts an explicit caller-supplied approval event, hashes the complete serialized plan with SHA-256, and validates plan/device identity, validity window, and invalidation. Its process-local registry defaults to a maximum of 1,024 records and can be configured with a non-zero capacity. It rejects malformed or duplicate package targets and out-of-range confidence/classification values before recording. It rejects new records when full and does not evict expired or invalidated records. Records disappear on exit. They do not make a plan executable, and no device mutation path consumes them yet.
 
 ### MCP server
 
@@ -84,9 +97,9 @@ The repository intentionally does not configure GitHub Actions CI workflows.
 
 ## Safety boundary
 
-The current code has no device mutation API. Package listing, property inspection, intelligence analysis, and permission inspection are read-only. Generated cleanup proposals are explicitly non-executable and require later engine-enforced approval and precondition revalidation. The central policy classifies future operations by risk and distinguishes read-only actions, changes requiring explicit approval, and prohibited actions. A policy decision requiring approval is not an approval token and does not authorize execution.
+The current code has no device mutation API or executor. Package listing, property inspection, intelligence analysis, and permission inspection are read-only. Generated cleanup proposals are explicitly non-executable and require later engine-enforced approval and precondition revalidation. The central policy classifies future operations by risk and distinguishes read-only actions, changes requiring explicit approval, and prohibited actions. A policy decision requiring approval is not an approval token and does not authorize execution.
 
-The in-memory audit trail records event counts and timestamps only. It does not persist across process runs and omits package names, APK paths, and raw device serials.
+The trusted pre-execution audit records count-only capture and per-batch revalidation outcomes. Its in-memory log is bounded (10,000 events by default), rejects writes at capacity without eviction, and the guard fails closed if an audit append fails. It omits serials, package names, plan contents, challenge identifiers, and credentials. The log is volatile and not tamper-evident.
 
 Unknown packages must never be presumed safe. Future plans must explain evidence, confidence, compatibility, risk, expected effect, and rollback availability. The project does not promise that app data or every system setting can be backed up or restored.
 
