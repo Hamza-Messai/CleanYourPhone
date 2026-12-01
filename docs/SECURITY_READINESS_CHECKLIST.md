@@ -1,7 +1,7 @@
 # Security Readiness Checklist — Authentication, Signed Knowledge, Execution and Recovery
 
 > Status: planning and owner-input document  
-> Baseline: `main` after PR #64 — pinned production root, signed repository-index anti-rollback, SQLite-backed ETag/cache binding, deterministic refresh coordination, durable fail-closed retry/backoff, and signed root-rotation lineage are present. PR #65 adds bounded HTTPS distribution of continuity-preserving root rotations. Startup/resume integration, lost-root recovery, and execution gates remain incomplete.
+> Baseline: `main` after PR #65 — pinned production root, signed repository-index anti-rollback, SQLite-backed ETag/cache binding, deterministic refresh coordination, durable fail-closed retry/backoff, and signed root-rotation lineage are present. PR #65 adds bounded HTTPS distribution of continuity-preserving root rotations; PR #66 makes exact rotation-feed replays idempotent while rejecting conflicting records. Startup/resume integration, lost-root recovery, and execution gates remain incomplete.
 > Scope: complete the security prerequisites for milestones 3–5. This document does not enable device mutation.
 
 This document lists the decisions, material, and local checks the project owner should provide before implementation continues. **Do not send passwords, private keys, recovery codes, device serial numbers, or other secrets in GitHub issues, pull requests, or ChatGPT.** Public keys and non-secret policy choices are safe to share.
