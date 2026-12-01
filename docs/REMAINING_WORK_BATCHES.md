@@ -1,6 +1,6 @@
 # Remaining Work and Execution Batches
 
-**Baseline:** `main` after PR #63; signed root-key rotation is in progress  
+**Baseline:** `main` after PR #64; HTTPS root-rotation distribution is in progress  
 **Status:** Approved execution plan; batches are planned, not implemented until their PRs are merged.  
 **Planning rule:** PR numbers below are indicative sequence labels, not pre-created pull requests.
 
@@ -31,7 +31,7 @@ The project is **not authorized or ready to mutate Android devices**. Production
 
 Batch scopes may be split if implementation size or security review warrants it. They may be combined only when dependency boundaries and acceptance criteria remain independently reviewable.
 
-**Batch 1 split note:** PR #59 pins production root material and adds the explicit trust-store bootstrap entrypoint; PR #60 adds durable conditional-response cache binding; PR #61 hardens production bootstrap against legacy or substituted trust databases; PR #62 adds deterministic signed-metadata refresh coordination; PR #63 adds durable, fail-closed retry/backoff state; PR #64 adds signed root-key rotation and replay-verified root lineage. Batch 1 remains open until host startup/resume integration, HTTPS distribution of signed root-rotation statements, and a lost-root recovery policy are implemented and reviewed. Batch 2 must not begin merely because rotation primitives exist.
+**Batch 1 split note:** PR #59 pins production root material and adds the explicit trust-store bootstrap entrypoint; PR #60 adds durable conditional-response cache binding; PR #61 hardens production bootstrap against legacy or substituted trust databases; PR #62 adds deterministic signed-metadata refresh coordination; PR #63 adds durable, fail-closed retry/backoff state; PR #64 adds signed root-key rotation and replay-verified root lineage; PR #65 adds bounded HTTPS distribution and ordered application of signed root-rotation statements. PR #65 adds bounded HTTPS retrieval and durable application of ordered rotation statements. Batch 1 remains open until host startup/resume integration and a reviewed lost-root recovery policy are implemented. The HTTPS endpoint only distributes continuity-preserving signed rotations; it is not a lost-root recovery channel. Batch 2 must not begin until Batch 1 is explicitly closed.
 
 ## Security gates and hard dependencies
 
