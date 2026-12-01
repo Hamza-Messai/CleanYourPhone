@@ -128,6 +128,19 @@ impl SqliteTrustStore {
                     )?;
                     version = 4;
                 }
+                if version == 4 {
+                    db.execute_batch(
+                        "CREATE TABLE IF NOT EXISTS repository_index_state(
+                           singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                           sequence INTEGER NOT NULL CHECK(sequence > 0),
+                           index_sha256 TEXT NOT NULL,
+                           issued_at INTEGER NOT NULL CHECK(issued_at > 0),
+                           expires_at INTEGER NOT NULL CHECK(expires_at > issued_at),
+                           last_checked_at INTEGER NOT NULL CHECK(last_checked_at >= issued_at));
+                         UPDATE trust_meta SET v='5' WHERE k='schema';"
+                    )?;
+                    version = 5;
+                }
                 if version == 5 {
                     db.execute_batch(
                         "CREATE TABLE IF NOT EXISTS repository_response_cache(
@@ -144,19 +157,6 @@ impl SqliteTrustStore {
                          UPDATE trust_meta SET v='6' WHERE k='schema';"
                     )?;
                     version = 6;
-                }
-                if version == 4 {
-                    db.execute_batch(
-                        "CREATE TABLE IF NOT EXISTS repository_index_state(
-                           singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-                           sequence INTEGER NOT NULL CHECK(sequence > 0),
-                           index_sha256 TEXT NOT NULL,
-                           issued_at INTEGER NOT NULL CHECK(issued_at > 0),
-                           expires_at INTEGER NOT NULL CHECK(expires_at > issued_at),
-                           last_checked_at INTEGER NOT NULL CHECK(last_checked_at >= issued_at));
-                         UPDATE trust_meta SET v='5' WHERE k='schema';"
-                    )?;
-                    version = 5;
                 }
                 if version != SCHEMA { return Err(TrustStoreError::UnsupportedSchema(version)); }
             }
