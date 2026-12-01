@@ -491,6 +491,47 @@ mod tests {
     }
 
     #[test]
+    fn signed_repository_index_is_persisted_and_replay_is_rejected() {
+        use ed25519_dalek::Signer;
+        let signing = SigningKey::from_bytes(&[7; 32]);
+        let store = SqliteTrustStore::open_in_memory(vec![root()]).unwrap();
+        let mut index = SignedKnowledgeRepositoryIndex {
+            root_key_id: "test-root".into(),
+            sequence: 1,
+            issued_at_unix: 100,
+            expires_at_unix: 900,
+            entries: vec![clean_your_phone_knowledge::RepositoryIndexEntry {
+                source_id: "community".into(),
+                pack_id: "android-core".into(),
+                pack_version: "1.0.0".into(),
+                pack_sequence: 3,
+                manifest_path: "manifests/android-core.json".into(),
+                manifest_sha256: "b".repeat(64),
+            }],
+            signature_hex: String::new(),
+        };
+        index.signature_hex = signing.sign(&index.signing_bytes().unwrap()).to_bytes()
+            .iter().map(|byte| format!("{byte:02x}")).collect();
+
+        let accepted = store.accept_repository_index(&index, 500).unwrap();
+        assert_eq!(accepted.sequence, 1);
+        assert_eq!(store.repository_index_status().unwrap(), Some(accepted));
+        assert!(matches!(
+            store.accept_repository_index(&index, 501),
+            Err(TrustStoreError::RepositoryIndexRollback)
+        ));
+
+        let mut forged = index.clone();
+        forged.signature_hex = "0".repeat(128);
+        forged.sequence = 2;
+        assert!(matches!(
+            store.accept_repository_index(&forged, 502),
+            Err(TrustStoreError::Verification(_))
+        ));
+        assert_eq!(store.repository_index_status().unwrap(), Some(accepted));
+    }
+
+    #[test]
     fn initializes_and_exposes_public_roots_only() {
         let store = SqliteTrustStore::open_in_memory(vec![root()]).unwrap();
         let keys = store.public_keys().unwrap();
