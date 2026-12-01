@@ -10,13 +10,19 @@ use std::{
 
 const DEFAULT_MAX_APPROVAL_RECORDS: usize = 1_024;
 
-use clean_your_phone_core::{DeviceId, LocalOperator, LocalOperatorId, PackageName, RequestedOperation, SafetyPolicy, SessionId};
+use clean_your_phone_core::{
+    DeviceId, LocalOperator, LocalOperatorId, LocalOperatorSession, PackageName,
+    RequestedOperation, SafetyPolicy, SessionId,
+};
 use clean_your_phone_knowledge::{PackageClassification, PackageRisk};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
-use crate::{analysis::CleanupPlan, session::{LocalSessionService, SessionServiceError}};
+use crate::{
+    analysis::CleanupPlan,
+    session::{LocalSessionService, SessionServiceError},
+};
 
 /// Lifecycle state of an approval record.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -91,6 +97,7 @@ pub enum ApprovalError {
 pub struct PlanApprovalService {
     records: Arc<Mutex<BTreeMap<String, PlanApprovalRecord>>>,
     max_records: usize,
+    sessions: LocalSessionService,
 }
 
 impl Default for PlanApprovalService {
@@ -98,6 +105,7 @@ impl Default for PlanApprovalService {
         Self {
             records: Arc::new(Mutex::new(BTreeMap::new())),
             max_records: DEFAULT_MAX_APPROVAL_RECORDS,
+            sessions: LocalSessionService::default(),
         }
     }
 }
@@ -115,7 +123,31 @@ impl PlanApprovalService {
         Ok(Self {
             records: Arc::new(Mutex::new(BTreeMap::new())),
             max_records,
+            sessions: LocalSessionService::default(),
         })
+    }
+
+    /// Registers a local session in the same shared lifecycle registry used by approvals.
+    ///
+    /// Cloned approval services share this registry. Callers cannot substitute a different
+    /// session registry when recording or validating an approval.
+    pub fn start_session(
+        &self,
+        operator: LocalOperator,
+        session: LocalOperatorSession,
+        now_unix_ms: u64,
+    ) -> Result<LocalOperatorSession, SessionServiceError> {
+        self.sessions.start(operator, session, now_unix_ms)
+    }
+
+    /// Revokes a session in the registry bound to this approval service.
+    pub fn revoke_session(
+        &self,
+        session_id: &SessionId,
+        operator_id: &LocalOperatorId,
+        revoked_at_unix_ms: u64,
+    ) -> Result<LocalOperatorSession, SessionServiceError> {
+        self.sessions.revoke(session_id, operator_id, revoked_at_unix_ms)
     }
 
     /// Records explicit approval for every approval-gated item in a non-executable plan.
@@ -128,11 +160,10 @@ impl PlanApprovalService {
         approval_id: impl Into<String>,
         approved_at_unix_ms: u64,
         expires_at_unix_ms: u64,
-        sessions: &LocalSessionService,
         operator: &LocalOperator,
         session_id: &SessionId,
     ) -> Result<PlanApprovalRecord, ApprovalError> {
-        let active_session = sessions.validate(session_id, operator, approved_at_unix_ms)?;
+        let active_session = self.sessions.validate(session_id, operator, approved_at_unix_ms)?;
         let approval_id = approval_id.into();
         if !is_valid_identifier(&approval_id) {
             return Err(ApprovalError::InvalidApprovalId);
@@ -203,7 +234,6 @@ impl PlanApprovalService {
         plan: &CleanupPlan,
         selected_device: &DeviceId,
         now_unix_ms: u64,
-        sessions: &LocalSessionService,
         operator: &LocalOperator,
         session_id: &SessionId,
     ) -> Result<PlanApprovalRecord, ApprovalError> {
@@ -213,7 +243,7 @@ impl PlanApprovalService {
         if &record.operator_id != operator.id() || &record.session_id != session_id {
             return Err(ApprovalError::SessionBindingMismatch);
         }
-        let active_session = sessions.validate(session_id, operator, now_unix_ms)?;
+        let active_session = self.sessions.validate(session_id, operator, now_unix_ms)?;
         if active_session.issued_at_unix_ms() != record.session_issued_at_unix_ms
             || active_session.expires_at_unix_ms() != record.session_expires_at_unix_ms
         {
@@ -280,22 +310,54 @@ mod tests {
     };
     use clean_your_phone_knowledge::{PackageClassification, PackageRisk};
 
-    fn session_context(now: u64) -> (LocalSessionService, LocalOperator, SessionId) {
-        let operator = LocalOperator::new(LocalOperatorId::new("operator-1").unwrap(), "Test operator").unwrap();
+    fn session_context() -> (LocalOperator, SessionId, LocalOperatorSession) {
+        let operator = LocalOperator::new(
+            LocalOperatorId::new("operator-1").unwrap(),
+            "Test operator",
+        )
+        .unwrap();
         let session_id = SessionId::new("session-1").unwrap();
-        let session = LocalOperatorSession::new(session_id.clone(), operator.id().clone(), 100, 1_000).unwrap();
-        let sessions = LocalSessionService::default();
-        sessions.start(operator.clone(), session, now).unwrap();
-        (sessions, operator, session_id)
+        let session = LocalOperatorSession::new(
+            session_id.clone(),
+            operator.id().clone(),
+            100,
+            1_000,
+        )
+        .unwrap();
+        (operator, session_id, session)
     }
-    fn approve(service: &PlanApprovalService, plan: &CleanupPlan, id: impl Into<String>, approved: u64, expires: u64) -> Result<PlanApprovalRecord, ApprovalError> {
-        let (sessions, operator, session_id) = session_context(approved);
-        service.approve(plan, id, approved, expires, &sessions, &operator, &session_id)
+
+    fn ensure_session(service: &PlanApprovalService, now: u64) -> (LocalOperator, SessionId) {
+        let (operator, session_id, session) = session_context();
+        match service.start_session(operator.clone(), session, now) {
+            Ok(_) | Err(SessionServiceError::DuplicateSession) => {}
+            Err(error) => panic!("failed to register test session: {error}"),
+        }
+        (operator, session_id)
     }
-    fn validate(service: &PlanApprovalService, id: &str, plan: &CleanupPlan, device: &DeviceId, now: u64) -> Result<PlanApprovalRecord, ApprovalError> {
-        let (sessions, operator, session_id) = session_context(now);
-        service.validate(id, plan, device, now, &sessions, &operator, &session_id)
+
+    fn approve(
+        service: &PlanApprovalService,
+        plan: &CleanupPlan,
+        id: impl Into<String>,
+        approved: u64,
+        expires: u64,
+    ) -> Result<PlanApprovalRecord, ApprovalError> {
+        let (operator, session_id) = ensure_session(service, approved);
+        service.approve(plan, id, approved, expires, &operator, &session_id)
     }
+
+    fn validate(
+        service: &PlanApprovalService,
+        id: &str,
+        plan: &CleanupPlan,
+        device: &DeviceId,
+        now: u64,
+    ) -> Result<PlanApprovalRecord, ApprovalError> {
+        let (operator, session_id) = ensure_session(service, now);
+        service.validate(id, plan, device, now, &operator, &session_id)
+    }
+
     fn plan() -> CleanupPlan {
         CleanupPlan {
             plan_id: "plan-001".to_owned(),
@@ -354,26 +416,72 @@ mod tests {
     fn approval_is_bound_to_the_same_operator_session_and_rejects_revocation() {
         let service = PlanApprovalService::default();
         let plan = plan();
-        let (sessions, operator, session_id) = session_context(200);
-        let record = service.approve(&plan, "approval-session", 200, 800, &sessions, &operator, &session_id).unwrap();
+        let (operator, session_id) = ensure_session(&service, 200);
+        let record = service
+            .approve(&plan, "approval-session", 200, 800, &operator, &session_id)
+            .unwrap();
         assert_eq!(record.operator_id, *operator.id());
         assert_eq!(record.session_id, session_id);
         assert_eq!(record.session_issued_at_unix_ms, 100);
         assert_eq!(record.session_expires_at_unix_ms, 1_000);
-        assert!(service.validate("approval-session", &plan, &plan.device_id, 300, &sessions, &operator, &session_id).is_ok());
-        let other = LocalOperator::new(LocalOperatorId::new("operator-2").unwrap(), "Other").unwrap();
+        assert!(service
+            .validate("approval-session", &plan, &plan.device_id, 300, &operator, &session_id)
+            .is_ok());
+        let other = LocalOperator::new(
+            LocalOperatorId::new("operator-2").unwrap(),
+            "Other",
+        )
+        .unwrap();
         assert_eq!(
-            service.validate("approval-session", &plan, &plan.device_id, 300, &sessions, &other, &session_id),
+            service.validate("approval-session", &plan, &plan.device_id, 300, &other, &session_id),
             Err(ApprovalError::SessionBindingMismatch)
         );
         let other_session = SessionId::new("other-session").unwrap();
         assert_eq!(
-            service.validate("approval-session", &plan, &plan.device_id, 300, &sessions, &operator, &other_session),
+            service.validate("approval-session", &plan, &plan.device_id, 300, &operator, &other_session),
             Err(ApprovalError::SessionBindingMismatch)
         );
-        sessions.revoke(&session_id, operator.id(), 350).unwrap();
-        assert_eq!(service.validate("approval-session", &plan, &plan.device_id, 351, &sessions, &operator, &session_id), Err(ApprovalError::Session(SessionServiceError::InvalidSession(clean_your_phone_core::IdentityError::SessionRevoked))));
+        service.revoke_session(&session_id, operator.id(), 350).unwrap();
+        assert_eq!(
+            service.validate(
+                "approval-session",
+                &plan,
+                &plan.device_id,
+                351,
+                &operator,
+                &session_id
+            ),
+            Err(ApprovalError::Session(SessionServiceError::InvalidSession(
+                clean_your_phone_core::IdentityError::SessionRevoked
+            )))
+        );
     }
+    #[test]
+    fn cloned_approval_services_share_session_revocation_state() {
+        let service = PlanApprovalService::default();
+        let clone = service.clone();
+        let plan = plan();
+        let (operator, session_id) = ensure_session(&service, 200);
+        service
+            .approve(&plan, "approval-clone-session", 200, 800, &operator, &session_id)
+            .unwrap();
+
+        clone.revoke_session(&session_id, operator.id(), 250).unwrap();
+        assert_eq!(
+            service.validate(
+                "approval-clone-session",
+                &plan,
+                &plan.device_id,
+                251,
+                &operator,
+                &session_id
+            ),
+            Err(ApprovalError::Session(SessionServiceError::InvalidSession(
+                clean_your_phone_core::IdentityError::SessionRevoked
+            )))
+        );
+    }
+
     #[test]
     fn malformed_cleanup_plan_identifiers_are_rejected() {
         let service = PlanApprovalService::default();

@@ -50,9 +50,14 @@ Each phase must produce testable deliverables. No phase silently expands the app
 
 ## Phase 4 — Safe Execution and Recovery (active)
 - [x] Process-local approval records bound to immutable plan digests and device identity, with expiry, invalidation, validation, and bounded capacity.
+- [x] Validated local operator/session context and bounded process-local session lifecycle.
+- [x] Bind approvals to the exact operator/session and revalidate session state during approval validation.
+- [x] Keep the approval service bound to one shared session registry so callers cannot substitute an alternate registry to bypass revocation.
 - [x] Reject approval timestamps that predate cleanup plan creation.
 - [x] Validate cleanup plan identifiers before recording approval.
-- Durable/authenticated approval records bound to plans and device state.
+- A real local authentication provider and trusted human-confirmation boundary.
+- Durable approval/session storage with crash consistency, retention, and recovery policy.
+- Approval records bound to live device state and revalidated execution preconditions.
 - Reversible disable/enable where supported.
 - Approved permission changes where supported.
 - Explicitly approved uninstall-for-user.

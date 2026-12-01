@@ -49,7 +49,8 @@ Updated: 2026-12-01
 ### Phase 4 — Safe Execution and Recovery (foundation only)
 - Process-local approval records bound to the SHA-256 digest of the complete serialized cleanup plan, explicitly selected device, local operator ID, and session ID.
 - Bounded approval registry (default maximum 1,024 records; configurable non-zero capacity), shared by cloned handles, with no automatic eviction.
-- Approval recording requires a currently valid registered operator session; validation rechecks the same operator/session binding and rejects expired or revoked sessions.
+- Approval recording and validation use the session registry owned by the same `PlanApprovalService`; callers cannot inject an alternate registry per operation. Cloned approval-service handles share both approval and session state.
+- Session registration and owner-scoped revocation are exposed through the approval service, ensuring revocation updates the exact registry used by approval validation.
 - Approval expiry, explicit invalidation, duplicate-ID rejection, capacity enforcement, and validation against plan edits/device/session mismatch.
 - Approval rejects malformed or duplicate package targets, confidence values above 100, and classifications/risks outside the conservative plan-candidate set.
 - Approval timestamps earlier than the cleanup plan creation timestamp are rejected; an approval at the exact creation timestamp remains valid.
@@ -62,7 +63,7 @@ Updated: 2026-12-01
 - Validated local operator and session identifiers (bounded ASCII allow-list; deserialization cannot bypass identifier validation).
 - Local operator labels are explicitly not authenticated accounts. Session context binds to one operator, has a bounded validity window, supports revocation in the domain model, and rejects mismatched, future, expired, or revoked sessions.
 - Approval records now capture the local operator ID and session ID. Recording validates the session at approval time; validating an approval rechecks that exact operator/session against the process-local session registry, so session expiry or revocation blocks further validation.
-- These primitives do not authenticate a human, issue credentials/tokens, persist sessions, or authorize device execution. Local operator/session binding is contextual attribution only, not proof of a verified person or trusted human confirmation.
+- These primitives do not authenticate a human, issue credentials/tokens, persist sessions, or authorize device execution. Local operator/session binding is contextual attribution only, not proof of a verified person or trusted human confirmation. Both registries remain process-local.
 
 ## Explicitly not implemented
 
