@@ -134,7 +134,7 @@ pub fn resolve_profiles(packs: &[KnowledgePack], facts: &DeviceFacts) -> Result<
     let mut matches = Vec::new();
     for pack in packs {
         pack.validate()?;
-        if matches!(pack.source.validation, crate::ValidationStatus::SignatureInvalid | crate::ValidationStatus::Revoked) {
+        if matches!(&pack.source.validation, crate::ValidationStatus::SignatureInvalid | crate::ValidationStatus::Revoked) {
             continue;
         }
         for profile in &pack.profiles {

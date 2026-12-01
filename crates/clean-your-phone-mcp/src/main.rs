@@ -91,7 +91,12 @@ impl CleanYourPhoneMcp {
     ) -> Result<CallToolResult, McpError> {
         let device_id = DeviceId::new(args.serial)
             .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
-        let pack = bundled_baseline().map_err(|error| McpError::internal_error(error.to_string(), None))?;
+        let pack = match bundled_baseline() {
+            Ok(pack) => pack,
+            Err(error) => return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                "Could not load bundled knowledge baseline: {error}"
+            ))])),
+        };
         let timestamp = current_unix_ms();
         match self.inspection.analyze_device(
             &device_id,

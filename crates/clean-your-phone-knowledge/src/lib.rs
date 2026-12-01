@@ -1,5 +1,5 @@
 //! Versioned, data-only device and package knowledge.
- //!
+//!
  //! Knowledge records are evidence, never commands or policy overrides. The crate has no
  //! process, filesystem, network, ADB, or mutation interface.
 
