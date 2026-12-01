@@ -45,6 +45,12 @@ The knowledge crate now provides an Ed25519 verification foundation for exact pa
 
 This is not a production trust deployment: no production root public key is pinned, no private key is stored in the repository, no durable high-water sequence or revocation state is provided, no repository fetcher exists, and no verified pack is activated. Gate A remains incomplete until these controls and the readiness-checklist acceptance criteria are delivered.
 
+## Durable trust-state implementation status
+
+A dedicated clean-your-phone-trust-store crate persists public signing keys, root-authorized key revocations, and per-source monotonic accepted sequence numbers in SQLite. Signature verification and sequence advancement are committed atomically. Only public keys and revocation statement digests are stored; private keys are never persisted.
+
+The crate does not yet configure OS-specific file ACLs, integrate an OS credential/key store, authenticate backups, provide tamper-evident database history, fetch freshness/revocation feeds, or activate packs. Keep the database in a private per-user data directory and never accept a database supplied by an untrusted party.
+
 ## Current implementation boundary
 
 - The bundled baseline contains 32 exact Google Pixel model/codename profiles based on the AOSP reference, constrained to the project's Android API 30+ analysis floor.
