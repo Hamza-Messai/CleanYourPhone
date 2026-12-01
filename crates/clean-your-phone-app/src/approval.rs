@@ -51,6 +51,8 @@ pub enum ApprovalError {
     NotFound,
     #[error("approval record has been invalidated")]
     Invalidated,
+    #[error("approval record is not valid yet")]
+    NotYetValid,
     #[error("approval record has expired")]
     Expired,
     #[error("approval belongs to a different device")]
@@ -142,6 +144,9 @@ impl PlanApprovalService {
 
         if record.status == ApprovalStatus::Invalidated {
             return Err(ApprovalError::Invalidated);
+        }
+        if now_unix_ms < record.approved_at_unix_ms {
+            return Err(ApprovalError::NotYetValid);
         }
         if now_unix_ms >= record.expires_at_unix_ms {
             return Err(ApprovalError::Expired);
@@ -240,6 +245,19 @@ mod tests {
             service.validate("approval-1", &plan, &other_device, 300),
             Err(ApprovalError::DeviceMismatch)
         );
+    }
+
+    #[test]
+    fn approval_is_not_valid_before_its_approval_timestamp() {
+        let service = PlanApprovalService::default();
+        let plan = plan();
+        service.approve(&plan, "approval-1", 200, 500).unwrap();
+
+        assert_eq!(
+            service.validate("approval-1", &plan, &plan.device_id, 199),
+            Err(ApprovalError::NotYetValid)
+        );
+        assert!(service.validate("approval-1", &plan, &plan.device_id, 200).is_ok());
     }
 
     #[test]
