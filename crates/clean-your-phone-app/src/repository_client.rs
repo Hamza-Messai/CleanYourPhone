@@ -283,10 +283,7 @@ impl KnowledgeRepositoryClient {
         relative_path: &str,
     ) -> Result<usize, RepositoryClientError> {
         let bytes = self.fetch_bounded(relative_path, MAX_ROOT_ROTATION_BYTES).await?;
-        let statements: Vec<RootRotationStatement> = serde_json::from_slice(&bytes)?;
-        if statements.is_empty() || statements.len() > MAX_ROOT_ROTATION_STATEMENTS {
-            return Err(RepositoryClientError::InvalidRootRotationDocument);
-        }
+        let statements = parse_root_rotation_document(&bytes)?;
         service.apply_root_rotations(&statements).map_err(RepositoryClientError::Trust)
     }
 
@@ -407,6 +404,14 @@ impl KnowledgeRepositoryClient {
     }
 }
 
+fn parse_root_rotation_document(bytes: &[u8]) -> Result<Vec<RootRotationStatement>, RepositoryClientError> {
+    let statements: Vec<RootRotationStatement> = serde_json::from_slice(bytes)?;
+    if statements.is_empty() || statements.len() > MAX_ROOT_ROTATION_STATEMENTS {
+        return Err(RepositoryClientError::InvalidRootRotationDocument);
+    }
+    Ok(statements)
+}
+
 fn validate_indexed_manifest(
     manifest: &SignedKnowledgePack,
     entry: &RepositoryIndexEntry,
@@ -453,6 +458,16 @@ fn sha256_hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn root_rotation_document_requires_a_bounded_nonempty_strict_array() {
+        assert!(matches!(parse_root_rotation_document(b"[]"), Err(RepositoryClientError::InvalidRootRotationDocument)));
+        assert!(parse_root_rotation_document(b"not-json").is_err());
+        let too_many = format!("[{}]", vec![r#"{"old_root_key_id":"x","sequence":1,"effective_sequence":2,"new_root":{},"signature_hex":""}"#; MAX_ROOT_ROTATION_STATEMENTS + 1].join(","));
+        assert!(matches!(parse_root_rotation_document(too_many.as_bytes()), Err(RepositoryClientError::InvalidRootRotationDocument)));
+        let unknown_field = br#"[{"old_root_key_id":"x","sequence":1,"effective_sequence":2,"new_root":{},"signature_hex":"","unexpected":true}]"#;
+        assert!(parse_root_rotation_document(unknown_field).is_err());
+    }
 
     #[test]
     fn etag_validator_rejects_empty_oversized_and_header_injection_values() {
