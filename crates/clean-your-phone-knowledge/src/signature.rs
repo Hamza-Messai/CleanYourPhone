@@ -47,6 +47,7 @@ pub enum KeyRole { Root, Release }
 
 /// Public metadata only. Private key material must never be represented by this type.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PinnedKey {
     pub key_id: String,
     /// 32 public-key bytes as 64 lowercase hexadecimal characters.
@@ -152,6 +153,7 @@ impl Keyring {
 
 /// Canonical signed metadata. JSON serialization is not signed; signing_bytes is authoritative.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SignedPackManifest {
     pub source_id: String,
     pub pack_id: String,
@@ -187,6 +189,7 @@ impl SignedPackManifest {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SignedKnowledgePack {
     pub manifest: SignedPackManifest,
     pub signature_hex: String,
@@ -231,6 +234,7 @@ pub fn verify_signed_pack(
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct KeyRotationStatement {
     pub root_key_id: String,
     pub sequence: u64,
@@ -255,6 +259,7 @@ impl KeyRotationStatement {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct KeyRevocationStatement {
     pub root_key_id: String,
     pub revoked_key_id: String,
@@ -281,6 +286,7 @@ impl KeyRevocationStatement {
 
 /// Root-authorized revocation of a knowledge source from an inclusive sequence onward.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SourceRevocationStatement {
     pub root_key_id: String,
     pub source_id: String,
