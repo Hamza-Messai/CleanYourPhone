@@ -1,0 +1,14 @@
+[package]
+name = "clean-your-phone-trust-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Durable local trust roots, signing keys, revocations, and anti-rollback state."
+
+[dependencies]
+clean-your-phone-knowledge = { path = "../clean-your-phone-knowledge" }
+rusqlite = { version = "0.32", features = ["bundled"] }
+thiserror.workspace = true
+
+[lints]
+workspace = true
