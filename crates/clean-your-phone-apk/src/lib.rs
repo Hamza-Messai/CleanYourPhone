@@ -159,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    fn ignores_unknown_lines_and_unsupported_permission_records() {
+    fn ignores_unknown_lines_and_preserves_custom_permission_records() {
         let parsed = parse_badging("package: name='org.example.app'\nunknown-record: value\nuses-permission: name='com.vendor.permission'\n").unwrap();
         assert_eq!(parsed.requested_permissions, vec!["com.vendor.permission"]);
     }
