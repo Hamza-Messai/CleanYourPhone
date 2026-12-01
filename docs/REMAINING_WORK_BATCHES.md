@@ -1,6 +1,6 @@
 # Remaining Work and Execution Batches
 
-**Baseline:** `main` after PR #68; Batch 1 closure is in review  
+**Baseline:** `main` after merged PR #69; PR #70 (Batch 2) is in review  
 **Status:** Approved execution plan; batches are planned, not implemented until their PRs are merged.  
 **Planning rule:** PR numbers below are indicative sequence labels, not pre-created pull requests.
 
@@ -31,7 +31,7 @@ The project is **not authorized or ready to mutate Android devices**. Production
 
 Batch scopes may be split if implementation size or security review warrants it. They may be combined only when dependency boundaries and acceptance criteria remain independently reviewable.
 
-**Batch 1 split note:** PRs #59–#68 implement pinned production root provisioning, durable repository metadata/cache binding, root rotation and lineage, bounded HTTPS refresh, retry/backoff, ordered metadata refresh, and explicit CLI/MCP refresh entrypoints. PR #69 completes this batch with a per-user default trust database location, restrictive Unix directory/file permissions and symlink rejection, an explicit root-loss recovery policy, and opt-in fail-closed MCP startup refresh. The HTTPS rotation endpoint remains continuity-preserving only; lost-root recovery requires a separately reviewed application release with a newly pinned root. Windows uses the user's APPDATA directory and inherited ACLs; this code does not verify or rewrite Windows ACLs. OS key-store integration, authenticated backup, tamper-evident audit, and approval/session storage remain later Batch 5 work. Batch 2 must not begin until PR #69 is merged.
+**Batch 1 split note:** PRs #59–#68 implement pinned production root provisioning, durable repository metadata/cache binding, root rotation and lineage, bounded HTTPS refresh, retry/backoff, ordered metadata refresh, and explicit CLI/MCP refresh entrypoints. PR #69 completes this batch with a per-user default trust database location, restrictive Unix directory/file permissions and symlink rejection, an explicit root-loss recovery policy, and opt-in fail-closed MCP startup refresh. The HTTPS rotation endpoint remains continuity-preserving only; lost-root recovery requires a separately reviewed application release with a newly pinned root. Windows uses the user's APPDATA directory and inherited ACLs; this code does not verify or rewrite Windows ACLs. OS key-store integration, authenticated backup, tamper-evident audit, and approval/session storage remain later Batch 5 work. PR #69 is merged. PR #70 implements Batch 2 lifecycle APIs; the CLI/MCP user workflow remains intentionally unavailable until a trusted review surface is designed.
 
 ## Security gates and hard dependencies
 
