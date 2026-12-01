@@ -98,14 +98,14 @@ mod tests {
     #[test]
     fn prepares_private_unix_directory_and_database_permissions() {
         let root = temp_path("permissions");
-        let db = root.join("trust.sqlite");
-        fs::create_dir_all(&root).unwrap();
-        fs::write(&db, b"test").unwrap();
+        let managed = root.join("CleanYourPhone").join("trust");
+        let db = managed.join("trust.sqlite");
+        fs::create_dir_all(&managed).unwrap();
         prepare_trust_database_path(&db, true).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(fs::metadata(&root).unwrap().permissions().mode() & 0o777, 0o700);
+            assert_eq!(fs::metadata(&managed).unwrap().permissions().mode() & 0o777, 0o700);
             assert_eq!(fs::metadata(&db).unwrap().permissions().mode() & 0o777, 0o600);
         }
         fs::remove_dir_all(root).unwrap();
