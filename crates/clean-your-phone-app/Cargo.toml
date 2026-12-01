@@ -16,6 +16,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true
+ed25519-dalek = "2.2"
 
 [lints]
 workspace = true
