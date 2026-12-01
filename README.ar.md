@@ -52,6 +52,7 @@ cargo run -p clean-your-phone -- appops --serial <DEVICE_SERIAL> --package <PACK
 
 ```sh
 cargo run -p clean-your-phone -- apk-metadata --apk <LOCAL_APK_PATH> --aapt-path <AAPT_PATH>
+cargo run -p clean-your-phone -- apk-set-inspect --archive <LOCAL_FILE.apks>
 cargo run -p clean-your-phone -- apk-signature --apk <LOCAL_APK_PATH> --apksigner-path <APKSIGNER_PATH>
 cargo run -p clean-your-phone -- apk-components --apk <LOCAL_APK_PATH> --aapt-path <AAPT_PATH>
 cargo run -p clean-your-phone -- apk-sdk-analysis --apk <LOCAL_APK_PATH> --aapt-path <AAPT_PATH>
@@ -79,3 +80,5 @@ cargo run -p clean-your-phone -- apk-report --apk <LOCAL_APK_PATH> --aapt-path <
 - [مدخل مهام الوكيل](PROMPT.md)
 
 الترخيص: Apache-2.0.
+
+يمكن استخدام `apk-set-inspect` لفهرسة ملف APK Set بامتداد `.apks` محليًا. يقرأ الأمر بيانات ZIP الوصفية فقط، ويصنف ملفات APK الأساسية وملفات split، ويعرض أحجامها دون فك ضغطها أو استخراجها أو تحليل Manifest الخاص بها. تُرفض حاليًا أرشيفات ZIP64 والمشفرة ومتعددة الأقراص وطرق الضغط غير المدعومة. هذه خطوة فهرسة آمنة وليست بعدُ تحليلًا لمحتوى كل split.

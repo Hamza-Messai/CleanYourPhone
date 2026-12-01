@@ -46,6 +46,7 @@ cargo run -p clean-your-phone -- packages --serial <DEVICE_SERIAL>
 cargo run -p clean-your-phone -- permissions --serial <DEVICE_SERIAL> --package <PACKAGE_NAME>
 cargo run -p clean-your-phone -- appops --serial <DEVICE_SERIAL> --package <PACKAGE_NAME>
 cargo run -p clean-your-phone -- apk-metadata --apk <LOCAL_APK_PATH> --aapt-path <AAPT_PATH>
+cargo run -p clean-your-phone -- apk-set-inspect --archive <LOCAL_FILE.apks>
 cargo run -p clean-your-phone -- apk-signature --apk <LOCAL_APK_PATH> --apksigner-path <APKSIGNER_PATH>
 cargo run -p clean-your-phone -- apk-components --apk <LOCAL_APK_PATH> --aapt-path <AAPT_PATH>
 cargo run -p clean-your-phone -- apk-sdk-analysis --apk <LOCAL_APK_PATH> --aapt-path <AAPT_PATH>

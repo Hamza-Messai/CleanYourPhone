@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use clean_your_phone_adb::AdbClient;
-use clean_your_phone_apk::{AaptClient, AaptComponent, AaptComponentClient, ApkComponentInventory, ApkFeature, ApkMetadata, ApkSignatureReport, ApkSignerClient, ApkSdkAnalysis, TrackerAnalysis, analyze_sdk_compatibility, analyze_trackers};
+use clean_your_phone_apk::{AaptClient, AaptComponent, AaptComponentClient, ApkComponentInventory, ApkFeature, ApkMetadata, ApkSignatureReport, ApkSignerClient, ApkSdkAnalysis, ApkSetInventory, TrackerAnalysis, analyze_sdk_compatibility, analyze_trackers, inspect_apk_set};
 use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport, privacy::{self, PermissionFinding}};
 use clean_your_phone_core::{AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
@@ -113,6 +113,12 @@ enum Commands {
         /// Report format. Defaults to Markdown; --json remains supported for compatibility.
         #[arg(long, value_enum, conflicts_with = "json")]
         format: Option<ApkReportFormat>,
+    },
+    /// Inventory APK and split entries in a local .apks archive without extraction.
+    ApkSetInspect {
+        /// Path to a user-selected local APK Set archive.
+        #[arg(long, value_name = "APKS")]
+        archive: PathBuf,
     },
     /// Verify a local APK signature and inspect its signing certificate fingerprints.
     ApkSignature {
@@ -380,6 +386,15 @@ async fn main() -> Result<()> {
                 println!("{rendered}");
             }
         }
+        Commands::ApkSetInspect { archive } => {
+            let inventory = inspect_apk_set(&archive)
+                .context("could not inspect local APK Set archive")?;
+            if cli.json {
+                print_json(&inventory)?;
+            } else {
+                print_apk_set_inventory(&inventory);
+            }
+        }
         Commands::ApkSignature { apk, apksigner_path } => {
             let mut signer = ApkSignerClient::new();
             if let Some(path) = apksigner_path {
@@ -409,6 +424,17 @@ async fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+fn print_apk_set_inventory(inventory: &ApkSetInventory) {
+    println!("APK Set archive: {} bytes", inventory.archive_size);
+    println!("APK entries: {}", inventory.apk_count);
+    println!("Combined uncompressed APK size: {} bytes", inventory.total_uncompressed_apk_bytes);
+    for entry in &inventory.entries {
+        println!("- {:?}: {} ({} compressed / {} uncompressed bytes; ZIP method {})",
+            entry.role, entry.path, entry.compressed_size, entry.uncompressed_size, entry.compression_method);
+    }
+    println!("Note: archive entries were not extracted or executed; APK contents were not analyzed.");
 }
 
 fn current_unix_ms() -> u64 {
