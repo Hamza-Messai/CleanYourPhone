@@ -300,11 +300,11 @@ fn print_apk_metadata(metadata: &ApkMetadata) {
     print_optional("Target SDK", metadata.target_sdk.as_deref());
     print_optional("Launchable activity", metadata.launchable_activity.as_deref());
     println!("Native ABIs: {}", if metadata.native_code.is_empty() { "unknown".to_owned() } else { metadata.native_code.join(", ") });
-    println!("\\nREQUESTED MANIFEST PERMISSIONS ({})", metadata.requested_permissions.len());
+    println!("\nREQUESTED MANIFEST PERMISSIONS ({})", metadata.requested_permissions.len());
     for permission in &metadata.requested_permissions {
         println!("- {permission}");
     }
-    println!("\\nManifest metadata describes declarations, not runtime grant state or actual access.");
+    println!("\nManifest metadata describes declarations, not runtime grant state or actual access.");
 }
 
 fn print_app_ops(operations: &[AndroidAppOp]) {
