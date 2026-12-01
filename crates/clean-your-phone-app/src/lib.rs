@@ -1,0 +1,260 @@
+//! Shared application use cases for the CLI, MCP server, and future desktop UI.
+//!
+//! Interface crates call this layer instead of implementing device workflows themselves.
+//! Only read-only use cases are exposed during the core-foundation phase.
+
+use std::{
+    sync::{Arc, Mutex},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use clean_your_phone_core::{
+    AndroidDevice, AndroidDeviceInfo, AndroidPackage, AuditEvent, AuditEventKind, AuditRecord,
+    AuditSink, CleanYourPhoneError, DeviceBackend, DeviceId,
+};
+
+/// In-memory append-only audit log for the current application process.
+///
+/// The log stores only event counts and timestamps. It deliberately excludes package names,
+/// APK paths, raw device serials, and other personal device data. It is not durable across runs.
+#[derive(Clone, Default)]
+pub struct InMemoryAuditLog {
+    state: Arc<Mutex<AuditLogState>>,
+}
+
+#[derive(Default)]
+struct AuditLogState {
+    next_sequence: u64,
+    records: Vec<AuditRecord>,
+}
+
+impl InMemoryAuditLog {
+    /// Returns a snapshot of all records currently held by this process.
+    pub fn records(&self) -> Result<Vec<AuditRecord>, CleanYourPhoneError> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|error| CleanYourPhoneError::AuditFailure(error.to_string()))?;
+        Ok(state.records.clone())
+    }
+}
+
+impl AuditSink for InMemoryAuditLog {
+    fn append(&self, event: AuditEvent) -> Result<AuditRecord, CleanYourPhoneError> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|error| CleanYourPhoneError::AuditFailure(error.to_string()))?;
+
+        let sequence = state
+            .next_sequence
+            .checked_add(1)
+            .ok_or_else(|| CleanYourPhoneError::AuditFailure("sequence overflow".to_owned()))?;
+
+        let record = AuditRecord { sequence, event };
+        state.records.push(record.clone());
+        state.next_sequence = sequence;
+        Ok(record)
+    }
+}
+
+/// Coordinates read-only Android inspection through a replaceable device backend.
+#[derive(Clone)]
+pub struct InspectionService<B> {
+    backend: B,
+    audit: InMemoryAuditLog,
+}
+
+impl<B> InspectionService<B>
+where
+    B: DeviceBackend,
+{
+    /// Creates an inspection service with an in-memory audit log.
+    pub fn new(backend: B) -> Self {
+        Self {
+            backend,
+            audit: InMemoryAuditLog::default(),
+        }
+    }
+
+    /// Returns a clone of the process-local audit log handle.
+    pub fn audit_log(&self) -> InMemoryAuditLog {
+        self.audit.clone()
+    }
+
+    /// Discovers devices reported by the configured backend.
+    pub async fn discover_devices(&self) -> Result<Vec<AndroidDevice>, CleanYourPhoneError> {
+        let devices = self.backend.list_devices().await?;
+        self.audit.append(AuditEvent {
+            occurred_at_unix_ms: current_unix_time_ms(),
+            kind: AuditEventKind::DeviceDiscoveryCompleted {
+                reported_device_count: devices.len(),
+            },
+        })?;
+        Ok(devices)
+    }
+
+    /// Reads an allow-listed set of Android build and product properties.
+    pub async fn inspect_device(
+        &self,
+        device_id: &DeviceId,
+    ) -> Result<AndroidDeviceInfo, CleanYourPhoneError> {
+        let info = self.backend.inspect_device(device_id).await?;
+        self.audit.append(AuditEvent {
+            occurred_at_unix_ms: current_unix_time_ms(),
+            kind: AuditEventKind::DeviceInspectionCompleted,
+        })?;
+        Ok(info)
+    }
+
+    /// Lists visible installed packages for one explicitly selected device.
+    pub async fn inspect_packages(
+        &self,
+        device_id: &DeviceId,
+    ) -> Result<Vec<AndroidPackage>, CleanYourPhoneError> {
+        let packages = self.backend.list_packages(device_id).await?;
+        self.audit.append(AuditEvent {
+            occurred_at_unix_ms: current_unix_time_ms(),
+            kind: AuditEventKind::PackageInventoryCompleted {
+                package_count: packages.len(),
+            },
+        })?;
+        Ok(packages)
+    }
+}
+
+fn current_unix_time_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .try_into()
+        .unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use async_trait::async_trait;
+    use clean_your_phone_core::{
+        AndroidDevice, AndroidDeviceInfo, AndroidPackage, AuditEventKind, CleanYourPhoneError,
+        DeviceConnectionState, DeviceId, PackageOrigin,
+    };
+
+    use super::*;
+
+    struct FakeBackend;
+
+    #[async_trait]
+    impl DeviceBackend for FakeBackend {
+        async fn list_devices(&self) -> Result<Vec<AndroidDevice>, CleanYourPhoneError> {
+            Ok(vec![AndroidDevice {
+                id: DeviceId::new("test-device").expect("fixture serial is valid"),
+                state: DeviceConnectionState::Device,
+                product: Some("test_product".to_owned()),
+                model: Some("Test Model".to_owned()),
+                device: Some("test_device".to_owned()),
+                transport_id: Some(1),
+            }])
+        }
+
+        async fn inspect_device(
+            &self,
+            device_id: &DeviceId,
+        ) -> Result<AndroidDeviceInfo, CleanYourPhoneError> {
+            Ok(AndroidDeviceInfo {
+                id: device_id.clone(),
+                api_level: Some(32),
+                android_release: Some("12".to_owned()),
+                manufacturer: Some("Xiaomi".to_owned()),
+                model: Some("Redmi Note 9S".to_owned()),
+                product: Some("curtana_global".to_owned()),
+                device: Some("curtana".to_owned()),
+                build_id: Some("V14.0.3.0.SJWMIXM".to_owned()),
+                build_fingerprint: None,
+                security_patch: None,
+            })
+        }
+
+        async fn list_packages(
+            &self,
+            device_id: &DeviceId,
+        ) -> Result<Vec<AndroidPackage>, CleanYourPhoneError> {
+            assert_eq!(device_id.as_str(), "test-device");
+            Ok(vec![AndroidPackage {
+                package_name: "com.example.app".to_owned(),
+                apk_path: Some("/data/app/example/base.apk".to_owned()),
+                origin: PackageOrigin::User,
+            }])
+        }
+    }
+
+    #[tokio::test]
+    async fn discovery_uses_the_backend_port_and_records_audit_event() {
+        let service = InspectionService::new(FakeBackend);
+        let devices = service.discover_devices().await.unwrap();
+
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].model.as_deref(), Some("Test Model"));
+
+        let audit = service.audit_log().records().unwrap();
+        assert_eq!(audit.len(), 1);
+        assert_eq!(
+            audit[0].event.kind,
+            AuditEventKind::DeviceDiscoveryCompleted {
+                reported_device_count: 1
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn device_inspection_returns_allow_listed_metadata_and_audits() {
+        let service = InspectionService::new(FakeBackend);
+        let device_id = DeviceId::new("test-device").unwrap();
+        let info = service.inspect_device(&device_id).await.unwrap();
+
+        assert_eq!(info.api_level, Some(32));
+        assert_eq!(info.manufacturer.as_deref(), Some("Xiaomi"));
+        assert_eq!(info.model.as_deref(), Some("Redmi Note 9S"));
+
+        let audit = service.audit_log().records().unwrap();
+        assert_eq!(audit.len(), 1);
+        assert_eq!(
+            audit[0].event.kind,
+            AuditEventKind::DeviceInspectionCompleted
+        );
+    }
+
+    #[tokio::test]
+    async fn package_inspection_requires_an_explicit_device_id_and_audits_count_only() {
+        let service = InspectionService::new(FakeBackend);
+        let device_id = DeviceId::new("test-device").unwrap();
+        let packages = service.inspect_packages(&device_id).await.unwrap();
+
+        assert_eq!(packages.len(), 1);
+        assert_eq!(packages[0].package_name, "com.example.app");
+        assert_eq!(packages[0].origin, PackageOrigin::User);
+
+        let audit = service.audit_log().records().unwrap();
+        assert_eq!(audit.len(), 1);
+        assert_eq!(
+            audit[0].event.kind,
+            AuditEventKind::PackageInventoryCompleted { package_count: 1 }
+        );
+    }
+
+    #[test]
+    fn audit_log_sequence_is_monotonic_and_clones_share_state() {
+        let first = InMemoryAuditLog::default();
+        let second = first.clone();
+        let event = AuditEvent {
+            occurred_at_unix_ms: 1,
+            kind: AuditEventKind::DeviceDiscoveryCompleted {
+                reported_device_count: 0,
+            },
+        };
+
+        let record = first.append(event).unwrap();
+        assert_eq!(record.sequence, 1);
+        assert_eq!(second.records().unwrap().len(), 1);
+    }
+}

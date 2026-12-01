@@ -4,7 +4,7 @@
 
 CleanYourPhone helps users inspect Android devices, understand installed packages and privacy exposure, prepare explainable cleanup plans, approve changes, execute them safely through ADB, and verify the results.
 
-> **Project status:** specification and architecture planning. Implementation has not started. This repository does not currently modify Android devices.
+> **Project status:** Phase 1 — Rust Core Foundation is in progress. The current implementation is read-only: host ADB diagnostics, device discovery, selected Android build-property inspection, and package inventory. No install, uninstall, disable, enable, permission mutation, reset, or other device-changing command is implemented.
 
 ## Principles
 
@@ -15,19 +15,65 @@ CleanYourPhone helps users inspect Android devices, understand installed package
 - Local-first privacy: no telemetry, accounts, automatic uploads, or mandatory cloud services.
 - Community-extensible knowledge: device profiles and package intelligence evolve independently from core code.
 
-## Initial support
+## Initial support target
 
 - Android 11 / API 30 and later.
 - Android phones and tablets.
-- USB ADB, Android Wireless Debugging pairing, and optional legacy TCP/IP ADB with explicit warnings.
+- Windows, Linux, and macOS hosts.
+- USB ADB and Android Wireless Debugging pairing; legacy TCP/IP ADB remains a later opt-in capability.
 - Debloating and privacy auditing. Storage cleanup and performance tools are out of scope initially.
 - No Root requirement, system-partition changes, automatic app-data deletion, or required Android companion app.
 
-## Safety
+## Current Rust workspace
 
-Reversible package disabling is preferred where supported. Uninstall-for-user and sensitive permission changes require separate explicit approval. Unknown packages are not presumed safe. Every plan explains evidence, confidence, compatibility, risk, expected effect, and available rollback.
+- **clean-your-phone-core:** validated device/package models, read-only backend contracts, risk tiers, and centralized safety decisions.
+- **clean-your-phone-app:** shared inspection use cases and an in-memory, count-only audit log used by CLI and MCP.
+- **clean-your-phone-adb:** bounded, read-only adapter for official ADB, device build-property queries, and package inventory.
+- **clean-your-phone:** CLI host diagnostics, device listing, device-property inspection, and package inventory.
+- **clean-your-phone-mcp:** stdio MCP server exposing read-only device, property, and package inspection tools.
 
-The project does not promise that app data or every system setting can be backed up or restored. Recovery is limited to state that can actually be observed and restored on the target device.
+### CLI
+
+From the repository root:
+
+```sh
+cargo run -p clean-your-phone -- doctor
+cargo run -p clean-your-phone -- devices
+cargo run -p clean-your-phone -- device-info --serial <DEVICE_SERIAL>
+cargo run -p clean-your-phone -- packages --serial <DEVICE_SERIAL>
+```
+
+Pass `--json` for machine-readable output or `--adb-path <PATH>` to select a specific ADB executable. Device information is limited to an allow-list of Android build/product properties. Package inventory uses the read-only package listing query.
+
+### MCP server
+
+Run the stdio server with:
+
+```sh
+cargo run -p clean-your-phone-mcp
+```
+
+The server exposes `list_devices`, `inspect_device`, and `list_installed_packages`. Set `CLEANYOURPHONE_ADB` to use a specific ADB executable. MCP tool results provide structured JSON. Protocol messages use stdout; diagnostics must use stderr.
+
+### Manual quality checks
+
+Run these locally when reviewing Rust changes:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --all-targets
+```
+
+The repository intentionally does not configure GitHub Actions CI workflows.
+
+## Safety boundary
+
+The current code has no device mutation API. Package listing and property inspection are read-only. The central policy classifies future operations by risk and distinguishes read-only actions, changes requiring explicit approval, and prohibited actions. A policy decision requiring approval is not an approval token and does not authorize execution.
+
+The in-memory audit trail records event counts and timestamps only. It does not persist across process runs and omits package names, APK paths, and raw device serials.
+
+Unknown packages must never be presumed safe. Future plans must explain evidence, confidence, compatibility, risk, expected effect, and rollback availability. The project does not promise that app data or every system setting can be backed up or restored.
 
 ## Documentation
 
@@ -35,6 +81,7 @@ The project does not promise that app data or every system setting can be backed
 - [Accepted product decisions](docs/DECISIONS.md)
 - [Safety model](docs/SAFETY_MODEL.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Implementation status](docs/IMPLEMENTATION_STATUS.md)
 - [Agent instructions](AGENTS.md)
 - [Agent task entry point](PROMPT.md)
 - [Security policy](SECURITY.md)

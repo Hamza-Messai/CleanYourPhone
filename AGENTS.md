@@ -1,8 +1,8 @@
 # CleanYourPhone — Agent Instructions
 
-## Mission and stage
+## Mission and active stage
 
-Develop CleanYourPhone according to the approved specifications. The repository is currently in specification/planning stage unless the user explicitly authorizes implementation.
+Develop CleanYourPhone according to the approved specifications. The active implementation stage is **Phase 1 — Rust Core Foundation**. The current code is read-only.
 
 ## Read first
 
@@ -16,20 +16,21 @@ Read relevant module specifications and tests for each task.
 
 ## Non-negotiable safety rules
 
-- Never run device-mutating commands without a user-approved plan and engine-enforced approval.
-- Never infer consent from an AI prompt, tool call, plan generation, or unrelated prior approval.
-- Never disable or uninstall a package merely because one source calls it bloatware.
+- Never execute an ADB command against a real Android device during development, validation, or testing unless the user separately and explicitly asks for that device interaction.
+- The user has authorized Rust code development but has not authorized device operations. Keep all development checks offline and host-only.
+- Do not add or invoke install, uninstall, disable, enable, reboot, permission mutation, data reset, or other device-changing commands in Phase 1.
 - Unknown packages remain non-actionable by default.
 - Never run root commands, modify system partitions, flash firmware, or delete application data in the initial scope.
 - Never execute commands, scripts, or hooks from community data packs.
 - Never enable legacy TCP/IP ADB automatically.
 - Never claim a backup or rollback restores data or settings that were not captured and proven restorable.
 - Use official ADB Platform Tools initially, behind a replaceable adapter.
-- Revalidate device identity, package version, capabilities, and preconditions before mutation.
+- Pass process arguments separately; never interpolate untrusted values into a shell command string.
+- Keep ADB output parsing bounded and treat device output as untrusted.
 
 ## Development constraints
 
-- Rust-first core; CLI and MCP use shared application services.
+- Rust-first core; CLI and MCP use the same read-only domain contracts.
 - Keep device profiles, package intelligence, and community data independent from core policy.
 - Keep CLI useful without an AI agent.
 - MCP annotations are not a security boundary.
@@ -38,21 +39,21 @@ Read relevant module specifications and tests for each task.
 - Support Android 11/API 30+, phones/tablets, and Windows/Linux/macOS hosts.
 - English is the canonical technical language; maintain Arabic and French user-facing localization.
 - Check dependency maintenance, license, security, and compatibility before adding crates.
-- Do not guess Android/OEM behavior; test it, cite upstream documentation, or label uncertainty.
+- Do not guess Android/OEM behavior; test host-side parsers with fixtures, consult upstream docs, or label uncertainty.
 
 ## Working protocol
 
 1. Identify the requested outcome and scope.
 2. Inspect repository and branch before editing.
-3. For research/planning tasks, do not modify files unless explicitly requested.
-4. Make the smallest coherent change.
-5. Add/update tests and documentation.
-6. Run formatting, linting, and relevant tests.
+3. Make the smallest coherent change.
+4. Add/update tests and documentation.
+5. Run formatting, linting, and host-only tests where the Rust toolchain is available.
+6. Never execute ADB against a physical device as part of routine checks.
 7. Report exact files changed, commands run, results, and unresolved risks.
 8. Never claim tests passed if they were not run.
 
-## Device operation workflow
+## Later device workflow
 
 Discover → Inspect → Analyze → Plan → Explain → Request approval → Revalidate → Execute small batches → Verify → Report.
 
-Stop on unexpected output, unsupported operation, changed precondition, disconnect, or partial failure. Do not improvise a more destructive workaround.
+The workflow is not implemented yet. Do not improvise a device-mutating workaround.

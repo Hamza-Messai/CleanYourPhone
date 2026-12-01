@@ -1,0 +1,110 @@
+use std::{env, path::PathBuf};
+
+use anyhow::Result;
+use clean_your_phone_adb::AdbClient;
+use clean_your_phone_app::InspectionService;
+use clean_your_phone_core::DeviceId;
+use rmcp::{
+    ErrorData as McpError, ServiceExt,
+    handler::server::wrapper::Parameters,
+    model::{CallToolResult, ContentBlock},
+    schemars, tool, tool_router,
+    transport::stdio,
+};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct DeviceArgs {
+    /// Exact serial returned by list_devices. Never use a display label as an identifier.
+    serial: String,
+}
+
+#[derive(Clone)]
+struct CleanYourPhoneMcp {
+    inspection: InspectionService<AdbClient>,
+}
+
+impl CleanYourPhoneMcp {
+    fn new(adb: AdbClient) -> Self {
+        Self {
+            inspection: InspectionService::new(adb),
+        }
+    }
+}
+
+#[tool_router(server_handler)]
+impl CleanYourPhoneMcp {
+    #[tool(
+        description = "Read-only discovery of Android devices currently reported by the local ADB server. Does not modify or configure devices."
+    )]
+    async fn list_devices(&self) -> Result<CallToolResult, McpError> {
+        match self.inspection.discover_devices().await {
+            Ok(devices) => Ok(json_tool_result(&devices)),
+            Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                "ADB device discovery failed: {error}"
+            ))])),
+        }
+    }
+
+    #[tool(
+        description = "Read allow-listed Android build and product properties for one explicitly selected device using the read-only getprop query."
+    )]
+    async fn inspect_device(
+        &self,
+        Parameters(args): Parameters<DeviceArgs>,
+    ) -> Result<CallToolResult, McpError> {
+        let device_id = DeviceId::new(args.serial)
+            .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
+
+        match self.inspection.inspect_device(&device_id).await {
+            Ok(info) => Ok(json_tool_result(&info)),
+            Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                "Device inspection failed: {error}"
+            ))])),
+        }
+    }
+
+    #[tool(
+        description = "Read-only inventory of installed package names and observable APK paths for one explicitly selected device. This invokes only the Android package-list query; it does not modify the device."
+    )]
+    async fn list_installed_packages(
+        &self,
+        Parameters(args): Parameters<DeviceArgs>,
+    ) -> Result<CallToolResult, McpError> {
+        let device_id = DeviceId::new(args.serial)
+            .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
+
+        match self.inspection.inspect_packages(&device_id).await {
+            Ok(packages) => Ok(json_tool_result(&packages)),
+            Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                "Package inventory failed: {error}"
+            ))])),
+        }
+    }
+}
+
+fn json_tool_result<T: Serialize>(value: &T) -> CallToolResult {
+    match serde_json::to_value(value) {
+        Ok(payload) => CallToolResult::structured(payload),
+        Err(error) => CallToolResult::error(vec![ContentBlock::text(format!(
+            "Could not serialize inspection result: {error}"
+        ))]),
+    }
+}
+
+fn configured_adb() -> AdbClient {
+    match env::var_os("CLEANYOURPHONE_ADB") {
+        Some(path) if !path.is_empty() => AdbClient::new().with_executable(PathBuf::from(path)),
+        _ => AdbClient::new(),
+    }
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    // MCP stdio reserves stdout for protocol messages. Diagnostics must go to stderr.
+    let service = CleanYourPhoneMcp::new(configured_adb())
+        .serve(stdio())
+        .await?;
+    service.waiting().await?;
+    Ok(())
+}
