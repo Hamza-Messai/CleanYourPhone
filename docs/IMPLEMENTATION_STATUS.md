@@ -21,7 +21,7 @@ Updated: 2026-12-01
 - Versioned schema v1 with source metadata, trust/validation labels, compatibility scopes, package classification, confidence, risk, dependencies, service relationships, and evidence references.
 - Bundled data-only baseline and a generic exact-match device profile.
 - Imported pack parser downgrades source trust/signature claims and normalizes nested profile/package evidence provenance to the pack source/version; pack/source/version metadata, evidence identifiers, dependency lists, and compatibility/service values receive bounded validation. This is schema/provenance hygiene, not cryptographic source authentication.
-- Deterministic exact profile matching with explicit ambiguity.
+- Deterministic exact profile matching with explicit ambiguity; supplied facts that conflict with constrained profile identifiers reject the candidate, and manufacturer-only matches are insufficient.
 - Knowledge-pack validation rejects duplicate profile identifiers within a single pack while still surfacing equal matches across separate sources as ambiguity.
 - Package resolution that excludes incompatible records, skips invalid/revoked sources, preserves contradictory classification/risk records, and binds evidence provenance to the actual pack source.
 - Read-only package analysis with conservative candidate rules, system/unknown-origin exclusion, dependency and service-consumer protection; proposals require complete reviewed dependency coverage for the entire selected inventory.
