@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use clean_your_phone_adb::AdbClient;
 use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport};
-use clean_your_phone_core::{AndroidDevice, AndroidDeviceInfo, AndroidPackage, DeviceId};
+use clean_your_phone_core::{AndroidDevice, AndroidDeviceInfo, AndroidPackage, DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
 use serde::Serialize;
 
@@ -13,7 +13,7 @@ use serde::Serialize;
     name = "clean-your-phone",
     version,
     about = "Local-first Android debloating and privacy auditing",
-    long_about = "CleanYourPhone provides read-only host diagnostics, device discovery, device-property inspection, package inventory, and local package intelligence with non-executable cleanup proposals. It does not modify Android devices."
+    long_about = "CleanYourPhone provides read-only host diagnostics, device discovery, device-property inspection, package inventory, permission inspection, and local package intelligence with non-executable cleanup proposals. It does not modify Android devices."
 )]
 struct Cli {
     /// Optional path to the official Android Debug Bridge executable.
@@ -45,6 +45,13 @@ enum Commands {
         /// Exact serial shown by the devices command.
         #[arg(long, value_name = "SERIAL")]
         serial: String,
+    },
+    /// Inspect requested and reported grant state for one package (read-only).
+    Permissions {
+        #[arg(long, value_name = "SERIAL")]
+        serial: String,
+        #[arg(long, value_name = "PACKAGE")]
+        package: String,
     },
     /// Run local package intelligence and create a non-executable cleanup proposal.
     Analyze {
@@ -123,6 +130,19 @@ async fn main() -> Result<()> {
                 print_json(&packages)?;
             } else {
                 print_packages(&packages);
+            }
+        }
+        Commands::Permissions { serial, package } => {
+            let device_id = DeviceId::new(serial).context("invalid device serial")?;
+            let package_name = PackageName::new(package).context("invalid Android package name")?;
+            let findings = inspection
+                .inspect_package_permissions(&device_id, &package_name)
+                .await
+                .context("could not inspect package permissions")?;
+            if cli.json {
+                print_json(&findings)?;
+            } else {
+                print_permissions(&findings);
             }
         }
         Commands::Analyze { serial } => {
@@ -222,6 +242,29 @@ fn print_device_info(info: &AndroidDeviceInfo) {
 
 fn print_optional(label: &str, value: Option<&str>) {
     println!("{label}: {}", value.unwrap_or("unknown"));
+}
+
+
+fn print_permissions(findings: &[clean_your_phone_app::privacy::PermissionFinding]) {
+    if findings.is_empty() {
+        println!("No permission entries were reported for this package.");
+        return;
+    }
+    println!("{:<58} {:<9} {:<9} {:<13} DOMAIN", "PERMISSION", "REQUESTED", "GRANTED", "SENSITIVITY");
+    for finding in findings {
+        let requested = if finding.requested { "yes" } else { "no" };
+        let granted = match finding.granted { Some(true) => "yes", Some(false) => "no", None => "unknown" };
+        println!(
+            "{:<58} {:<9} {:<9} {:<13} {:?}",
+            truncate(&finding.name, 58),
+            requested,
+            granted,
+            format!("{:?}", finding.sensitivity),
+            finding.domain
+        );
+        println!("  {}", finding.explanation);
+    }
+    println!("\nPermission metadata is not evidence that the app accessed or transmitted data.");
 }
 
 fn print_packages(packages: &[AndroidPackage]) {
