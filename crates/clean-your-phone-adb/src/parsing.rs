@@ -255,14 +255,14 @@ mod tests {
     #[test]
     fn parses_requested_and_granted_permissions_without_inventing_state() {
         let input = concat!(
-            "Package [com.example.app] (123):\\n",
-            "  requested permissions:\\n",
-            "    android.permission.CAMERA\\n",
-            "    android.permission.ACCESS_FINE_LOCATION\\n",
-            "  install permissions:\\n",
-            "    android.permission.INTERNET: granted=true, flags=[ GRANTED_BY_DEFAULT ]\\n",
-            "  runtime permissions:\\n",
-            "    android.permission.CAMERA: granted=false, flags=[ USER_SET ]\\n",
+            "Package [com.example.app] (123):\n",
+            "  requested permissions:\n",
+            "    android.permission.CAMERA\n",
+            "    android.permission.ACCESS_FINE_LOCATION\n",
+            "  install permissions:\n",
+            "    android.permission.INTERNET: granted=true, flags=[ GRANTED_BY_DEFAULT ]\n",
+            "  runtime permissions:\n",
+            "    android.permission.CAMERA: granted=false, flags=[ USER_SET ]\n",
         );
         let permissions = parse_package_permissions(input).unwrap();
         assert_eq!(permissions.len(), 3);
@@ -279,7 +279,7 @@ mod tests {
 
     #[test]
     fn ignores_malformed_permission_lines_and_unknown_grant_values() {
-        let input = "requested permissions:\\n android.permission.CAMERA\\n bad permission\\n runtime permissions:\\n android.permission.CAMERA: granted=maybe\\n";
+        let input = "requested permissions:\n android.permission.CAMERA\n bad permission\n runtime permissions:\n android.permission.CAMERA: granted=maybe\n";
         let permissions = parse_package_permissions(input).unwrap();
         assert_eq!(permissions.len(), 1);
         assert_eq!(permissions[0].granted, None);
