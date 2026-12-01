@@ -38,13 +38,14 @@ Updated: 2026-12-01
 - Read-only package-scoped `cmd appops get` inspection with bounded parsing, preserved unfamiliar modes, CLI `appops`, MCP `inspect_package_app_ops`, and count-only audit.
 - New `clean-your-phone-apk` crate: bounded, timeout-limited local `aapt dump badging` runner and parser for package/version, min/target SDK, requested manifest permissions, launchable activity, and native ABI metadata. CLI `apk-metadata` accepts a user-selected local APK and optional `--aapt-path`; no device access or upload.
 - Bounded local `apksigner verify --verbose --print-certs` client with canonicalized APK path, 30-second timeout, capped stdout/stderr, and 1 GiB input limit. Parses signer count, verified scheme states, certificate DN, and SHA-256/SHA-1/MD5 fingerprints. CLI `apk-signature` supports human and JSON output; it does not infer publisher trust from a fingerprint.
+- Local SDK compatibility analysis from numeric minSdk/targetSdk declarations, with best-effort Android release mapping and conservative API 30 baseline, legacy runtime-permission, and background-execution observations. Unknown and preview values remain unknown; no vulnerability score is inferred. CLI `apk-sdk-analysis` supports human and JSON output.
 - Bounded local `aapt dump xmltree APK AndroidManifest.xml` component inventory with a 30-second timeout, 8 MiB output cap, and 1 GiB input limit. Parses activity, activity-alias, service, receiver, and provider declarations; explicit exported/enabled flags, permission, and intent-filter presence. Unspecified values remain unknown. CLI `apk-components` supports human and JSON output.
 
 ## Explicitly not implemented
 
 - Any device-changing ADB operation or execution engine.
 - Approval-token lifecycle, plan signing/immutability, precondition revalidation during execution, batching, verification, or recovery.
-- Deeper SDK analysis, device APK extraction/import, tracker signatures, Markdown/HTML reports, and complete permission-rule coverage.
+- Device APK extraction/import, tracker signatures, Markdown/HTML reports, and complete permission-rule coverage.
 - Knowledge repository networking, signature verification/key management, source activation/update UI, or community pack import command.
 - GUI.
 

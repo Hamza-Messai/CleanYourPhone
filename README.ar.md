@@ -50,9 +50,10 @@ cargo run -p clean-your-phone -- appops --serial <DEVICE_SERIAL> --package <PACK
 cargo run -p clean-your-phone -- apk-metadata --apk <LOCAL_APK_PATH> --aapt-path <AAPT_PATH>
 cargo run -p clean-your-phone -- apk-signature --apk <LOCAL_APK_PATH> --apksigner-path <APKSIGNER_PATH>
 cargo run -p clean-your-phone -- apk-components --apk <LOCAL_APK_PATH> --aapt-path <AAPT_PATH>
+cargo run -p clean-your-phone -- apk-sdk-analysis --apk <LOCAL_APK_PATH> --aapt-path <AAPT_PATH>
 ```
 
-يعرض `apk-metadata` اسم الحزمة والإصدار ومؤشرات SDK والنشاط الرئيسي والصلاحيات المعلنة وواجهات ABI. يعرض `apk-signature` نتيجة التحقق وبصمات شهادة الموقّع، لكن البصمة وحدها لا تثبت موثوقية الناشر. يجرد `apk-components` الأنشطة والخدمات والمستقبلات ومزوّدي المحتوى، مع قيم exported/enabled المصرّح بها والصلاحية ووجود intent-filter. إذا لم يصرّح Manifest بقيمة، تبقى مجهولة ولا نستنتج القيمة الافتراضية للنظام. لا تشغّل هذه الأوامر التطبيق ولا تتصل بالهاتف ولا ترفع الملف. ملف APK مدخل غير موثوق؛ استخدم نسخًا حديثة وموثوقة من `aapt` و`apksigner`.
+يعرض `apk-metadata` اسم الحزمة والإصدار ومؤشرات SDK والنشاط الرئيسي والصلاحيات المعلنة وواجهات ABI. يعرض `apk-signature` نتيجة التحقق وبصمات شهادة الموقّع، لكن البصمة وحدها لا تثبت موثوقية الناشر. يجرد `apk-components` الأنشطة والخدمات والمستقبلات ومزوّدي المحتوى، مع قيم exported/enabled المصرّح بها والصلاحية ووجود intent-filter. إذا لم يصرّح Manifest بقيمة، تبقى مجهولة ولا نستنتج القيمة الافتراضية للنظام. يحلل `apk-sdk-analysis` قيم minSdk وtargetSdk الرقمية، ويعرض إصدار Android المقابل وملاحظات توافق محدودة مقارنة بخط أساس المشروع API 30، بما في ذلك نموذج صلاحيات runtime القديم وقيود تنفيذ الخلفية. القيم المجهولة أو أسماء إصدارات المعاينة تبقى مجهولة. هذه الملاحظات ليست اكتشافات ثغرات. لا تشغّل هذه الأوامر التطبيق ولا تتصل بالهاتف ولا ترفع الملف. ملف APK مدخل غير موثوق؛ استخدم نسخًا حديثة وموثوقة من `aapt` و`apksigner`.
 
 ## الأمان
 
