@@ -53,6 +53,17 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Consolidated local APK audit report in Markdown, JSON, and self-contained HTML.
 **Exit:** locally analyzed, source-attributed privacy findings with qualified limitations.
 
+## Gate B — Native host trust integration (prerequisite to execution)
+
+- [x] Define nonce-bound authentication and exact-plan confirmation contracts.
+- [x] Add a fail-closed host capability report and default provider.
+- [x] Specify Windows desktop verification, macOS LocalAuthentication, Linux desktop-agent constraints, and app-owned confirmation UI requirements.
+- [ ] Build the cross-platform desktop shell and exact-plan review surface (planned PR #76).
+- [ ] Implement and test native host authentication adapters (planned PR #77).
+- [ ] Wire the trusted confirmation surface to the nonce-bound coordinator and complete Gate B acceptance evidence (planned PR #78).
+
+Gate B remains incomplete. The CLI/MCP paths remain unable to mint identity or confirmation evidence. See [Host Trust Integration](HOST_TRUST_INTEGRATION.md).
+
 ## Phase 4 — Safe Execution and Recovery (active)
 - [x] Process-local approval records bound to immutable plan digests and device identity, with expiry, invalidation, validation, and bounded capacity.
 - [x] Validated local operator/session context and bounded process-local session lifecycle.
