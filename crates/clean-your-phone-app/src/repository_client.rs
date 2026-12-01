@@ -7,10 +7,12 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 use crate::signed_knowledge::SignedKnowledgeService;
 use crate::signed_knowledge::repository_cache::{stage_payload, StagedKnowledgePayload, RepositoryCacheError, MAX_KNOWLEDGE_PAYLOAD_BYTES};
-use clean_your_phone_knowledge::{RepositoryIndexEntry, SignedKnowledgePack, SignedKnowledgeRepositoryIndex, SignedSourceRevocationSnapshot};
+use clean_your_phone_knowledge::{RepositoryIndexEntry, RootRotationStatement, SignedKnowledgePack, SignedKnowledgeRepositoryIndex, SignedSourceRevocationSnapshot};
 use reqwest::header::{HeaderValue, ETAG, IF_NONE_MATCH};
 
 const MAX_SNAPSHOT_BYTES: usize = 2 * 1024 * 1024;
+const MAX_ROOT_ROTATION_BYTES: usize = 256 * 1024;
+const MAX_ROOT_ROTATION_STATEMENTS: usize = 64;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_ATTEMPTS: usize = 3;
@@ -267,6 +269,26 @@ impl KnowledgeRepositoryClient {
         let bytes = self.fetch_bounded(relative_path, MAX_SNAPSHOT_BYTES).await?;
         let snapshot: SignedSourceRevocationSnapshot = serde_json::from_slice(&bytes)?;
         Ok(service.apply_revocation_snapshot(&snapshot, now_unix)?)
+    }
+
+    /// Fetch an ordered root-rotation document and apply each statement through the durable
+    /// trust store. The document is transport data, not trusted until every statement verifies.
+    /// A failed later statement may leave a valid prefix committed; retrying is safe because
+    /// already-applied rotations are rejected as replay and the publisher must serve the suffix.
+    pub async fn fetch_and_apply_root_rotations(
+        &self,
+        service: &SignedKnowledgeService,
+        relative_path: &str,
+    ) -> Result<usize, RepositoryClientError> {
+        let bytes = self.fetch_bounded(relative_path, MAX_ROOT_ROTATION_BYTES).await?;
+        let statements: Vec<RootRotationStatement> = serde_json::from_slice(&bytes)?;
+        if statements.is_empty() || statements.len() > MAX_ROOT_ROTATION_STATEMENTS {
+            return Err(RepositoryClientError::InvalidRootRotationDocument);
+        }
+        for statement in &statements {
+            service.apply_root_rotation(statement)?;
+        }
+        Ok(statements.len())
     }
 
     /// Fetch exact payload bytes and stage them only after checking the signed descriptor digest.
