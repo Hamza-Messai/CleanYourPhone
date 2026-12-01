@@ -276,7 +276,7 @@ impl KnowledgeRepositoryClient {
     /// Fetch an ordered root-rotation document and apply each statement through the durable
     /// trust store. The document is transport data, not trusted until every statement verifies.
     /// A failed later statement may leave a valid prefix committed; retrying is safe because
-    /// already-applied rotations are rejected as replay and the publisher must serve the suffix.
+    /// exact previously accepted statements are idempotent and conflicting same-sequence records fail closed.
     pub async fn fetch_and_apply_root_rotations(
         &self,
         service: &SignedKnowledgeService,
