@@ -12,6 +12,7 @@ Updated: 2026-12-01
 - Rust workspace with core, application, ADB, CLI, and MCP crates.
 - Validated domain models, central risk policy, read-only ports, and count-only in-memory audit.
 - Bounded read-only ADB adapter, device discovery, allow-listed build properties, package inventory, and streamed package APK extraction with strict path/size/count limits.
+- ADB inventory parsing now rejects duplicate device serials and duplicate package identifiers rather than allowing ambiguous device selection or silently discarding conflicting package observations.
 - CLI diagnostics, device listing, device info, package inventory.
 - stdio MCP read-only discovery and inspection tools.
 
