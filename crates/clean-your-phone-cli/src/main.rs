@@ -4,8 +4,8 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use clean_your_phone_adb::AdbClient;
 use clean_your_phone_apk::{AaptClient, AaptComponentClient, ApkComponentInventory, ApkFeature, ApkMetadata, ApkSignatureReport, ApkSignerClient, ApkSdkAnalysis, TrackerAnalysis, analyze_sdk_compatibility, analyze_trackers};
-use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport};
-use clean_your_phone_core::{AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, DeviceId, PackageName};
+use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport, privacy::{self, PermissionFinding}};
+use clean_your_phone_core::{AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
 use serde::Serialize;
 
@@ -136,6 +136,7 @@ struct ApkAuditReport {
     components: ApkComponentInventory,
     sdk_compatibility: ApkSdkAnalysis,
     tracker_analysis: TrackerAnalysis,
+    permission_findings: Vec<PermissionFinding>,
     scope: Vec<&'static str>,
 }
 
@@ -309,10 +310,12 @@ async fn main() -> Result<()> {
             let signature = signer.verify(&apk).await
                 .context("could not verify local APK signature for audit report")?;
 
+            let permission_findings = assess_apk_manifest_permissions(&metadata);
             let report = ApkAuditReport {
-                schema_version: "1.0.0",
+                schema_version: "1.1.0",
                 sdk_compatibility: analyze_sdk_compatibility(&metadata),
                 tracker_analysis: analyze_trackers(&metadata, &components),
+                permission_findings,
                 metadata,
                 signature,
                 components,
@@ -320,6 +323,7 @@ async fn main() -> Result<()> {
                     "Local APK metadata and manifest declarations only.",
                     "No APK code execution, device connection, ADB command, network access, or upload.",
                     "Permission declarations are not runtime grant state or proof of data access.",
+                    "Permission sensitivity rules are conservative and non-exhaustive; unknown permissions remain unclassified.",
                     "Signature verification does not establish publisher trust.",
                     "Tracker signatures are partial indicators, not proof of SDK activity or data transmission.",
                 ],
@@ -378,6 +382,16 @@ fn current_unix_ms() -> u64 {
 }
 
 
+fn assess_apk_manifest_permissions(metadata: &ApkMetadata) -> Vec<PermissionFinding> {
+    let permissions = metadata.requested_permissions.iter().cloned().map(|name| AndroidPermission {
+        name,
+        requested: true,
+        // An APK manifest cannot reveal whether Android granted this permission on a device.
+        granted: None,
+    }).collect();
+    privacy::assess_permissions(permissions)
+}
+
 fn markdown_escape(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for character in value.chars() {
@@ -407,14 +421,21 @@ fn render_apk_audit_markdown(report: &ApkAuditReport) -> String {
     output.push_str(&format!("- Minimum / target SDK: {} / {}\n", metadata.min_sdk.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned()), metadata.target_sdk.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned())));
     output.push_str(&format!("- Native ABIs: {}\n\n", if metadata.native_code.is_empty() { "unknown".to_owned() } else { metadata.native_code.iter().map(|value| markdown_escape(value)).collect::<Vec<_>>().join(", ") }));
 
-    output.push_str("## Requested manifest permissions\n\n");
-    if metadata.requested_permissions.is_empty() {
+    output.push_str("## Requested manifest permissions and sensitivity\n\n");
+    if report.permission_findings.is_empty() {
         output.push_str("- None reported\n");
     } else {
-        for permission in &metadata.requested_permissions {
-            output.push_str(&format!("- {}\n", markdown_escape(permission)));
+        for finding in &report.permission_findings {
+            output.push_str(&format!(
+                "- **{}** — {:?} sensitivity, {:?} domain; grant state: unknown\n  - {}\n",
+                markdown_escape(&finding.name),
+                finding.sensitivity,
+                finding.domain,
+                markdown_escape(&finding.explanation)
+            ));
         }
     }
+    output.push_str("\nSensitivity labels describe declared capability exposure only. APK-only analysis cannot determine runtime grant state or actual permission use.\n");
 
     output.push_str("\n## Declared features\n\n");
     if metadata.features.is_empty() {
@@ -729,6 +750,29 @@ mod tests {
     fn truncate_is_unicode_safe() {
         assert_eq!(truncate("مرحبا بالعالم", 5), "مرحبا…");
         assert_eq!(truncate("short", 10), "short");
+    }
+
+    #[test]
+    fn apk_manifest_permissions_reuse_sensitivity_rules_without_inventing_grants() {
+        let metadata = ApkMetadata {
+            requested_permissions: vec![
+                "android.permission.CAMERA".to_owned(),
+                "android.permission.INTERNET".to_owned(),
+                "com.vendor.permission.PRIVATE".to_owned(),
+            ],
+            ..ApkMetadata::default()
+        };
+        let findings = assess_apk_manifest_permissions(&metadata);
+        assert_eq!(findings.len(), 3);
+        let camera = findings.iter().find(|finding| finding.name == "android.permission.CAMERA").unwrap();
+        assert_eq!(camera.sensitivity, clean_your_phone_app::privacy::PermissionSensitivity::High);
+        assert_eq!(camera.granted, None);
+        assert!(camera.requested);
+        let internet = findings.iter().find(|finding| finding.name == "android.permission.INTERNET").unwrap();
+        assert_eq!(internet.sensitivity, clean_your_phone_app::privacy::PermissionSensitivity::Moderate);
+        let unknown = findings.iter().find(|finding| finding.name == "com.vendor.permission.PRIVATE").unwrap();
+        assert_eq!(unknown.sensitivity, clean_your_phone_app::privacy::PermissionSensitivity::Unclassified);
+        assert_eq!(unknown.granted, None);
     }
 
     #[test]
