@@ -613,3 +613,6 @@ mod tests {
 
 pub mod resolver;
 pub use resolver::{DeviceFacts, PackageResolution, PackageResolutionState, ProfileResolution, resolve_package, resolve_profiles};
+
+mod signature;
+pub use signature::{verify_signed_pack, KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, PinnedKey, SignatureError, SignedKnowledgePack, SignedPackManifest, VerifiedKnowledgePack};

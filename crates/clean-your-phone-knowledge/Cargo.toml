@@ -8,6 +8,8 @@ description = "Versioned, provenance-aware, data-only package intelligence for C
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+ed25519-dalek = "2.2"
+sha2 = "0.10"
 thiserror.workspace = true
 
 [lints]

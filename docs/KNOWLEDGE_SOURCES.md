@@ -39,6 +39,12 @@ This document records authoritative upstream references and the limits of what e
 9. Never interpret pack content as commands, shell fragments, executable policy, or authorization.
 10. Device package dependency/service assertions require evidence from the relevant Android/OEM build or reproducible device inventory. Third-party app catalogs cannot establish system dependency completeness.
 
+## Signature verification implementation status
+
+The knowledge crate now provides an Ed25519 verification foundation for exact pack bytes. Its canonical manifest binds source/pack identity, version, sequence, SHA-256 payload digest, release key ID, creation/expiry times, and minimum client version. Root-authorized release-key addition and key revocation update an in-memory keyring. Verification remains separate from schema validation, editorial review, and source activation.
+
+This is not a production trust deployment: no production root public key is pinned, no private key is stored in the repository, no durable high-water sequence or revocation state is provided, no repository fetcher exists, and no verified pack is activated. Gate A remains incomplete until these controls and the readiness-checklist acceptance criteria are delivered.
+
 ## Current implementation boundary
 
 - The bundled baseline contains 32 exact Google Pixel model/codename profiles based on the AOSP reference, constrained to the project's Android API 30+ analysis floor.
