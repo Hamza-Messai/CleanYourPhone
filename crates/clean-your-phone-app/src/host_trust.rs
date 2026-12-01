@@ -25,6 +25,8 @@ pub enum HostPlatform {
 /// Explicit status for each host trust capability.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HostTrustStatus {
+    /// Reviewed production adapter is installed and enabled for this host.
+    Available,
     /// Platform integration is not implemented; trust operations must reject.
     NotImplemented,
     /// This target is outside the currently declared desktop support matrix.
@@ -62,7 +64,8 @@ impl HostTrustCapabilities {
     ///
     /// This remains false for all targets until real host adapters are added and reviewed.
     pub const fn is_gate_b_ready(self) -> bool {
-        false
+        matches!(self.native_authentication, HostTrustStatus::Available)
+            && matches!(self.trusted_confirmation_surface, HostTrustStatus::Available)
     }
 }
 
@@ -122,14 +125,14 @@ mod tests {
     fn capability_report_never_claims_gate_b_ready() {
         let report = HostTrustCapabilities::current();
         assert!(!report.is_gate_b_ready());
-        assert_eq!(
-            report.native_authentication,
-            HostTrustStatus::NotImplemented
-        );
-        assert_eq!(
-            report.trusted_confirmation_surface,
-            HostTrustStatus::NotImplemented
-        );
+        let expected = match report.platform {
+            HostPlatform::Unsupported => HostTrustStatus::Unsupported,
+            HostPlatform::Windows | HostPlatform::MacOS | HostPlatform::Linux => {
+                HostTrustStatus::NotImplemented
+            }
+        };
+        assert_eq!(report.native_authentication, expected);
+        assert_eq!(report.trusted_confirmation_surface, expected);
     }
 
     #[tokio::test]
