@@ -42,7 +42,8 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Local manifest analysis for each APK Set entry using bounded temporary extraction, with package/version consistency observations.
 - [x] Unified bounded local inventory for standalone APKs, APK Set archives, and recursive split-APK directories.
 - [x] Unified local manifest analysis for standalone APKs, APK Set archives, and split directories, including package/version consistency observations.
-- [x] Read-only extraction of all APK paths for one explicitly selected package into a new host directory, with strict remote-path validation, streaming size limits, and partial-output cleanup.\n- Analyze extracted APK files through the unified local import workflow (manual next step; no automatic device-side actions).
+- [x] Read-only extraction of all APK paths for one explicitly selected package into a new host directory, with strict remote-path validation, streaming size limits, and partial-output cleanup.
+- Analyze extracted APK files through the unified local import workflow (manual next step; no automatic device-side actions).
 - [x] Initial tracker/ad/analytics SDK component signatures with a versioned, conservative exact-match catalog and evidence output.
 - [x] Consolidated local APK audit report in Markdown, JSON, and self-contained HTML.
 **Exit:** locally analyzed, source-attributed privacy findings with qualified limitations.
