@@ -20,9 +20,18 @@ use clean_your_phone_core::{
 ///
 /// The log stores only event counts and timestamps. It deliberately excludes package names,
 /// APK paths, raw device serials, and other personal device data. It is not durable across runs.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct InMemoryAuditLog {
     state: Arc<Mutex<AuditLogState>>,
+    capacity: usize,
+}
+
+const DEFAULT_AUDIT_CAPACITY: usize = 10_000;
+
+impl Default for InMemoryAuditLog {
+    fn default() -> Self {
+        Self { state: Arc::new(Mutex::new(AuditLogState::default())), capacity: DEFAULT_AUDIT_CAPACITY }
+    }
 }
 
 #[derive(Default)]
@@ -32,6 +41,14 @@ struct AuditLogState {
 }
 
 impl InMemoryAuditLog {
+    /// Creates a bounded audit log. Capacity must be positive; records are never silently evicted.
+    pub fn with_capacity(capacity: usize) -> Result<Self, CleanYourPhoneError> {
+        if capacity == 0 {
+            return Err(CleanYourPhoneError::AuditFailure("audit capacity must be greater than zero".to_owned()));
+        }
+        Ok(Self { state: Arc::new(Mutex::new(AuditLogState::default())), capacity })
+    }
+
     /// Returns a snapshot of all records currently held by this process.
     pub fn records(&self) -> Result<Vec<AuditRecord>, CleanYourPhoneError> {
         let state = self
@@ -48,6 +65,10 @@ impl AuditSink for InMemoryAuditLog {
             .state
             .lock()
             .map_err(|error| CleanYourPhoneError::AuditFailure(error.to_string()))?;
+
+        if state.records.len() >= self.capacity {
+            return Err(CleanYourPhoneError::AuditFailure("in-memory audit capacity reached; no records were evicted".to_owned()));
+        }
 
         let sequence = state
             .next_sequence
@@ -361,6 +382,25 @@ mod tests {
         let record = first.append(event).unwrap();
         assert_eq!(record.sequence, 1);
         assert_eq!(second.records().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn bounded_audit_log_rejects_capacity_without_eviction() {
+        let log = InMemoryAuditLog::with_capacity(1).unwrap();
+        let event = AuditEvent {
+            occurred_at_unix_ms: 10,
+            kind: AuditEventKind::DeviceInspectionCompleted,
+        };
+        log.append(event.clone()).unwrap();
+        assert!(log.append(event).is_err());
+        let records = log.records().unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].sequence, 1);
+    }
+
+    #[test]
+    fn bounded_audit_log_requires_positive_capacity() {
+        assert!(InMemoryAuditLog::with_capacity(0).is_err());
     }
 }
 
