@@ -8,6 +8,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+const DEFAULT_MAX_APPROVAL_RECORDS: usize = 1_024;
+
 use clean_your_phone_core::{DeviceId, RequestedOperation, SafetyPolicy};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -59,6 +61,10 @@ pub enum ApprovalError {
     DeviceMismatch,
     #[error("cleanup plan does not match the approved plan digest")]
     PlanChanged,
+    #[error("approval registry capacity must be greater than zero")]
+    InvalidCapacity,
+    #[error("approval registry has reached its configured capacity")]
+    StoreFull,
     #[error("approval store lock was poisoned")]
     StoreUnavailable,
     #[error("cleanup plan could not be serialized")]
@@ -68,12 +74,36 @@ pub enum ApprovalError {
 /// In-memory approval registry. Records are lost when the process exits.
 ///
 /// Persistence and authenticated user identity are deliberately separate future concerns.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct PlanApprovalService {
     records: Arc<Mutex<BTreeMap<String, PlanApprovalRecord>>>,
+    max_records: usize,
+}
+
+impl Default for PlanApprovalService {
+    fn default() -> Self {
+        Self {
+            records: Arc::new(Mutex::new(BTreeMap::new())),
+            max_records: DEFAULT_MAX_APPROVAL_RECORDS,
+        }
+    }
 }
 
 impl PlanApprovalService {
+    /// Creates an in-memory registry with an explicit, non-zero record limit.
+    ///
+    /// Capacity is shared by cloned service handles. Records are never evicted
+    /// automatically because invalidated and expired approvals remain audit-relevant.
+    pub fn with_capacity(max_records: usize) -> Result<Self, ApprovalError> {
+        if max_records == 0 {
+            return Err(ApprovalError::InvalidCapacity);
+        }
+
+        Ok(Self {
+            records: Arc::new(Mutex::new(BTreeMap::new())),
+            max_records,
+        })
+    }
     /// Records explicit approval for every approval-gated item in a non-executable plan.
     ///
     /// The caller must invoke this only after a real user confirmation. This API does not
@@ -126,6 +156,9 @@ impl PlanApprovalService {
         let mut records = self.records.lock().map_err(|_| ApprovalError::StoreUnavailable)?;
         if records.contains_key(&approval_id) {
             return Err(ApprovalError::DuplicateApproval);
+        }
+        if records.len() >= self.max_records {
+            return Err(ApprovalError::StoreFull);
         }
         records.insert(approval_id, record.clone());
         Ok(record)
@@ -312,6 +345,39 @@ mod tests {
             service.approve(&policy_mismatch, "approval-3", 200, 500),
             Err(ApprovalError::InvalidPlan)
         );
+    }
+
+    #[test]
+    fn registry_capacity_is_enforced_without_evicting_audit_records() {
+        let service = PlanApprovalService::with_capacity(1).unwrap();
+        let plan = plan();
+        service.approve(&plan, "approval-1", 200, 500).unwrap();
+
+        assert_eq!(
+            service.approve(&plan, "approval-2", 200, 500),
+            Err(ApprovalError::StoreFull)
+        );
+        assert_eq!(service.records().unwrap().len(), 1);
+        assert!(service.validate("approval-1", &plan, &plan.device_id, 300).is_ok());
+
+        service.invalidate("approval-1").unwrap();
+        assert_eq!(
+            service.approve(&plan, "approval-3", 200, 500),
+            Err(ApprovalError::StoreFull)
+        );
+        assert_eq!(service.records().unwrap().len(), 1);
+        assert_eq!(
+            service.validate("approval-1", &plan, &plan.device_id, 300),
+            Err(ApprovalError::Invalidated)
+        );
+    }
+
+    #[test]
+    fn registry_rejects_zero_capacity() {
+        assert!(matches!(
+            PlanApprovalService::with_capacity(0),
+            Err(ApprovalError::InvalidCapacity)
+        ));
     }
 
     #[test]

@@ -43,8 +43,8 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Consolidated local APK audit report in Markdown and JSON.
 **Exit:** locally analyzed, source-attributed privacy findings with qualified limitations.
 
-## Phase 4 — Safe Execution and Recovery
-- [x] Process-local approval records bound to immutable plan digests and device identity, with expiry, invalidation, and validation.
+## Phase 4 — Safe Execution and Recovery (active)
+- [x] Process-local approval records bound to immutable plan digests and device identity, with expiry, invalidation, validation, and bounded capacity.
 - Durable/authenticated approval records bound to plans and device state.
 - Reversible disable/enable where supported.
 - Approved permission changes where supported.
