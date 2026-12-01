@@ -19,7 +19,7 @@ Updated: 2026-12-01 (durable repository cache in progress)
 
 ### Signed revocation snapshot freshness (Gate A partial)
 - Added root-signed, domain-separated snapshot envelopes with monotonic snapshot sequence, issuance/expiry times, sorted unique source statements, and individual statement signature verification.
-- Trust-store schema v5 stores the last accepted revocation-snapshot sequence and expiry/checkpoint, plus the accepted signed repository-index sequence, canonical digest, validity window, and last-observed wall-clock checkpoint.
+- Trust-store schema v6 stores the last accepted revocation-snapshot sequence and expiry/checkpoint, plus the accepted signed repository-index sequence, canonical digest, validity window, and last-observed wall-clock checkpoint.
 - Snapshot statements and the freshness checkpoint are committed atomically; invalid/conflicting snapshots and sequence rollback fail closed.
 - Enforces a maximum 24-hour snapshot validity interval, rejects local clock rollback relative to the persisted last-checkpoint, and requires a fresh verified snapshot before accepting any new signed knowledge pack.
 - Schema v1 through v4 databases migrate forward without replacing configured public roots.
@@ -94,7 +94,7 @@ Updated: 2026-12-01 (durable repository cache in progress)
 - Package resolution validates the requested package identifier and no longer uses self-asserted trust labels to rank consistent records; classification/risk conflicts remain explicit.
 
 ### Durable knowledge trust store foundation (Gate A partial)
-- SQLite-backed local storage for public root/release keys, root-authorized revocations, per-source accepted sequence checkpoints, and the accepted root-signed repository-index sequence (schema v5).
+- SQLite-backed local storage for public root/release keys, root-authorized revocations, per-source accepted sequence checkpoints, and the accepted root-signed repository-index sequence (schema v6, including the bounded response cache).
 - Signature verification and source high-water advancement are committed in one transaction, preventing replay after a successful acceptance. Root-signed repository-index verification and its monotonic sequence checkpoint are likewise committed atomically; schema v1-v4 migrate to v5.
 - Initial root provisioning is allowed only for an empty trust database; later opens use persisted trust state and cannot silently replace it.
 - WAL and FULL synchronous mode are enabled. The caller must select a private per-user data path and enforce OS file permissions. OS key-store integration and authenticated backup/restore remain outstanding.
@@ -109,7 +109,7 @@ Updated: 2026-12-01 (durable repository cache in progress)
 - Added `docs/SIGNED_KNOWLEDGE_REPOSITORY.md` describing the transport format, root/release trust chain, revocation freshness policy, downloader requirements, and activation boundary.
 - Signed revocation snapshot sequence/freshness persistence is implemented in the trust store. A bounded HTTPS repository client fetches root-signed snapshots and applies them through `SignedKnowledgeService`; it fetches payloads only into the content-addressed staging cache after digest verification. Root-signed repository discovery indexes are validated against pinned roots and their sequence/digest/freshness checkpoint is committed to SQLite; indexed manifest bytes are checked against the signed index digest and identity before release-signature verification.
 - The HTTP client is configured for one HTTPS origin, disables redirects, applies connection/total timeouts, rejects unsafe relative paths, and streams responses under 2 MiB snapshot / 16 MiB payload limits.
-- Implemented after the HTTPS transport foundation: signed-pack manifest envelope retrieval with structural validation, caller-managed ETag/If-None-Match conditional refresh, and bounded retries for transient GET failures. Still missing: production root provisioning, OS key-store and database integrity protection, authenticated backup/restore, automatic refresh scheduling, durable ETag/cache coordination, and explicit reviewed-pack activation. Conditional caching does not verify signatures or authorize cached bytes.
+- Implemented after the HTTPS transport foundation: signed-pack manifest envelope retrieval with structural validation, SQLite-backed ETag/If-None-Match persistence for root-index and index-bound manifest representations, exact-byte SHA-256 checks, signed-binding/sequence/expiry checks on 304 reuse, and bounded retries for transient GET failures. Still missing: automatic refresh scheduling, OS key-store and database integrity protection, authenticated backup/restore, tamper-evident audit, and explicit reviewed-pack activation. Cached representations are revalidated; a 304 is not signature evidence or activation authorization.
 
 ## Explicitly not implemented
 
@@ -154,8 +154,8 @@ The application now provides a read-only pre-execution guard that validates the 
 The pre-execution guard now records count-only success and rejection events for preflight capture and per-batch revalidation. Events intentionally omit serials, package names, plan contents, challenge identifiers, and credentials. The shared in-memory audit log has a configurable positive capacity (10,000 by default), rejects writes when full, and never silently evicts records. Audit append failure blocks the guard from returning a successful evidence/check result. The log remains volatile and is not tamper-evident or durable. The guard also exposes an explicit constructor for selecting a bounded audit capacity; capacity exhaustion and clone-shared exhaustion are covered by source regression tests, and the existing record remains intact when a new append is rejected. Sequence-number overflow is also covered by a regression test that verifies no record is appended.
 
 
-## Post-PR #57 planning baseline
+## Post-PR #59 planning baseline
 
-The detailed remaining work and its security dependencies are maintained in [REMAINING_WORK_BATCHES.md](REMAINING_WORK_BATCHES.md). The next planned batch is documentation reconciliation. Subsequent work covers production trust bootstrap and repository lifecycle, explicit knowledge review/activation, production authentication and confirmation, durable approvals and OS-protected storage, live package identity, and finally bounded mutation with verification and recovery.
+The detailed remaining work and its security dependencies are maintained in [REMAINING_WORK_BATCHES.md](REMAINING_WORK_BATCHES.md). Documentation reconciliation and the first production-root bootstrap slice are merged. Durable ETag/cache binding for signed indexes and index-bound manifests is implemented in schema v6. Batch 1 remains active for refresh scheduling and remaining root lifecycle/recovery review. Do not start knowledge activation until Batch 1 is closed. Later work covers explicit knowledge review/activation, production authentication and confirmation, durable approvals and OS-protected storage, live package identity, and finally bounded mutation with verification and recovery.
 
 The presence of a planned batch does not mean its capability exists. No device-changing ADB operation or production mutation path is implemented or authorized. Do not describe the project as execution-ready until Gates A–E and their acceptance criteria are satisfied.
