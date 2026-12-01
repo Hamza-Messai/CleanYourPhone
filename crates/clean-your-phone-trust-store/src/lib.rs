@@ -278,6 +278,13 @@ impl SqliteTrustStore {
         Ok(())
     }
 
+    /// Removes a stale validator when a server changes representation without issuing a new ETag.
+    pub fn clear_repository_response_cache(&self, origin:&str, path:&str) -> Result<(),TrustStoreError> {
+        let db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
+        db.execute("DELETE FROM repository_response_cache WHERE repository_origin=?1 AND relative_path=?2",params![origin,path])?;
+        Ok(())
+    }
+
     /// Returns the latest integrity-checked, unexpired validator for an origin/path pair.
     /// Its signed binding must still be checked by the caller before reuse after a 304.
     pub fn latest_cached_repository_response(
