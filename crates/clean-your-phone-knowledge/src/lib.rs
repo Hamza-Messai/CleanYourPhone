@@ -588,10 +588,25 @@ mod tests {
     #[test]
     fn profile_matching_is_exact_and_deterministic() {
         let pack = bundled_baseline().unwrap();
-        let profile = &pack.profiles[0];
-        assert!(profile.match_score(Some("Google"), Some("Pixel 8"), Some("husky"), Some("husky"), Some(34), None).is_some());
-        assert!(profile.match_score(Some("Google"), Some("Pixel 8"), None, None, Some(34), None).is_none());
-        assert!(profile.match_score(Some("Xiaomi"), Some("Pixel 8"), Some("husky"), Some("husky"), Some(34), None).is_none());
+        let profile = pack.profiles.iter()
+            .find(|profile| profile.profile_id == "google-pixel-8-pro")
+            .unwrap();
+        assert!(profile.match_score(Some("Google"), Some("Pixel 8 Pro"), None, Some("husky"), Some(34), None).is_some());
+        assert!(profile.match_score(Some("Google"), Some("Pixel 8"), None, Some("husky"), Some(34), None).is_none());
+        assert!(profile.match_score(Some("Xiaomi"), Some("Pixel 8 Pro"), None, Some("husky"), Some(34), None).is_none());
+    }
+
+    #[test]
+    fn every_bundled_pixel_profile_matches_its_exact_model_and_codename() {
+        let pack = bundled_baseline().unwrap();
+        assert_eq!(pack.profiles.len(), 32);
+        for profile in &pack.profiles {
+            let model = profile.model_aliases.first().unwrap();
+            let codename = profile.device_codenames.first().unwrap();
+            assert!(profile.match_score(
+                Some("Google"), Some(model), None, Some(codename), Some(36), None,
+            ).is_some(), "profile {} should match its exact AOSP model/codename", profile.profile_id);
+        }
     }
 }
 
