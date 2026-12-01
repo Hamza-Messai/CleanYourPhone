@@ -20,7 +20,7 @@ pub enum TrustStorageError {
 /// The host configuration layer handles CLEANYOURPHONE_TRUST_DATABASE overrides; this function
 /// only returns the safe default location.
 pub fn default_trust_database_path() -> Result<PathBuf, TrustStorageError> {
-    let root = if cfg!(target_os = "windows") {
+    let root = (if cfg!(target_os = "windows") {
         env::var_os("APPDATA").map(PathBuf::from)
     } else if cfg!(target_os = "macos") {
         env::var_os("HOME").map(|home| PathBuf::from(home).join("Library").join("Application Support"))
@@ -28,7 +28,7 @@ pub fn default_trust_database_path() -> Result<PathBuf, TrustStorageError> {
         env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|path| path.is_absolute()).or_else(|| {
             env::var_os("HOME").map(|home| PathBuf::from(home).join(".local").join("share"))
         })
-    }.filter(|path| path.is_absolute()).ok_or(TrustStorageError::NoUserDataDirectory)?;
+    }).filter(|path| path.is_absolute()).ok_or(TrustStorageError::NoUserDataDirectory)?;
 
     Ok(root.join("CleanYourPhone").join("trust").join("trust.sqlite"))
 }
