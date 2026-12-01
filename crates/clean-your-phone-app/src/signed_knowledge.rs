@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use clean_your_phone_knowledge::{
     KeyRevocationStatement, KeyRotationStatement, SignedKnowledgePack,
-    SourceRevocationStatement, VerifiedKnowledgePack,
+    SignedSourceRevocationSnapshot, SourceRevocationStatement, VerifiedKnowledgePack,
 };
-use clean_your_phone_trust_store::{SqliteTrustStore, TrustStoreError};
+use clean_your_phone_trust_store::{RevocationSnapshotStatus, SqliteTrustStore, TrustStoreError};
 
 #[derive(Clone)]
 pub struct SignedKnowledgeService {
@@ -46,6 +46,23 @@ impl SignedKnowledgeService {
     /// Applies an offline root-authorized source revocation statement.
     pub fn apply_source_revocation(&self, statement: &SourceRevocationStatement) -> Result<(), TrustStoreError> {
         self.store.apply_source_revocation(statement)
+    }
+
+    /// Verifies and atomically applies a root-signed revocation snapshot.
+    pub fn apply_revocation_snapshot(
+        &self,
+        snapshot: &SignedSourceRevocationSnapshot,
+        now_unix: u64,
+    ) -> Result<RevocationSnapshotStatus, TrustStoreError> {
+        self.store.apply_source_revocation_snapshot(snapshot, now_unix)
+    }
+
+    /// Requires a currently valid (maximum 24-hour) signed revocation snapshot.
+    pub fn require_fresh_revocation_snapshot(
+        &self,
+        now_unix: u64,
+    ) -> Result<RevocationSnapshotStatus, TrustStoreError> {
+        self.store.require_fresh_revocation_snapshot(now_unix)
     }
 
     pub fn accepted_sequence(&self, source_id: &str) -> Result<Option<u64>, TrustStoreError> {

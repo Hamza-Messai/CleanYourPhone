@@ -14,6 +14,7 @@ const MANIFEST_DOMAIN: &[u8] = b"CleanYourPhone knowledge manifest v1\0";
 const ROTATION_DOMAIN: &[u8] = b"CleanYourPhone release-key rotation v1\0";
 const REVOCATION_DOMAIN: &[u8] = b"CleanYourPhone key revocation v1\0";
 const SOURCE_REVOCATION_DOMAIN: &[u8] = b"CleanYourPhone source revocation v1\0";
+const REVOCATION_SNAPSHOT_DOMAIN: &[u8] = b"CleanYourPhone revocation snapshot v1\0";
 const MAX_PACK_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Error, Clone, Eq, PartialEq)]
@@ -39,6 +40,7 @@ pub enum SignatureError {
     #[error("key revocation statement is invalid")] InvalidRevocation,
     #[error("the final active root key cannot be revoked")] LastRootKey,
     #[error("source revocation statement is invalid")] InvalidSourceRevocation,
+    #[error("revocation snapshot is invalid")] InvalidRevocationSnapshot,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -124,6 +126,25 @@ impl Keyring {
         let message = statement.signing_bytes()?;
         self.verify(&statement.root_key_id, KeyRole::Root, statement.effective_sequence, &message, &statement.signature_hex)
             .map_err(|_| SignatureError::InvalidSourceRevocation)
+    }
+
+    /// Verifies a root-signed snapshot and every included source-revocation statement.
+    pub fn verify_source_revocation_snapshot(
+        &self,
+        snapshot: &SignedSourceRevocationSnapshot,
+        now_unix: u64,
+    ) -> Result<(), SignatureError> {
+        if now_unix < snapshot.issued_at_unix || now_unix >= snapshot.expires_at_unix
+            || now_unix - snapshot.issued_at_unix > 86_400 {
+            return Err(SignatureError::InvalidRevocationSnapshot);
+        }
+        let bytes = snapshot.signing_bytes()?;
+        self.verify(&snapshot.root_key_id, KeyRole::Root, snapshot.sequence, &bytes, &snapshot.signature_hex)
+            .map_err(|_| SignatureError::InvalidRevocationSnapshot)?;
+        for statement in &snapshot.statements {
+            self.verify_source_revocation(statement)?;
+        }
+        Ok(())
     }
 
     /// Applies a root-authorized key revocation. The effective sequence is inclusive.
@@ -314,6 +335,49 @@ impl SourceRevocationStatement {
     }
 }
 
+/// Root-signed, monotonically sequenced snapshot of source revocations.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignedSourceRevocationSnapshot {
+    pub root_key_id: String,
+    pub sequence: u64,
+    pub issued_at_unix: u64,
+    pub expires_at_unix: u64,
+    pub statements: Vec<SourceRevocationStatement>,
+    pub signature_hex: String,
+}
+
+impl SignedSourceRevocationSnapshot {
+    /// Canonical bytes bind the ordered statement contents and their individual signatures.
+    pub fn signing_bytes(&self) -> Result<Vec<u8>, SignatureError> {
+        if !valid_key_id(&self.root_key_id) || self.sequence == 0
+            || self.issued_at_unix == 0 || self.expires_at_unix <= self.issued_at_unix
+            || self.expires_at_unix - self.issued_at_unix > 86_400
+            || self.statements.len() > 10_000 {
+            return Err(SignatureError::InvalidRevocationSnapshot);
+        }
+        let mut out = REVOCATION_SNAPSHOT_DOMAIN.to_vec();
+        put_field(&mut out, &self.root_key_id)?;
+        out.extend_from_slice(&self.sequence.to_be_bytes());
+        out.extend_from_slice(&self.issued_at_unix.to_be_bytes());
+        out.extend_from_slice(&self.expires_at_unix.to_be_bytes());
+        put_u32(&mut out, u32::try_from(self.statements.len()).map_err(|_| SignatureError::InvalidRevocationSnapshot)?);
+        let mut previous: Option<&str> = None;
+        for statement in &self.statements {
+            if previous.is_some_and(|value| value >= statement.source_id.as_str())
+                || statement.issued_at_unix > self.issued_at_unix {
+                return Err(SignatureError::InvalidRevocationSnapshot);
+            }
+            previous = Some(&statement.source_id);
+            let bytes = statement.signing_bytes()?;
+            put_u32(&mut out, u32::try_from(bytes.len()).map_err(|_| SignatureError::InvalidRevocationSnapshot)?);
+            out.extend_from_slice(&bytes);
+            put_field(&mut out, &statement.signature_hex)?;
+        }
+        Ok(out)
+    }
+}
+
 fn put_field(out: &mut Vec<u8>, value: &str) -> Result<(), SignatureError> {
     let len = u32::try_from(value.len()).map_err(|_| SignatureError::InvalidManifest)?;
     put_u32(out, len);
@@ -452,6 +516,32 @@ mod tests {
             "unexpected":true
         }"#;
         assert!(serde_json::from_str::<PinnedKey>(json).is_err());
+    }
+
+
+    #[test]
+    fn revocation_snapshot_requires_sorted_unique_source_ids() {
+        let make = |source_id: &str| SourceRevocationStatement {
+            root_key_id: "root-1".into(),
+            source_id: source_id.into(),
+            effective_sequence: 2,
+            issued_at_unix: 100,
+            reason: "compromised".into(),
+            signature_hex: "00".repeat(64),
+        };
+        let mut snapshot = SignedSourceRevocationSnapshot {
+            root_key_id: "root-1".into(),
+            sequence: 1,
+            issued_at_unix: 100,
+            expires_at_unix: 200,
+            statements: vec![make("z-source"), make("a-source")],
+            signature_hex: "00".repeat(64),
+        };
+        assert_eq!(snapshot.signing_bytes().unwrap_err(), SignatureError::InvalidRevocationSnapshot);
+        snapshot.statements.reverse();
+        assert!(snapshot.signing_bytes().is_ok());
+        snapshot.statements.push(make("z-source"));
+        assert_eq!(snapshot.signing_bytes().unwrap_err(), SignatureError::InvalidRevocationSnapshot);
     }
 
 
