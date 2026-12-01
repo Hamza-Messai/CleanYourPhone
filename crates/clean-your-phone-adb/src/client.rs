@@ -6,7 +6,7 @@ use std::{
 };
 
 use clean_your_phone_core::{
-    AndroidDevice, AndroidDeviceInfo, AndroidPackage, CleanYourPhoneError, DeviceBackend, DeviceId,
+    AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, PackageName, CleanYourPhoneError, DeviceBackend, DeviceId,
 };
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
@@ -161,6 +161,26 @@ impl AdbClient {
 
         crate::parse_packages(&output)
     }
+    async fn inspect_package_permissions_inner(
+        &self,
+        device_id: &DeviceId,
+        package_name: &PackageName,
+    ) -> Result<Vec<AndroidPermission>, CleanYourPhoneError> {
+        // PackageName validation restricts characters before the remote shell receives this argv.
+        // dumpsys package is diagnostic/read-only; no package manager mutation is requested.
+        let output = self
+            .run([
+                OsString::from("-s"),
+                OsString::from(device_id.as_str()),
+                OsString::from("shell"),
+                OsString::from("dumpsys"),
+                OsString::from("package"),
+                OsString::from(package_name.as_str()),
+            ])
+            .await?;
+        crate::parse_package_permissions(&output)
+    }
+
 }
 
 async fn read_limited<R>(mut reader: R, limit_bytes: usize) -> Result<Vec<u8>, CleanYourPhoneError>

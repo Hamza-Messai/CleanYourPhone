@@ -1,5 +1,5 @@
 use clean_your_phone_core::{
-    AndroidDevice, AndroidDeviceInfo, AndroidPackage, CleanYourPhoneError,
+    AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, CleanYourPhoneError,
     DeviceConnectionState, DeviceId, PackageOrigin,
 };
 
@@ -152,6 +152,74 @@ pub fn parse_packages(input: &str) -> Result<Vec<AndroidPackage>, CleanYourPhone
     Ok(packages)
 }
 
+/// Parses requested and grant-state permission sections from `dumpsys package <name>`.
+/// Unknown formats are ignored rather than interpreted as granted.
+pub fn parse_package_permissions(input: &str) -> Result<Vec<AndroidPermission>, CleanYourPhoneError> {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    #[derive(Clone, Copy, Eq, PartialEq)]
+    enum Section { None, Requested, Grants }
+
+    let mut section = Section::None;
+    let mut requested = BTreeSet::new();
+    let mut grants: BTreeMap<String, bool> = BTreeMap::new();
+
+    for line in input.lines() {
+        let trimmed = line.trim();
+        if trimmed.ends_with("requested permissions:") {
+            section = Section::Requested;
+            continue;
+        }
+        if trimmed.ends_with("install permissions:") || trimmed.ends_with("runtime permissions:") {
+            section = Section::Grants;
+            continue;
+        }
+        if trimmed.ends_with("declared permissions:") || trimmed.ends_with("User 0:") {
+            section = Section::None;
+            continue;
+        }
+
+        match section {
+            Section::Requested => {
+                if is_valid_permission_name(trimmed) {
+                    requested.insert(trimmed.to_owned());
+                } else if !trimmed.is_empty() && !trimmed.starts_with("android.permission.") {
+                    section = Section::None;
+                }
+            }
+            Section::Grants => {
+                let Some((name, details)) = trimmed.split_once(':') else { continue; };
+                if !is_valid_permission_name(name.trim()) { continue; }
+                let granted = details.split(',').find_map(|part| {
+                    let (key, value) = part.trim().split_once('=')?;
+                    if key.trim() != "granted" { return None; }
+                    match value.trim() { "true" => Some(true), "false" => Some(false), _ => None }
+                });
+                if let Some(granted) = granted {
+                    grants.insert(name.trim().to_owned(), granted);
+                }
+            }
+            Section::None => {}
+        }
+    }
+
+    let names: BTreeSet<String> = requested.union(&grants.keys().cloned().collect()).cloned().collect();
+    Ok(names.into_iter().map(|name| AndroidPermission {
+        requested: requested.contains(&name),
+        granted: grants.get(&name).copied(),
+        name,
+    }).collect())
+}
+
+fn is_valid_permission_name(value: &str) -> bool {
+    value.len() <= 255
+        && value.split('.').count() >= 2
+        && value.split('.').all(|segment| {
+            !segment.is_empty()
+                && segment.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        })
+}
+
 fn is_valid_package_name(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 255
@@ -183,6 +251,39 @@ fn is_system_path(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_requested_and_granted_permissions_without_inventing_state() {
+        let input = concat!(
+            "Package [com.example.app] (123):\\n",
+            "  requested permissions:\\n",
+            "    android.permission.CAMERA\\n",
+            "    android.permission.ACCESS_FINE_LOCATION\\n",
+            "  install permissions:\\n",
+            "    android.permission.INTERNET: granted=true, flags=[ GRANTED_BY_DEFAULT ]\\n",
+            "  runtime permissions:\\n",
+            "    android.permission.CAMERA: granted=false, flags=[ USER_SET ]\\n",
+        );
+        let permissions = parse_package_permissions(input).unwrap();
+        assert_eq!(permissions.len(), 3);
+        let camera = permissions.iter().find(|item| item.name == "android.permission.CAMERA").unwrap();
+        assert!(camera.requested);
+        assert_eq!(camera.granted, Some(false));
+        let location = permissions.iter().find(|item| item.name == "android.permission.ACCESS_FINE_LOCATION").unwrap();
+        assert!(location.requested);
+        assert_eq!(location.granted, None);
+        let internet = permissions.iter().find(|item| item.name == "android.permission.INTERNET").unwrap();
+        assert!(!internet.requested);
+        assert_eq!(internet.granted, Some(true));
+    }
+
+    #[test]
+    fn ignores_malformed_permission_lines_and_unknown_grant_values() {
+        let input = "requested permissions:\\n android.permission.CAMERA\\n bad permission\\n runtime permissions:\\n android.permission.CAMERA: granted=maybe\\n";
+        let permissions = parse_package_permissions(input).unwrap();
+        assert_eq!(permissions.len(), 1);
+        assert_eq!(permissions[0].granted, None);
+    }
 
     #[test]
     fn parses_adb_devices_and_attributes() {
