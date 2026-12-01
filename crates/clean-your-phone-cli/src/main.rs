@@ -47,6 +47,18 @@ enum Commands {
         #[arg(long, value_name = "SERIAL")]
         serial: String,
     },
+    /// Extract all installed APK splits for one package to a new host directory (device read-only).
+    ApkExtract {
+        /// Exact serial shown by the devices command.
+        #[arg(long, value_name = "SERIAL")]
+        serial: String,
+        /// Validated Android package identifier.
+        #[arg(long, value_name = "PACKAGE")]
+        package: String,
+        /// Existing or new host directory in which a package-specific directory is created.
+        #[arg(long, value_name = "DIRECTORY")]
+        destination: PathBuf,
+    },
     /// Inspect requested and reported grant state for one package (read-only).
     Permissions {
         #[arg(long, value_name = "SERIAL")]
@@ -268,6 +280,23 @@ async fn main() -> Result<()> {
                 print_json(&packages)?;
             } else {
                 print_packages(&packages);
+            }
+        }
+        Commands::ApkExtract { serial, package, destination } => {
+            let device_id = DeviceId::new(serial).context("invalid device serial")?;
+            let package_name = PackageName::new(package).context("invalid Android package name")?;
+            let report = adb.extract_package_apks(&device_id, &package_name, &destination).await
+                .context("could not extract package APK files from the selected device")?;
+            if cli.json { print_json(&report)?; }
+            else {
+                println!("Package: {}", report.package_name);
+                println!("Host destination: {}", report.destination.display());
+                println!("APK files: {}", report.files.len());
+                println!("Total bytes: {}", report.total_bytes);
+                for file in &report.files {
+                    println!("- {} -> {} ({} bytes)", file.remote_path, file.local_path.display(), file.size_bytes);
+                }
+                println!("Android device modified: no");
             }
         }
         Commands::Permissions { serial, package } => {
