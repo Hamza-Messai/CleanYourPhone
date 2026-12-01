@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
   "pack_id": "clean-your-phone-baseline",
-  "pack_version": "1.0.0",
+  "pack_version": "1.1.0",
   "source": {
     "source_id": "bundled-baseline",
     "display_name": "CleanYourPhone bundled baseline",
     "kind": "bundled",
     "trust": "bundled_baseline",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "validation": "schema_valid",
     "updated_at_unix_ms": null,
     "homepage": null
@@ -30,7 +30,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-rango",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -54,7 +54,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-mustang",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -78,7 +78,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-blazer",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -102,7 +102,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-frankel",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -126,7 +126,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-tegu",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -150,7 +150,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-comet",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -174,7 +174,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-caiman",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -198,7 +198,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-komodo",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -222,7 +222,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-tokay",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -246,7 +246,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-akita",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -270,7 +270,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-husky",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -294,7 +294,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-shiba",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -318,7 +318,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-felix",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -342,7 +342,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-tangorpro",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -366,7 +366,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-lynx",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -390,7 +390,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-cheetah",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -414,7 +414,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-panther",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -438,7 +438,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-raven",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -462,7 +462,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-oriole",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -486,7 +486,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-redfin",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -510,7 +510,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-bramble",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -534,7 +534,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-sunfish",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -558,7 +558,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-coral",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -582,7 +582,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-flame",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -606,7 +606,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-bonito",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -630,7 +630,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-sargo",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -654,7 +654,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-crosshatch",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -678,7 +678,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-blueline",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -702,7 +702,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-taimen",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -726,7 +726,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-walleye",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -750,7 +750,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-marlin",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -774,7 +774,7 @@
       "source": {
         "source_id": "bundled-baseline",
         "record_id": "profile.google-sailfish",
-        "source_version": "1.0.0",
+        "source_version": "1.1.0",
         "trust": "bundled_baseline",
         "validation": "schema_valid",
         "observed_at_unix_ms": null,
@@ -805,7 +805,7 @@
         {
           "source_id": "bundled-baseline",
           "record_id": "package.com.android.settings",
-          "source_version": "1.0.0",
+          "source_version": "1.1.0",
           "trust": "bundled_baseline",
           "validation": "schema_valid",
           "observed_at_unix_ms": null,
@@ -834,7 +834,7 @@
         {
           "source_id": "bundled-baseline",
           "record_id": "package.com.android.systemui",
-          "source_version": "1.0.0",
+          "source_version": "1.1.0",
           "trust": "bundled_baseline",
           "validation": "schema_valid",
           "observed_at_unix_ms": null,
