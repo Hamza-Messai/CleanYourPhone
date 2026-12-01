@@ -53,6 +53,8 @@ pub enum RepositoryClientError {
     InvalidUrl,
     #[error("signed manifest metadata or signature encoding is invalid")]
     InvalidManifest,
+    #[error("root-rotation document is empty or exceeds the statement limit")]
+    InvalidRootRotationDocument,
     #[error("indexed manifest does not match its signed index entry")]
     IndexBindingMismatch,
     #[error("ETag validator is invalid or exceeds the configured limit")]
