@@ -280,7 +280,10 @@ fn json_tool_result<T: Serialize>(value: &T) -> CallToolResult {
 }
 
 fn configured_repository_runtime() -> Result<RepositoryRuntimeConfig, String> {
-    let trust_database_path = match env::var_os("CLEANYOURPHONE_TRUST_DATABASE")
+    let trust_database_override = env::var_os("CLEANYOURPHONE_TRUST_DATABASE")
+        .filter(|value| !value.is_empty());
+    let restrict_parent_permissions = trust_database_override.is_none();
+    let trust_database_path = match trust_database_override
         .filter(|value| !value.is_empty())
     {
         Some(value) => PathBuf::from(value),
@@ -298,6 +301,7 @@ fn configured_repository_runtime() -> Result<RepositoryRuntimeConfig, String> {
             .unwrap_or_else(|_| "trust/revocations.json".to_owned()),
         repository_index_path: env::var("CLEANYOURPHONE_REPOSITORY_INDEX_PATH")
             .unwrap_or_else(|_| "index.json".to_owned()),
+        restrict_parent_permissions,
     })
 }
 
