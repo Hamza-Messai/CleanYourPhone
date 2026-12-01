@@ -4,7 +4,7 @@
 
 CleanYourPhone helps users inspect Android devices, understand installed packages and privacy exposure, prepare explainable cleanup plans, approve changes, execute them safely through ADB, and verify the results.
 
-> **Project status:** Phase 2 — Device Intelligence has been merged. Phase 3 — Privacy and APK Analysis has started with read-only per-package permission inspection, grant-state parsing, and local sensitivity labels. No device-changing command or executor is implemented.
+> **Project status:** Phase 2 — Device Intelligence has been merged. Phase 3 — Privacy and APK Analysis includes read-only permission/AppOps inspection and an initial local APK manifest metadata reader. No device-changing command or executor is implemented.
 
 ## Principles
 
@@ -28,7 +28,7 @@ CleanYourPhone helps users inspect Android devices, understand installed package
 
 - **clean-your-phone-core:** validated device/package models, read-only backend contracts, risk tiers, and centralized safety decisions.
 - **clean-your-phone-app:** shared inspection, package intelligence, permission privacy findings, deterministic analysis, dependency signals, and non-executable cleanup plans.
-- **clean-your-phone-knowledge:** versioned data-only package intelligence, device profiles, compatibility scopes, provenance, confidence, risk, and a conservative bundled baseline.
+- **clean-your-phone-apk:** bounded local `aapt dump badging` execution and manifest metadata parsing; no APK upload or device interaction.\n- **clean-your-phone-knowledge:** versioned data-only package intelligence, device profiles, compatibility scopes, provenance, confidence, risk, and a conservative bundled baseline.
 - **clean-your-phone-adb:** bounded, read-only adapter for official ADB, device build-property queries, package inventory, and package permission diagnostics.
 - **clean-your-phone:** CLI host diagnostics, device listing, device-property inspection, package inventory, and permission inspection.
 - **clean-your-phone-mcp:** stdio MCP server exposing read-only device, property, and package inspection tools.
@@ -47,7 +47,7 @@ cargo run -p clean-your-phone -- appops --serial <DEVICE_SERIAL> --package <PACK
 cargo run -p clean-your-phone -- analyze --serial <DEVICE_SERIAL>
 ```
 
-Pass `--json` for machine-readable output or `--adb-path <PATH>` to select a specific ADB executable. Device information is limited to an allow-list of Android build/product properties. Package inventory uses the read-only package listing query. The `permissions` command uses `dumpsys package` for one validated package identifier and reports requested/grant state plus local capability sensitivity; it does not infer actual app access. The `appops` command uses the read-only package-scoped `cmd appops get` query and preserves reported modes, including unfamiliar values; modes are policy observations, not proof of actual access.
+Pass `--json` for machine-readable output or `--adb-path <PATH>` to select a specific ADB executable. Device information is limited to an allow-list of Android build/product properties. Package inventory uses the read-only package listing query. The `permissions` command uses `dumpsys package` for one validated package identifier and reports requested/grant state plus local capability sensitivity; it does not infer actual app access. The `appops` command uses the read-only package-scoped `cmd appops get` query and preserves reported modes, including unfamiliar values; modes are policy observations, not proof of actual access. `apk-metadata` reads a user-selected local APK with Android SDK Build Tools `aapt`, extracting package/version, SDK indicators, launchable activity, requested manifest permissions, and native ABIs. It does not execute APK code, access a device, or upload the file; use a trusted, updated `aapt` because APK files are untrusted parser input.
 
 ### MCP server
 
