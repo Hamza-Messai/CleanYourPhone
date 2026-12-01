@@ -132,8 +132,14 @@ impl KnowledgeRepositoryClient {
                     Ok(value) => value,
                     Err(error) => { service.clear_repository_response_cache(&origin,relative_path)?; return Err(error.into()); }
                 };
-                let index: SignedKnowledgeRepositoryIndex = serde_json::from_slice(&cached.body)?;
-                let binding = index.signing_bytes().map_err(|_|RepositoryClientError::InvalidManifest)?;
+                let index: SignedKnowledgeRepositoryIndex = match serde_json::from_slice(&cached.body) {
+                    Ok(value) => value,
+                    Err(error) => { service.clear_repository_response_cache(&origin,relative_path)?; return Err(error.into()); }
+                };
+                let binding = match index.signing_bytes() {
+                    Ok(value) => value,
+                    Err(_) => { service.clear_repository_response_cache(&origin,relative_path)?; return Err(RepositoryClientError::InvalidManifest); }
+                };
                 if cached.sequence != index.sequence || cached.binding_sha256 != sha256_hex(&binding) {
                     service.clear_repository_response_cache(&origin,relative_path)?;
                     return Err(RepositoryClientError::IndexBindingMismatch);
@@ -191,7 +197,10 @@ impl KnowledgeRepositoryClient {
                     service.clear_repository_response_cache(&origin,&entry.manifest_path)?;
                     return Err(RepositoryClientError::IndexBindingMismatch);
                 }
-                let manifest: SignedKnowledgePack = serde_json::from_slice(&cached.body)?;
+                let manifest: SignedKnowledgePack = match serde_json::from_slice(&cached.body) {
+                    Ok(value) => value,
+                    Err(error) => { service.clear_repository_response_cache(&origin,&entry.manifest_path)?; return Err(error.into()); }
+                };
                 if let Err(error) = validate_indexed_manifest(&manifest,entry) {
                     service.clear_repository_response_cache(&origin,&entry.manifest_path)?;
                     return Err(error);
