@@ -1,13 +1,14 @@
+use serde::Serialize;
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
 };
-use serde::Serialize;
 
 use clean_your_phone_core::{
-    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, PackageName, CleanYourPhoneError, DeviceBackend, DeviceId,
+    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission,
+    CleanYourPhoneError, DeviceBackend, DeviceId, PackageName,
 };
 use tokio::{
     fs::{self, OpenOptions},
@@ -22,7 +23,6 @@ const MAX_DEVICE_APK_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_DEVICE_APK_TOTAL_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_DEVICE_APK_COUNT: usize = 256;
 const APK_TRANSFER_TIMEOUT: Duration = Duration::from_secs(180);
-
 
 /// One APK copied from a selected device to the host; the source device is never modified.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -143,18 +143,22 @@ impl AdbClient {
             .map_err(|error| CleanYourPhoneError::InvalidAdbOutput(error.to_string()))
     }
 
-
     /// Lists installed APK paths for a package using the read-only package-manager query.
     pub async fn list_package_apk_paths(
         &self,
         device_id: &DeviceId,
         package_name: &PackageName,
     ) -> Result<Vec<String>, CleanYourPhoneError> {
-        let output = self.run([
-            OsString::from("-s"), OsString::from(device_id.as_str()),
-            OsString::from("shell"), OsString::from("pm"), OsString::from("path"),
-            OsString::from(package_name.as_str()),
-        ]).await?;
+        let output = self
+            .run([
+                OsString::from("-s"),
+                OsString::from(device_id.as_str()),
+                OsString::from("shell"),
+                OsString::from("pm"),
+                OsString::from("path"),
+                OsString::from(package_name.as_str()),
+            ])
+            .await?;
         crate::parse_package_apk_paths(&output)
     }
 
@@ -173,7 +177,9 @@ impl AdbClient {
             ));
         }
         if remote_paths.len() > MAX_DEVICE_APK_COUNT {
-            return Err(CleanYourPhoneError::InvalidAdbOutput(format!("package manager returned more than {MAX_DEVICE_APK_COUNT} APK paths")));
+            return Err(CleanYourPhoneError::InvalidAdbOutput(format!(
+                "package manager returned more than {MAX_DEVICE_APK_COUNT} APK paths"
+            )));
         }
 
         let root = destination_root.as_ref();
@@ -183,31 +189,47 @@ impl AdbClient {
         fs::create_dir(&destination).await?;
         let destination = fs::canonicalize(&destination).await?;
 
-        let mut extracted = Vec::with_capacity(remote_paths.len());
+        let mut extracted: Vec<ExtractedApkFile> = Vec::with_capacity(remote_paths.len());
         let mut total_bytes = 0_u64;
         for remote_path in remote_paths {
-            let filename = Path::new(&remote_path).file_name()
+            let filename = Path::new(&remote_path)
+                .file_name()
                 .and_then(|name| name.to_str())
-                .ok_or_else(|| CleanYourPhoneError::InvalidAdbOutput("invalid APK filename in pm path output".to_owned()))?;
+                .ok_or_else(|| {
+                    CleanYourPhoneError::InvalidAdbOutput(
+                        "invalid APK filename in pm path output".to_owned(),
+                    )
+                })?;
             let local_path = destination.join(filename);
             let temporary_path = destination.join(format!(".{filename}.part"));
-            let mut file = match OpenOptions::new().write(true).create_new(true).open(&temporary_path).await {
+            let mut file = match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temporary_path)
+                .await
+            {
                 Ok(file) => file,
                 Err(error) => {
-                    for item in &extracted { let _ = fs::remove_file(&item.local_path).await; }
+                    for item in &extracted {
+                        let _ = fs::remove_file(&item.local_path).await;
+                    }
                     let _ = fs::remove_dir(&destination).await;
                     return Err(CleanYourPhoneError::Io(error));
                 }
             };
             let remaining = MAX_DEVICE_APK_TOTAL_BYTES.saturating_sub(total_bytes);
             let limit = MAX_DEVICE_APK_BYTES.min(remaining);
-            let transfer = self.stream_remote_file(device_id, &remote_path, &mut file, limit).await;
+            let transfer = self
+                .stream_remote_file(device_id, &remote_path, &mut file, limit)
+                .await;
             let size_bytes = match transfer {
                 Ok(size) => size,
                 Err(error) => {
                     drop(file);
                     let _ = fs::remove_file(&temporary_path).await;
-                    for item in &extracted { let _ = fs::remove_file(&item.local_path).await; }
+                    for item in &extracted {
+                        let _ = fs::remove_file(&item.local_path).await;
+                    }
                     let _ = fs::remove_dir(&destination).await;
                     return Err(error);
                 }
@@ -215,26 +237,36 @@ impl AdbClient {
             if let Err(error) = file.flush().await {
                 drop(file);
                 let _ = fs::remove_file(&temporary_path).await;
-                for item in &extracted { let _ = fs::remove_file(&item.local_path).await; }
+                for item in &extracted {
+                    let _ = fs::remove_file(&item.local_path).await;
+                }
                 let _ = fs::remove_dir(&destination).await;
                 return Err(CleanYourPhoneError::Io(error));
             }
             if let Err(error) = file.sync_all().await {
                 drop(file);
                 let _ = fs::remove_file(&temporary_path).await;
-                for item in &extracted { let _ = fs::remove_file(&item.local_path).await; }
+                for item in &extracted {
+                    let _ = fs::remove_file(&item.local_path).await;
+                }
                 let _ = fs::remove_dir(&destination).await;
                 return Err(CleanYourPhoneError::Io(error));
             }
             drop(file);
             if let Err(error) = fs::rename(&temporary_path, &local_path).await {
                 let _ = fs::remove_file(&temporary_path).await;
-                for item in &extracted { let _ = fs::remove_file(&item.local_path).await; }
+                for item in &extracted {
+                    let _ = fs::remove_file(&item.local_path).await;
+                }
                 let _ = fs::remove_dir(&destination).await;
                 return Err(CleanYourPhoneError::Io(error));
             }
             total_bytes = total_bytes.saturating_add(size_bytes);
-            extracted.push(ExtractedApkFile { remote_path, local_path, size_bytes });
+            extracted.push(ExtractedApkFile {
+                remote_path,
+                local_path,
+                size_bytes,
+            });
         }
 
         Ok(PackageApkExtraction {
@@ -254,17 +286,31 @@ impl AdbClient {
         max_bytes: u64,
     ) -> Result<u64, CleanYourPhoneError> {
         let mut command = Command::new(&self.executable);
-        command.args([
-            OsString::from("-s"), OsString::from(device_id.as_str()),
-            OsString::from("exec-out"), OsString::from("cat"), OsString::from(remote_path),
-        ]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+        command
+            .args([
+                OsString::from("-s"),
+                OsString::from(device_id.as_str()),
+                OsString::from("exec-out"),
+                OsString::from("cat"),
+                OsString::from(remote_path),
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
         let mut child = command.spawn().map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound {
                 CleanYourPhoneError::AdbNotFound(self.executable.display().to_string())
-            } else { CleanYourPhoneError::Io(error) }
+            } else {
+                CleanYourPhoneError::Io(error)
+            }
         })?;
-        let stdout = child.stdout.take().ok_or_else(|| CleanYourPhoneError::InvalidAdbOutput("ADB stdout pipe unavailable".to_owned()))?;
-        let stderr = child.stderr.take().ok_or_else(|| CleanYourPhoneError::InvalidAdbOutput("ADB stderr pipe unavailable".to_owned()))?;
+        let stdout = child.stdout.take().ok_or_else(|| {
+            CleanYourPhoneError::InvalidAdbOutput("ADB stdout pipe unavailable".to_owned())
+        })?;
+        let stderr = child.stderr.take().ok_or_else(|| {
+            CleanYourPhoneError::InvalidAdbOutput("ADB stderr pipe unavailable".to_owned())
+        })?;
         let execution = async {
             tokio::try_join!(
                 async { child.wait().await.map_err(CleanYourPhoneError::Io) },
@@ -272,11 +318,16 @@ impl AdbClient {
                 read_limited(stderr, self.output_limit_bytes),
             )
         };
-        let (status, bytes, stderr) = timeout(APK_TRANSFER_TIMEOUT, execution).await
-            .map_err(|_| CleanYourPhoneError::CommandTimedOut { timeout_ms: APK_TRANSFER_TIMEOUT.as_millis() as u64 })??;
+        let (status, bytes, stderr) =
+            timeout(APK_TRANSFER_TIMEOUT, execution)
+                .await
+                .map_err(|_| CleanYourPhoneError::CommandTimedOut {
+                    timeout_ms: APK_TRANSFER_TIMEOUT.as_millis() as u64,
+                })??;
         if !status.success() {
             return Err(CleanYourPhoneError::CommandFailed {
-                code: status.code(), stderr: String::from_utf8_lossy(&stderr).trim().to_owned(),
+                code: status.code(),
+                stderr: String::from_utf8_lossy(&stderr).trim().to_owned(),
             });
         }
         Ok(bytes)
@@ -365,21 +416,23 @@ impl AdbClient {
             .await?;
         crate::parse_package_permissions(&output)
     }
-
 }
-
 
 async fn copy_limited<R>(
     mut reader: R,
     destination: &mut fs::File,
     limit_bytes: u64,
 ) -> Result<u64, CleanYourPhoneError>
-where R: AsyncRead + Unpin {
+where
+    R: AsyncRead + Unpin,
+{
     let mut total = 0_u64;
     let mut buffer = [0_u8; 64 * 1024];
     loop {
         let count = reader.read(&mut buffer).await?;
-        if count == 0 { break; }
+        if count == 0 {
+            break;
+        }
         let next = total.saturating_add(count as u64);
         if next > limit_bytes {
             return Err(CleanYourPhoneError::OutputLimitExceeded {
@@ -439,7 +492,8 @@ impl DeviceBackend for AdbClient {
         device_id: &DeviceId,
         package_name: &PackageName,
     ) -> Result<Vec<AndroidAppOp>, CleanYourPhoneError> {
-        self.inspect_package_app_ops_inner(device_id, package_name).await
+        self.inspect_package_app_ops_inner(device_id, package_name)
+            .await
     }
 
     async fn inspect_package_permissions(
@@ -447,6 +501,7 @@ impl DeviceBackend for AdbClient {
         device_id: &DeviceId,
         package_name: &PackageName,
     ) -> Result<Vec<AndroidPermission>, CleanYourPhoneError> {
-        self.inspect_package_permissions_inner(device_id, package_name).await
+        self.inspect_package_permissions_inner(device_id, package_name)
+            .await
     }
 }

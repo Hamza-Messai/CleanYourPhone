@@ -1,6 +1,6 @@
 # GPUI Desktop Application
 
-**Status:** Initial shell and read-only review renderer are introduced by PR #76. This is not a production approval workflow.
+**Status:** PR #76 is merged. PR #77 adds the workspace formatting pass and committed `Cargo.lock`; PR #78 carries follow-up build and Clippy fixes identified by the first local validation run. No production approval workflow is implemented.
 
 ## Framework decision
 
@@ -14,7 +14,7 @@ CleanYourPhone uses [GPUI Kit](https://gpui-kit.com/) as its cross-platform Rust
 - `gpui-shell` and its JavaScript extension runtime are intentionally excluded.
 - GPUI Fast is not enabled until the default backend is validated and benchmarked.
 
-The v0.12.0 release is a minor release with breaking changes from v0.11.0. The exact version pin prevents an unreviewed GPUI Kit release from changing the direct desktop API. It does not lock transitive dependencies. This repository does not currently track a `Cargo.lock`; generate and commit one after resolving the desktop dependency graph on a supported build host, before relying on reproducible desktop builds.
+The v0.12.0 release is a minor release with breaking changes from v0.11.0. The exact version pin prevents an unreviewed GPUI Kit release from changing the direct desktop API. PR #77 adds the workspace `Cargo.lock`, which pins the resolved transitive dependency graph as well. Keep the lockfile committed and update it only as part of reviewed dependency changes.
 
 ## Workspace boundaries
 
@@ -79,7 +79,7 @@ The `ConfirmationReview` component renders:
 - Plan executable flag.
 - Every proposed package operation, including action, classification, risk, confidence, rationale, preconditions, policy decision, and evidence references.
 
-The component deliberately has no Confirm button and cannot mint a receipt. Closing the shell simply exits this prototype; it is not yet routed into a pending confirmation challenge. PR #78 must add the trusted provider/coordinator integration and prove that close, Escape, shutdown, timeout, focus/session loss, and plan drift cancel rather than approve.
+The component deliberately has no Confirm button and cannot mint a receipt. Closing the shell simply exits this prototype; it is not yet routed into a pending confirmation challenge. PR #80 must add the trusted provider/coordinator integration and prove that close, Escape, shutdown, timeout, focus/session loss, and plan drift cancel rather than approve.
 
 ## Localization and accessibility validation
 

@@ -76,9 +76,8 @@ impl SafetyPolicy {
     pub fn evaluate(&self, operation: RequestedOperation) -> PolicyDecision {
         use PolicyDecision::{AllowReadOnly, Deny, RequiresExplicitApproval};
         use PolicyReason::{
-            LegacyTcpIpNeedsExplicitOptIn, ProhibitedByInitialScope,
-            ReversibleChangeNeedsApproval, SensitivePermissionNeedsSeparateApproval,
-            UninstallNeedsSeparateApproval,
+            LegacyTcpIpNeedsExplicitOptIn, ProhibitedByInitialScope, ReversibleChangeNeedsApproval,
+            SensitivePermissionNeedsSeparateApproval, UninstallNeedsSeparateApproval,
         };
         use RequestedOperation as Operation;
         use RiskTier::{Blocked, High, Low, Medium, ReadOnly};

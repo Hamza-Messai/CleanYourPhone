@@ -243,7 +243,10 @@ mod tests {
         let inventory = ApkComponentInventory {
             components: vec![
                 component("com.google.android.gms.ads.AdActivity", "activity"),
-                component("com.google.android.gms.measurement.AppMeasurementReceiver", "receiver"),
+                component(
+                    "com.google.android.gms.measurement.AppMeasurementReceiver",
+                    "receiver",
+                ),
                 component("com.appsflyer.SingleInstallBroadcastReceiver", "receiver"),
             ],
             ..ApkComponentInventory::default()
@@ -252,9 +255,24 @@ mod tests {
         assert_eq!(result.catalog_version, TRACKER_CATALOG_VERSION);
         assert_eq!(result.scanned_components, 3);
         assert_eq!(result.matches.len(), 3);
-        assert!(result.matches.iter().any(|item| item.signature_id == "google-mobile-ads"));
-        assert!(result.matches.iter().any(|item| item.signature_id == "firebase-measurement"));
-        assert!(result.matches.iter().any(|item| item.signature_id == "appsflyer"));
+        assert!(
+            result
+                .matches
+                .iter()
+                .any(|item| item.signature_id == "google-mobile-ads")
+        );
+        assert!(
+            result
+                .matches
+                .iter()
+                .any(|item| item.signature_id == "firebase-measurement")
+        );
+        assert!(
+            result
+                .matches
+                .iter()
+                .any(|item| item.signature_id == "appsflyer")
+        );
     }
 
     #[test]
@@ -284,10 +302,18 @@ mod tests {
         let result = analyze_trackers(&metadata("org.example.app"), &inventory);
         assert_eq!(result.catalog_version, "1.2.0");
         assert_eq!(result.matches.len(), 2);
-        let chartboost = result.matches.iter().find(|item| item.signature_id == "chartboost").unwrap();
+        let chartboost = result
+            .matches
+            .iter()
+            .find(|item| item.signature_id == "chartboost")
+            .unwrap();
         assert_eq!(chartboost.category, TrackerCategory::Advertising);
         assert_eq!(chartboost.evidence.len(), 1);
-        let liftoff = result.matches.iter().find(|item| item.signature_id == "liftoff-monetize-vungle").unwrap();
+        let liftoff = result
+            .matches
+            .iter()
+            .find(|item| item.signature_id == "liftoff-monetize-vungle")
+            .unwrap();
         assert_eq!(liftoff.category, TrackerCategory::Advertising);
         assert_eq!(liftoff.evidence.len(), 2);
     }
@@ -296,8 +322,14 @@ mod tests {
     fn detects_additional_exact_ad_network_manifest_markers() {
         let inventory = ApkComponentInventory {
             components: vec![
-                component("com.ironsource.sdk.controller.ControllerActivity", "activity"),
-                component("com.bytedance.sdk.openadsdk.activity.TTFullScreenVideoActivity", "activity"),
+                component(
+                    "com.ironsource.sdk.controller.ControllerActivity",
+                    "activity",
+                ),
+                component(
+                    "com.bytedance.sdk.openadsdk.activity.TTFullScreenVideoActivity",
+                    "activity",
+                ),
                 component("com.inmobi.ads.rendering.InMobiAdActivity", "activity"),
             ],
             ..ApkComponentInventory::default()
@@ -306,7 +338,10 @@ mod tests {
         assert_eq!(result.catalog_version, "1.2.0");
         assert_eq!(result.matches.len(), 3);
         for id in ["ironsource", "pangle", "inmobi"] {
-            assert!(result.matches.iter().any(|item| item.signature_id == id), "{id}");
+            assert!(
+                result.matches.iter().any(|item| item.signature_id == id),
+                "{id}"
+            );
         }
     }
 
@@ -326,7 +361,10 @@ mod tests {
 
     #[test]
     fn empty_inventory_returns_explained_no_match() {
-        let result = analyze_trackers(&metadata("org.example.app"), &ApkComponentInventory::default());
+        let result = analyze_trackers(
+            &metadata("org.example.app"),
+            &ApkComponentInventory::default(),
+        );
         assert!(result.matches.is_empty());
         assert!(!result.limitations.is_empty());
     }
@@ -334,7 +372,10 @@ mod tests {
     #[test]
     fn preserves_declared_component_as_evidence() {
         let inventory = ApkComponentInventory {
-            components: vec![component("com.adjust.sdk.AdjustReferrerReceiver", "receiver")],
+            components: vec![component(
+                "com.adjust.sdk.AdjustReferrerReceiver",
+                "receiver",
+            )],
             ..ApkComponentInventory::default()
         };
         let result = analyze_trackers(&metadata("org.example.app"), &inventory);

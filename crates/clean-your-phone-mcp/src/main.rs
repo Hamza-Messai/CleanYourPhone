@@ -2,8 +2,12 @@ use std::{env, path::PathBuf};
 
 use anyhow::{Context, Result};
 use clean_your_phone_adb::AdbClient;
-use clean_your_phone_app::{InspectionService, repository_runtime::{refresh_production_repository, RepositoryRuntimeConfig}, repository_storage::default_trust_database_path};
-use clean_your_phone_apk::{analyze_apk_input, ApkInputAnalysis};
+use clean_your_phone_apk::{ApkInputAnalysis, analyze_apk_input};
+use clean_your_phone_app::{
+    InspectionService,
+    repository_runtime::{RepositoryRuntimeConfig, refresh_production_repository},
+    repository_storage::default_trust_database_path,
+};
 use clean_your_phone_core::{DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
 use rmcp::{
@@ -132,7 +136,11 @@ impl CleanYourPhoneMcp {
             .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
         let package_name = clean_your_phone_core::PackageName::new(args.package)
             .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
-        match self.inspection.inspect_package_app_ops(&device_id, &package_name).await {
+        match self
+            .inspection
+            .inspect_package_app_ops(&device_id, &package_name)
+            .await
+        {
             Ok(operations) => Ok(json_tool_result(&operations)),
             Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "Package AppOps inspection failed: {error}"
@@ -151,7 +159,11 @@ impl CleanYourPhoneMcp {
             .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
         let package_name = clean_your_phone_core::PackageName::new(args.package)
             .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
-        match self.inspection.inspect_package_permissions(&device_id, &package_name).await {
+        match self
+            .inspection
+            .inspect_package_permissions(&device_id, &package_name)
+            .await
+        {
             Ok(findings) => Ok(json_tool_result(&findings)),
             Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "Package permission inspection failed: {error}"
@@ -170,7 +182,11 @@ impl CleanYourPhoneMcp {
             .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
         let package_name = PackageName::new(args.package)
             .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
-        match self.adb.extract_package_apks(&device_id, &package_name, PathBuf::from(args.destination)).await {
+        match self
+            .adb
+            .extract_package_apks(&device_id, &package_name, PathBuf::from(args.destination))
+            .await
+        {
             Ok(report) => Ok(json_tool_result(&report)),
             Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "Package APK extraction failed: {error}"
@@ -189,19 +205,24 @@ impl CleanYourPhoneMcp {
             .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
         let package_name = PackageName::new(args.package)
             .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
-        let extraction = match self.adb.extract_package_apks(
-            &device_id,
-            &package_name,
-            PathBuf::from(args.destination),
-        ).await {
+        let extraction = match self
+            .adb
+            .extract_package_apks(&device_id, &package_name, PathBuf::from(args.destination))
+            .await
+        {
             Ok(report) => report,
-            Err(error) => return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
-                "Package APK extraction failed: {error}"
-            ))])),
+            Err(error) => {
+                return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                    "Package APK extraction failed: {error}"
+                ))]));
+            }
         };
         let aapt_path = args.aapt_path.map(PathBuf::from);
         match analyze_apk_input(&extraction.destination, aapt_path.as_deref()).await {
-            Ok(analysis) => Ok(json_tool_result(&DeviceApkAnalysisReport { extraction, analysis })),
+            Ok(analysis) => Ok(json_tool_result(&DeviceApkAnalysisReport {
+                extraction,
+                analysis,
+            })),
             Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "APK extraction succeeded, but local manifest analysis failed. Extracted files remain at {}. Analysis error: {error}",
                 extraction.destination.display()
@@ -219,9 +240,12 @@ impl CleanYourPhoneMcp {
         };
         let now_unix = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
             Ok(value) => value.as_secs(),
-            Err(_) => return Ok(CallToolResult::error(vec![ContentBlock::text(
-                "System clock is before the Unix epoch; repository refresh is blocked.".to_owned()
-            )])),
+            Err(_) => {
+                return Ok(CallToolResult::error(vec![ContentBlock::text(
+                    "System clock is before the Unix epoch; repository refresh is blocked."
+                        .to_owned(),
+                )]));
+            }
         };
         match refresh_production_repository(&config, now_unix).await {
             Ok(report) => Ok(json_tool_result(&report)),
@@ -242,23 +266,24 @@ impl CleanYourPhoneMcp {
             .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
         let pack = match bundled_baseline() {
             Ok(pack) => pack,
-            Err(error) => return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
-                "Could not load bundled knowledge baseline: {error}"
-            ))])),
+            Err(error) => {
+                return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                    "Could not load bundled knowledge baseline: {error}"
+                ))]));
+            }
         };
         let timestamp = current_unix_ms();
-        match self.inspection.analyze_device(
-            &device_id,
-            &[pack],
-            format!("mcp-scan-{timestamp}"),
-        ).await {
+        match self
+            .inspection
+            .analyze_device(&device_id, &[pack], format!("mcp-scan-{timestamp}"))
+            .await
+        {
             Ok(report) => Ok(json_tool_result(&report)),
             Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "Package intelligence analysis failed: {error}"
             ))])),
         }
     }
-
 }
 
 fn current_unix_ms() -> u64 {
@@ -280,12 +305,10 @@ fn json_tool_result<T: Serialize>(value: &T) -> CallToolResult {
 }
 
 fn configured_repository_runtime() -> Result<RepositoryRuntimeConfig, String> {
-    let trust_database_override = env::var_os("CLEANYOURPHONE_TRUST_DATABASE")
-        .filter(|value| !value.is_empty());
+    let trust_database_override =
+        env::var_os("CLEANYOURPHONE_TRUST_DATABASE").filter(|value| !value.is_empty());
     let restrict_parent_permissions = trust_database_override.is_none();
-    let trust_database_path = match trust_database_override
-        .filter(|value| !value.is_empty())
-    {
+    let trust_database_path = match trust_database_override.filter(|value| !value.is_empty()) {
         Some(value) => PathBuf::from(value),
         None => default_trust_database_path()
             .map_err(|error| format!("could not resolve per-user trust database path: {error}"))?,
@@ -316,9 +339,11 @@ fn configured_adb() -> AdbClient {
 async fn main() -> Result<()> {
     // Opt-in startup refresh is deliberately fail-closed and completes before the MCP
     // protocol starts. Normal startup remains offline unless the operator sets the flag.
-    if matches!(env::var("CLEANYOURPHONE_REFRESH_ON_STARTUP").as_deref(), Ok("1")) {
-        let config = configured_repository_runtime()
-            .map_err(anyhow::Error::msg)?;
+    if matches!(
+        env::var("CLEANYOURPHONE_REFRESH_ON_STARTUP").as_deref(),
+        Ok("1")
+    ) {
+        let config = configured_repository_runtime().map_err(anyhow::Error::msg)?;
         let now_unix = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .context("system clock is before the Unix epoch; startup trust refresh is blocked")?

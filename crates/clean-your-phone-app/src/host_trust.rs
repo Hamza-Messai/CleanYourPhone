@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use crate::trust::{
     AuthenticatedPrincipal, AuthenticationChallenge, HumanConfirmationChallenge,
     HumanConfirmationDecision, HumanConfirmationProvider, OperatorAuthenticator,
-    TrustedConfirmationView, TrustBoundaryError,
+    TrustBoundaryError, TrustedConfirmationView,
 };
 
 /// Host family detected at compile time. This is informational, not an authentication assertion.
@@ -65,7 +65,10 @@ impl HostTrustCapabilities {
     /// This remains false for all targets until real host adapters are added and reviewed.
     pub const fn is_gate_b_ready(self) -> bool {
         matches!(self.native_authentication, HostTrustStatus::Available)
-            && matches!(self.trusted_confirmation_surface, HostTrustStatus::Available)
+            && matches!(
+                self.trusted_confirmation_surface,
+                HostTrustStatus::Available
+            )
     }
 }
 

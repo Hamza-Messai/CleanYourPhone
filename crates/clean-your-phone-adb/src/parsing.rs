@@ -1,6 +1,6 @@
 use clean_your_phone_core::{
-    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, CleanYourPhoneError,
-    DeviceConnectionState, DeviceId, PackageOrigin,
+    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission,
+    CleanYourPhoneError, DeviceConnectionState, DeviceId, PackageOrigin,
 };
 
 /// Parses the text output of `adb devices -l`.
@@ -72,10 +72,7 @@ pub fn parse_devices(input: &str) -> Result<Vec<AndroidDevice>, CleanYourPhoneEr
 }
 
 /// Parses the text output of `getprop` into an allow-listed set of device facts.
-pub fn parse_device_info(
-    device_id: &DeviceId,
-    input: &str,
-) -> AndroidDeviceInfo {
+pub fn parse_device_info(device_id: &DeviceId, input: &str) -> AndroidDeviceInfo {
     let mut info = AndroidDeviceInfo {
         id: device_id.clone(),
         api_level: None,
@@ -173,36 +170,55 @@ pub fn parse_package_app_ops(input: &str) -> Result<Vec<AndroidAppOp>, CleanYour
         if line.eq_ignore_ascii_case("no operations.") || line.starts_with("Uid mode:") {
             continue;
         }
-        let Some((raw_name, raw_details)) = line.split_once(':') else { continue; };
+        let Some((raw_name, raw_details)) = line.split_once(':') else {
+            continue;
+        };
         let name = raw_name.trim();
-        if !is_valid_app_op_name(name) { continue; }
+        if !is_valid_app_op_name(name) {
+            continue;
+        }
         let mode = raw_details
             .trim()
             .split(|character: char| character == ';' || character.is_ascii_whitespace())
             .find(|part| !part.is_empty())
             .unwrap_or("unknown");
-        if mode.len() > 64 || !mode.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-') {
+        if mode.len() > 64
+            || !mode
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+        {
             continue;
         }
         operations.insert(name.to_owned(), mode.to_owned());
     }
 
-    Ok(operations.into_iter().map(|(operation, mode)| AndroidAppOp { operation, mode }).collect())
+    Ok(operations
+        .into_iter()
+        .map(|(operation, mode)| AndroidAppOp { operation, mode })
+        .collect())
 }
 
 fn is_valid_app_op_name(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
-        && value.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
 /// Parses requested and grant-state permission sections from `dumpsys package <name>`.
 /// Unknown formats are ignored rather than interpreted as granted.
-pub fn parse_package_permissions(input: &str) -> Result<Vec<AndroidPermission>, CleanYourPhoneError> {
+pub fn parse_package_permissions(
+    input: &str,
+) -> Result<Vec<AndroidPermission>, CleanYourPhoneError> {
     use std::collections::{BTreeMap, BTreeSet};
 
     #[derive(Clone, Copy, Eq, PartialEq)]
-    enum Section { None, Requested, Grants }
+    enum Section {
+        None,
+        Requested,
+        Grants,
+    }
 
     let mut section = Section::None;
     let mut requested = BTreeSet::new();
@@ -232,12 +248,22 @@ pub fn parse_package_permissions(input: &str) -> Result<Vec<AndroidPermission>, 
                 }
             }
             Section::Grants => {
-                let Some((name, details)) = trimmed.split_once(':') else { continue; };
-                if !is_valid_permission_name(name.trim()) { continue; }
+                let Some((name, details)) = trimmed.split_once(':') else {
+                    continue;
+                };
+                if !is_valid_permission_name(name.trim()) {
+                    continue;
+                }
                 let granted = details.split(',').find_map(|part| {
                     let (key, value) = part.trim().split_once('=')?;
-                    if key.trim() != "granted" { return None; }
-                    match value.trim() { "true" => Some(true), "false" => Some(false), _ => None }
+                    if key.trim() != "granted" {
+                        return None;
+                    }
+                    match value.trim() {
+                        "true" => Some(true),
+                        "false" => Some(false),
+                        _ => None,
+                    }
                 });
                 if let Some(granted) = granted {
                     grants.insert(name.trim().to_owned(), granted);
@@ -249,24 +275,28 @@ pub fn parse_package_permissions(input: &str) -> Result<Vec<AndroidPermission>, 
 
     let mut names = requested.clone();
     names.extend(grants.keys().cloned());
-    Ok(names.into_iter().map(|name| AndroidPermission {
-        requested: requested.contains(&name),
-        granted: grants.get(&name).copied(),
-        name,
-    }).collect())
+    Ok(names
+        .into_iter()
+        .map(|name| AndroidPermission {
+            requested: requested.contains(&name),
+            granted: grants.get(&name).copied(),
+            name,
+        })
+        .collect())
 }
-
 
 /// Parses and validates the output of `pm path <package>`.
 /// Only absolute APK paths from known Android package locations are accepted.
 pub fn parse_package_apk_paths(input: &str) -> Result<Vec<String>, CleanYourPhoneError> {
     let mut paths = Vec::new();
     for line in input.lines().map(str::trim).filter(|line| !line.is_empty()) {
-        let Some(path) = line.strip_prefix("package:") else { continue; };
+        let Some(path) = line.strip_prefix("package:") else {
+            continue;
+        };
         if !is_safe_remote_apk_path(path) {
-            return Err(CleanYourPhoneError::InvalidAdbOutput(
-                format!("package manager returned an unsupported APK path: {path}"),
-            ));
+            return Err(CleanYourPhoneError::InvalidAdbOutput(format!(
+                "package manager returned an unsupported APK path: {path}"
+            )));
         }
         paths.push(path.to_owned());
     }
@@ -277,20 +307,34 @@ pub fn parse_package_apk_paths(input: &str) -> Result<Vec<String>, CleanYourPhon
 
 fn is_safe_remote_apk_path(path: &str) -> bool {
     let allowed_root = [
-        "/data/app/", "/system/app/", "/system/priv-app/",
-        "/system_ext/app/", "/system_ext/priv-app/",
-        "/product/app/", "/product/priv-app/",
-        "/vendor/app/", "/vendor/priv-app/",
-        "/odm/app/", "/odm/priv-app/", "/mnt/expand/", "/apex/",
-    ].iter().any(|prefix| path.starts_with(prefix));
+        "/data/app/",
+        "/system/app/",
+        "/system/priv-app/",
+        "/system_ext/app/",
+        "/system_ext/priv-app/",
+        "/product/app/",
+        "/product/priv-app/",
+        "/vendor/app/",
+        "/vendor/priv-app/",
+        "/odm/app/",
+        "/odm/priv-app/",
+        "/mnt/expand/",
+        "/apex/",
+    ]
+    .iter()
+    .any(|prefix| path.starts_with(prefix));
     allowed_root
         && path.ends_with(".apk")
         && path.len() <= 4096
         && path.is_ascii()
         && path.split('/').all(|segment| {
-            segment.is_empty() || (segment != "." && segment != ".."
-                && segment.bytes().all(|byte| byte.is_ascii_alphanumeric()
-                    || matches!(byte, b'.' | b'_' | b'-' | b'~' | b'+' | b'@')))
+            segment.is_empty()
+                || (segment != "."
+                    && segment != ".."
+                    && segment.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric()
+                            || matches!(byte, b'.' | b'_' | b'-' | b'~' | b'+' | b'@')
+                    }))
         })
         && !path.contains("//")
 }
@@ -300,7 +344,9 @@ fn is_valid_permission_name(value: &str) -> bool {
         && value.split('.').count() >= 2
         && value.split('.').all(|segment| {
             !segment.is_empty()
-                && segment.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                && segment
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
         })
 }
 
@@ -335,7 +381,6 @@ fn is_system_path(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn parses_and_sorts_package_apk_paths() {
@@ -375,7 +420,13 @@ mod tests {
         assert_eq!(ops.len(), 3);
         assert_eq!(ops[0].operation, "CAMERA");
         assert_eq!(ops[0].mode, "allow");
-        assert_eq!(ops.iter().find(|op| op.operation == "NEW_PLATFORM_OP").unwrap().mode, "custom_mode");
+        assert_eq!(
+            ops.iter()
+                .find(|op| op.operation == "NEW_PLATFORM_OP")
+                .unwrap()
+                .mode,
+            "custom_mode"
+        );
     }
 
     #[test]
@@ -392,13 +443,22 @@ mod tests {
         );
         let permissions = parse_package_permissions(input).unwrap();
         assert_eq!(permissions.len(), 3);
-        let camera = permissions.iter().find(|item| item.name == "android.permission.CAMERA").unwrap();
+        let camera = permissions
+            .iter()
+            .find(|item| item.name == "android.permission.CAMERA")
+            .unwrap();
         assert!(camera.requested);
         assert_eq!(camera.granted, Some(false));
-        let location = permissions.iter().find(|item| item.name == "android.permission.ACCESS_FINE_LOCATION").unwrap();
+        let location = permissions
+            .iter()
+            .find(|item| item.name == "android.permission.ACCESS_FINE_LOCATION")
+            .unwrap();
         assert!(location.requested);
         assert_eq!(location.granted, None);
-        let internet = permissions.iter().find(|item| item.name == "android.permission.INTERNET").unwrap();
+        let internet = permissions
+            .iter()
+            .find(|item| item.name == "android.permission.INTERNET")
+            .unwrap();
         assert!(!internet.requested);
         assert_eq!(internet.granted, Some(true));
     }
