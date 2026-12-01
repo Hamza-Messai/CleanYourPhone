@@ -20,6 +20,12 @@ pub trait DeviceBackend: Send + Sync {
         &self,
         device_id: &DeviceId,
     ) -> Result<Vec<AndroidPackage>, CleanYourPhoneError>;
+
+    async fn inspect_package_permissions(
+        &self,
+        device_id: &DeviceId,
+        package_name: &PackageName,
+    ) -> Result<Vec<AndroidPermission>, CleanYourPhoneError>;
 }
 
 /// Append-only audit sink port.

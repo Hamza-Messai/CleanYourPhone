@@ -224,4 +224,12 @@ impl DeviceBackend for AdbClient {
     ) -> Result<Vec<AndroidPackage>, CleanYourPhoneError> {
         self.list_packages_inner(device_id).await
     }
+
+    async fn inspect_package_permissions(
+        &self,
+        device_id: &DeviceId,
+        package_name: &PackageName,
+    ) -> Result<Vec<AndroidPermission>, CleanYourPhoneError> {
+        self.inspect_package_permissions_inner(device_id, package_name).await
+    }
 }
