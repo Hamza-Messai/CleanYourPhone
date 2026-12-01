@@ -90,13 +90,16 @@ impl SignedKnowledgeService {
         &self,
         statements: &[RootRotationStatement],
     ) -> Result<usize, TrustStoreError> {
-        if statements.is_empty() || statements.len() > 64 {
+        if statements.len() > 64 {
             return Err(TrustStoreError::InvalidState);
         }
+        let mut newly_applied = 0;
         for statement in statements {
-            self.store.apply_root_rotation(statement)?;
+            if self.store.apply_root_rotation_if_new(statement)? {
+                newly_applied += 1;
+            }
         }
-        Ok(statements.len())
+        Ok(newly_applied)
     }
 
     /// Applies an offline root-authorized release-key rotation statement.
