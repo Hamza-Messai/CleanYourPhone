@@ -287,7 +287,9 @@ impl SqliteTrustStore {
             |row| row.get(0),
         )?;
         if previous.is_some_and(|sequence| {
-            u64::try_from(sequence).map_or(true, |value| statement.effective_sequence <= value)
+            u64::try_from(sequence).map_or(true, |value| {
+                statement.sequence < value || statement.effective_sequence <= value
+            })
         }) {
             return Err(TrustStoreError::InvalidState);
         }
