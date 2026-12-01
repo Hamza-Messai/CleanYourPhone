@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use clean_your_phone_adb::AdbClient;
-use clean_your_phone_apk::{AaptClient, ApkMetadata, ApkSignatureReport, ApkSignerClient};
+use clean_your_phone_apk::{AaptClient, AaptComponentClient, ApkComponentInventory, ApkMetadata, ApkSignatureReport, ApkSignerClient};
 use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport};
 use clean_your_phone_core::{AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
@@ -64,6 +64,15 @@ enum Commands {
     },
     /// Inspect manifest-derived metadata from a local APK using Android SDK Build Tools.
     ApkMetadata {
+        /// Path to a user-selected local APK file.
+        #[arg(long, value_name = "APK")]
+        apk: PathBuf,
+        /// Optional path to the Android SDK Build Tools aapt executable.
+        #[arg(long, value_name = "PATH")]
+        aapt_path: Option<PathBuf>,
+    },
+    /// Inventory activities, services, receivers, and providers in a local APK manifest.
+    ApkComponents {
         /// Path to a user-selected local APK file.
         #[arg(long, value_name = "APK")]
         apk: PathBuf,
@@ -200,6 +209,19 @@ async fn main() -> Result<()> {
                 print_apk_metadata(&metadata);
             }
         }
+        Commands::ApkComponents { apk, aapt_path } => {
+            let mut aapt = AaptComponentClient::new();
+            if let Some(path) = aapt_path {
+                aapt = aapt.with_executable(path);
+            }
+            let inventory = aapt.inspect(&apk).await
+                .context("could not inspect local APK manifest components with aapt")?;
+            if cli.json {
+                print_json(&inventory)?;
+            } else {
+                print_apk_components(&inventory);
+            }
+        }
         Commands::ApkSignature { apk, apksigner_path } => {
             let mut signer = ApkSignerClient::new();
             if let Some(path) = apksigner_path {
@@ -327,6 +349,18 @@ fn print_apk_metadata(metadata: &ApkMetadata) {
         println!("- {permission}");
     }
     println!("\nManifest metadata describes declarations, not runtime grant state or actual access.");
+}
+
+fn print_apk_components(inventory: &ApkComponentInventory) {
+    println!("APK MANIFEST COMPONENTS ({})", inventory.components.len());
+    for component in &inventory.components {
+        println!("\n{}: {}", component.kind, component.name);
+        println!("  Exported: {}", component.exported.map(|value| value.to_string()).unwrap_or_else(|| "unknown / not declared".to_owned()));
+        println!("  Enabled: {}", component.enabled.map(|value| value.to_string()).unwrap_or_else(|| "unknown / not declared".to_owned()));
+        print_optional("  Permission", component.permission.as_deref());
+        println!("  Has intent filter: {}", component.has_intent_filter);
+    }
+    println!("\nManifest declarations are not proof of runtime reachability or exploitability. Exported is reported only when explicitly declared; platform defaults are not inferred.");
 }
 
 fn print_apk_signature(report: &ApkSignatureReport) {
