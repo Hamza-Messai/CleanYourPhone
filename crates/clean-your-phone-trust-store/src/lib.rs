@@ -331,27 +331,6 @@ impl SqliteTrustStore {
         Ok(CachedRepositoryResponse{etag,body,body_sha256,binding_sha256,sequence:to_u64(sequence)?,expires_at_unix:to_u64(expires_at)?})
     }
 
-    /// Returns a still-fresh cache entry only when its ETag, content digest, signed binding,
-    /// and sequence all match the caller's current trusted metadata.
-    pub fn load_verified_repository_response(
-        &self, origin: &str, path: &str, expected_etag: &str,
-        expected_binding_sha256: &str, expected_sequence: u64, now_unix: u64,
-    ) -> Result<CachedRepositoryResponse, TrustStoreError> {
-        validate_cache_metadata(origin,path,expected_etag,expected_binding_sha256,expected_sequence,now_unix.saturating_add(1),now_unix)?;
-        let db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
-        let row: Option<(String,Vec<u8>,String,String,i64,i64)> = db.query_row(
-            "SELECT etag,body,body_sha256,binding_sha256,sequence,expires_at FROM repository_response_cache WHERE repository_origin=?1 AND relative_path=?2",
-            params![origin,path], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))
-        ).optional()?;
-        let (etag,body,body_sha256,binding_sha256,sequence,expires_at) = row.ok_or(TrustStoreError::InvalidCachedRepositoryResponse)?;
-        if etag != expected_etag || body.is_empty() || body.len() > MAX_CACHED_REPOSITORY_RESPONSE_BYTES
-            || sha256(&body) != body_sha256 || binding_sha256 != expected_binding_sha256
-            || to_u64(sequence)? != expected_sequence || now_unix >= to_u64(expires_at)? {
-            return Err(TrustStoreError::InvalidCachedRepositoryResponse);
-        }
-        Ok(CachedRepositoryResponse { etag,body,body_sha256,binding_sha256,sequence:to_u64(sequence)?,expires_at_unix:to_u64(expires_at)? })
-    }
-
     /// Checks a cached index against the already persisted anti-rollback checkpoint without
     /// advancing it. This is the only path that may authorize reuse after an HTTP 304.
     pub fn confirm_cached_repository_index(
