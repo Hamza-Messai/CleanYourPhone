@@ -441,4 +441,18 @@ mod tests {
         let (bytes,signed,keys,_)=fixture();
         assert_eq!(verify_signed_pack(&signed,&bytes,&keys,500,"0.0.9",None).unwrap_err(),SignatureError::ClientVersion);
     }
+    #[test]
+    fn signed_key_metadata_rejects_unknown_json_fields() {
+        let json = r#"{
+            "key_id":"root-1",
+            "public_key_hex":"0000000000000000000000000000000000000000000000000000000000000000",
+            "role":"root",
+            "valid_from_sequence":1,
+            "revoked_at_sequence":null,
+            "unexpected":true
+        }"#;
+        assert!(serde_json::from_str::<PinnedKey>(json).is_err());
+    }
+
+
 }
