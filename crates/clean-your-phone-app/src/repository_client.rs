@@ -1,7 +1,7 @@
 //! HTTPS-only, bounded transport for signed knowledge repository metadata and payloads.
 //! Network bytes remain untrusted until the caller verifies signatures and policy.
 use std::{path::Path, time::Duration};
-use clean_your_phone_trust_store::{RepositoryIndexStatus, RevocationSnapshotStatus, TrustStoreError};
+use clean_your_phone_trust_store::{RevocationSnapshotStatus, TrustStoreError};
 use reqwest::{redirect::Policy, Client, StatusCode, Url};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
