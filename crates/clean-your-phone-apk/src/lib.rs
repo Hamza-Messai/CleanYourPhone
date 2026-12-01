@@ -424,3 +424,7 @@ pub use apk_set_analysis::{ApkSetAnalysis, ApkSetAnalysisError, ApkSetIdentityFi
 
 mod apk_import;
 pub use apk_import::{ApkInputEntry, ApkInputError, ApkInputInventory, ApkInputKind, inspect_apk_input};
+
+
+mod apk_input_analysis;
+pub use apk_input_analysis::{ApkInputAnalysis, ApkInputAnalysisError, analyze_apk_input};

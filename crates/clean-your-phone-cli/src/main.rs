@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use clean_your_phone_adb::AdbClient;
-use clean_your_phone_apk::{AaptClient, AaptComponent, AaptComponentClient, ApkComponentInventory, ApkFeature, ApkMetadata, ApkSignatureReport, ApkSignerClient, ApkSdkAnalysis, ApkInputInventory, ApkSetAnalysis, ApkSetInventory, TrackerAnalysis, analyze_apk_set, analyze_sdk_compatibility, analyze_trackers, inspect_apk_input, inspect_apk_set};
+use clean_your_phone_apk::{AaptClient, AaptComponent, AaptComponentClient, ApkComponentInventory, ApkFeature, ApkMetadata, ApkSignatureReport, ApkSignerClient, ApkSdkAnalysis, ApkInputAnalysis, ApkInputInventory, ApkSetAnalysis, ApkSetInventory, TrackerAnalysis, analyze_apk_input, analyze_apk_set, analyze_sdk_compatibility, analyze_trackers, inspect_apk_input, inspect_apk_set};
 use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport, privacy::{self, PermissionFinding}};
 use clean_your_phone_core::{AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
@@ -125,6 +125,15 @@ enum Commands {
         /// User-selected local .apk, .apks, or directory path.
         #[arg(long, value_name = "PATH")]
         input: PathBuf,
+    },
+    /// Analyze manifests in a local APK, .apks archive, or split-APK directory.
+    ApkImportAnalyze {
+        /// User-selected local .apk, .apks, or directory path.
+        #[arg(long, value_name = "PATH")]
+        input: PathBuf,
+        /// Optional path to the Android SDK Build Tools aapt executable.
+        #[arg(long, value_name = "PATH")]
+        aapt_path: Option<PathBuf>,
     },
     /// Extract each APK Set entry temporarily and analyze its manifest metadata locally.
     ApkSetAnalyze {
@@ -418,6 +427,15 @@ async fn main() -> Result<()> {
                 print_apk_input_inventory(&inventory);
             }
         }
+        Commands::ApkImportAnalyze { input, aapt_path } => {
+            let report = analyze_apk_input(&input, aapt_path.as_deref()).await
+                .context("could not analyze local APK input manifests")?;
+            if cli.json {
+                print_json(&report)?;
+            } else {
+                print_apk_input_analysis(&report);
+            }
+        }
         Commands::ApkSetAnalyze { archive, aapt_path } => {
             let report = analyze_apk_set(&archive, aapt_path.as_deref()).await
                 .context("could not analyze APK Set split manifests")?;
@@ -478,6 +496,26 @@ fn print_apk_set_inventory(inventory: &ApkSetInventory) {
             entry.role, entry.path, entry.compressed_size, entry.uncompressed_size, entry.compression_method);
     }
     println!("Note: archive entries were not extracted or executed; APK contents were not analyzed.");
+}
+
+fn print_apk_input_analysis(report: &ApkInputAnalysis) {
+    println!("Local APK input analysis: {:?}", report.kind);
+    println!("Source: {}", report.source);
+    println!("APK manifests analyzed: {}", report.apk_count);
+    for manifest in &report.manifests {
+        println!("\n{:?}: {}", manifest.role, manifest.path);
+        print_optional("  Package", manifest.metadata.package_name.as_deref());
+        print_optional("  Version code", manifest.metadata.version_code.as_deref());
+        print_optional("  Version name", manifest.metadata.version_name.as_deref());
+        println!("  Requested permissions: {}", manifest.metadata.requested_permissions.len());
+        println!("  Manifest components: {}", manifest.components.components.len());
+        println!("  SDK indicators: {}", manifest.tracker_analysis.matches.len());
+    }
+    println!("\nIDENTITY CONSISTENCY FINDINGS ({})", report.identity_findings.len());
+    for finding in &report.identity_findings {
+        println!("- {}: expected {}, observed {} in {}", finding.field, finding.expected, finding.observed, finding.path);
+    }
+    for limitation in &report.limitations { println!("Note: {limitation}"); }
 }
 
 fn print_apk_set_analysis(report: &ApkSetAnalysis) {
