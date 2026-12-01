@@ -17,6 +17,15 @@ Updated: 2026-12-01
 
 
 
+### Signed revocation snapshot freshness (Gate A partial)
+- Added root-signed, domain-separated snapshot envelopes with monotonic snapshot sequence, issuance/expiry times, sorted unique source statements, and individual statement signature verification.
+- Trust-store schema v3 stores the last accepted snapshot sequence and freshness timestamps.
+- Snapshot statements and the freshness checkpoint are committed atomically; invalid/conflicting snapshots and sequence rollback fail closed.
+- Enforces a maximum 24-hour snapshot validity interval and requires a fresh verified snapshot before accepting any new signed knowledge pack.
+- Schema v1 and v2 databases migrate forward without replacing configured public roots.
+- The shared application service exposes snapshot application and freshness checks.
+- Still missing: a real repository transport/downloader, automatic refresh scheduling, production root provisioning, OS-specific data-directory permissions/key-store integration, authenticated backup and tamper-evident audit, and explicit reviewed-pack activation.
+
 ### Phase 1 — Core Foundation
 - Rust workspace with core, application, ADB, CLI, and MCP crates.
 - Validated domain models, central risk policy, read-only ports, and count-only in-memory audit.
