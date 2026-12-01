@@ -7,10 +7,12 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 use crate::signed_knowledge::SignedKnowledgeService;
 use crate::signed_knowledge::repository_cache::{stage_payload, StagedKnowledgePayload, RepositoryCacheError, MAX_KNOWLEDGE_PAYLOAD_BYTES};
-use clean_your_phone_knowledge::{RepositoryIndexEntry, SignedKnowledgePack, SignedKnowledgeRepositoryIndex, SignedSourceRevocationSnapshot};
+use clean_your_phone_knowledge::{RepositoryIndexEntry, RootRotationStatement, SignedKnowledgePack, SignedKnowledgeRepositoryIndex, SignedSourceRevocationSnapshot};
 use reqwest::header::{HeaderValue, ETAG, IF_NONE_MATCH};
 
 const MAX_SNAPSHOT_BYTES: usize = 2 * 1024 * 1024;
+const MAX_ROOT_ROTATION_BYTES: usize = 256 * 1024;
+const MAX_ROOT_ROTATION_STATEMENTS: usize = 64;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_ATTEMPTS: usize = 3;
@@ -51,6 +53,8 @@ pub enum RepositoryClientError {
     InvalidUrl,
     #[error("signed manifest metadata or signature encoding is invalid")]
     InvalidManifest,
+    #[error("root-rotation document is empty or exceeds the statement limit")]
+    InvalidRootRotationDocument,
     #[error("indexed manifest does not match its signed index entry")]
     IndexBindingMismatch,
     #[error("ETag validator is invalid or exceeds the configured limit")]
@@ -269,6 +273,20 @@ impl KnowledgeRepositoryClient {
         Ok(service.apply_revocation_snapshot(&snapshot, now_unix)?)
     }
 
+    /// Fetch an ordered root-rotation document and apply each statement through the durable
+    /// trust store. The document is transport data, not trusted until every statement verifies.
+    /// A failed later statement may leave a valid prefix committed; retrying is safe because
+    /// already-applied rotations are rejected as replay and the publisher must serve the suffix.
+    pub async fn fetch_and_apply_root_rotations(
+        &self,
+        service: &SignedKnowledgeService,
+        relative_path: &str,
+    ) -> Result<usize, RepositoryClientError> {
+        let bytes = self.fetch_bounded(relative_path, MAX_ROOT_ROTATION_BYTES).await?;
+        let statements = parse_root_rotation_document(&bytes)?;
+        service.apply_root_rotations(&statements).map_err(RepositoryClientError::Trust)
+    }
+
     /// Fetch exact payload bytes and stage them only after checking the signed descriptor digest.
     /// The returned item is staged, not verified or activated.
     pub async fn fetch_payload_to_cache(
@@ -386,6 +404,14 @@ impl KnowledgeRepositoryClient {
     }
 }
 
+fn parse_root_rotation_document(bytes: &[u8]) -> Result<Vec<RootRotationStatement>, RepositoryClientError> {
+    let statements: Vec<RootRotationStatement> = serde_json::from_slice(bytes)?;
+    if statements.is_empty() || statements.len() > MAX_ROOT_ROTATION_STATEMENTS {
+        return Err(RepositoryClientError::InvalidRootRotationDocument);
+    }
+    Ok(statements)
+}
+
 fn validate_indexed_manifest(
     manifest: &SignedKnowledgePack,
     entry: &RepositoryIndexEntry,
@@ -432,6 +458,17 @@ fn sha256_hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn root_rotation_document_requires_a_bounded_nonempty_strict_array() {
+        assert!(matches!(parse_root_rotation_document(b"[]"), Err(RepositoryClientError::InvalidRootRotationDocument)));
+        assert!(parse_root_rotation_document(b"not-json").is_err());
+        let valid = r#"{"old_root_key_id":"root-old","sequence":1,"effective_sequence":2,"new_root":{"key_id":"root-new","public_key_hex":"0000000000000000000000000000000000000000000000000000000000000000","role":"root","valid_from_sequence":2,"revoked_at_sequence":null},"signature_hex":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"}"#;
+        let too_many = format!("[{}]", vec![valid; MAX_ROOT_ROTATION_STATEMENTS + 1].join(","));
+        assert!(matches!(parse_root_rotation_document(too_many.as_bytes()), Err(RepositoryClientError::InvalidRootRotationDocument)));
+        let unknown_field = br#"[{"old_root_key_id":"root-old","sequence":1,"effective_sequence":2,"new_root":{"key_id":"root-new","public_key_hex":"0000000000000000000000000000000000000000000000000000000000000000","role":"root","valid_from_sequence":2,"revoked_at_sequence":null},"signature_hex":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","unexpected":true}]"#;
+        assert!(parse_root_rotation_document(unknown_field).is_err());
+    }
 
     #[test]
     fn etag_validator_rejects_empty_oversized_and_header_injection_values() {
