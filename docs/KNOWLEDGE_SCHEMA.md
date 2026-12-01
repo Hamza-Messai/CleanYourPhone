@@ -18,7 +18,7 @@ Trust labels are descriptive metadata, not a cryptographic trust root. Schema-va
 
 ## Compatibility and matching
 
-Compatibility ranges are inclusive. When a required compatibility fact is unknown, a constrained record does not match. Device profile matching uses exact case-insensitive manufacturer, model alias, product, codename and literal fingerprint-prefix checks; no fuzzy matching or inferred device identity.
+Compatibility ranges are inclusive. When a required compatibility fact is unknown, a constrained record does not match. Device profile matching requires an exact manufacturer plus at least one device-specific identifier (model alias, product, codename, or literal fingerprint prefix). If a supplied identifier conflicts with a constrained profile field, that profile is rejected even when another identifier matches. No fuzzy matching or inferred device identity is used.
 
 ## Conservative semantics
 
