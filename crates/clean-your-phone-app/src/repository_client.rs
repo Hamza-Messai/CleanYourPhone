@@ -1,13 +1,13 @@
 //! HTTPS-only, bounded transport for signed knowledge repository metadata and payloads.
 //! Network bytes remain untrusted until the caller verifies signatures and policy.
 use std::{path::Path, time::Duration};
-use clean_your_phone_trust_store::{RevocationSnapshotStatus, TrustStoreError};
+use clean_your_phone_trust_store::{RepositoryIndexStatus, RevocationSnapshotStatus, TrustStoreError};
 use reqwest::{redirect::Policy, Client, StatusCode, Url};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 use crate::signed_knowledge::SignedKnowledgeService;
 use crate::signed_knowledge::repository_cache::{stage_payload, StagedKnowledgePayload, RepositoryCacheError, MAX_KNOWLEDGE_PAYLOAD_BYTES};
-use clean_your_phone_knowledge::{RepositoryIndexEntry, Keyring, SignatureError, SignedKnowledgePack, SignedKnowledgeRepositoryIndex, SignedSourceRevocationSnapshot};
+use clean_your_phone_knowledge::{RepositoryIndexEntry, SignedKnowledgePack, SignedKnowledgeRepositoryIndex, SignedSourceRevocationSnapshot};
 use reqwest::header::{HeaderValue, ETAG, IF_NONE_MATCH};
 
 const MAX_SNAPSHOT_BYTES: usize = 2 * 1024 * 1024;
@@ -44,8 +44,6 @@ pub enum RepositoryClientError {
     InvalidUrl,
     #[error("signed manifest metadata or signature encoding is invalid")]
     InvalidManifest,
-    #[error("signed repository index was rejected: {0}")]
-    Signature(#[from] SignatureError),
     #[error("indexed manifest does not match its signed index entry")]
     IndexBindingMismatch,
     #[error("ETag validator is invalid or exceeds the configured limit")]
@@ -107,21 +105,20 @@ impl KnowledgeRepositoryClient {
         Ok(Self { base_url, http })
     }
 
-    /// Fetch and cryptographically verify a root-signed discovery index.
-    /// The caller supplies the durable high-water mark; this method never persists it.
+    /// Fetch, verify, and durably accept a root-signed discovery index.
+    /// A 304 response is not re-accepted: callers must retain the exact previously verified index.
     pub async fn fetch_signed_repository_index(
         &self,
+        service: &SignedKnowledgeService,
         relative_path: &str,
         if_none_match: Option<&str>,
-        keyring: &Keyring,
         now_unix: u64,
-        highest_accepted_sequence: Option<u64>,
     ) -> Result<ConditionalRepositoryIndexFetch, RepositoryClientError> {
         match self.fetch_bounded_conditional(relative_path, MAX_SNAPSHOT_BYTES, if_none_match).await? {
             ConditionalFetch::NotModified { etag } => Ok(ConditionalRepositoryIndexFetch::NotModified { etag }),
             ConditionalFetch::Modified { bytes, etag } => {
                 let index: SignedKnowledgeRepositoryIndex = serde_json::from_slice(&bytes)?;
-                index.verify(keyring, now_unix, highest_accepted_sequence)?;
+                service.accept_repository_index(&index, now_unix)?;
                 Ok(ConditionalRepositoryIndexFetch::Modified { index, etag })
             }
         }
