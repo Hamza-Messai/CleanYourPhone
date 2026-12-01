@@ -179,17 +179,19 @@ impl SqliteTrustStore {
             if now_unix < to_u64(last_checked)? {
                 return Err(TrustStoreError::ClockRollback);
             }
-            Some(to_u64(sequence)?)
+            let accepted = to_u64(sequence)?;
+            if index.sequence <= accepted {
+                return Err(TrustStoreError::RepositoryIndexRollback);
+            }
+            Some(accepted)
         } else {
             None
         };
-        index.verify(&ring, now_unix, high).map_err(|error| {
-            if error == SignatureError::InvalidRepositoryIndex {
-                TrustStoreError::StaleRepositoryIndex
-            } else {
-                TrustStoreError::Verification(error)
-            }
-        })?;
+        if now_unix < index.issued_at_unix || now_unix >= index.expires_at_unix
+            || now_unix.saturating_sub(index.issued_at_unix) > 86_400 {
+            return Err(TrustStoreError::StaleRepositoryIndex);
+        }
+        index.verify(&ring, now_unix, high)?;
         let bytes = index.signing_bytes()?;
         let digest = sha256(&bytes);
         tx.execute(
