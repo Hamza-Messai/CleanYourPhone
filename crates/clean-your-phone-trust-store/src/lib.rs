@@ -529,6 +529,25 @@ mod tests {
         assert_eq!(store.apply_source_revocation_snapshot(&snapshot, 500).unwrap().sequence, 1);
         assert_eq!(store.require_fresh_revocation_snapshot(500).unwrap().sequence, 1);
         assert!(matches!(store.apply_source_revocation_snapshot(&snapshot, 500), Err(TrustStoreError::SnapshotRollback)));
+
+        let mut older_timestamp = snapshot.clone();
+        older_timestamp.sequence = 2;
+        older_timestamp.issued_at_unix = 399;
+        older_timestamp.expires_at_unix = 86_799;
+        older_timestamp.signature_hex = signing.sign(&older_timestamp.signing_bytes().unwrap()).to_bytes()
+            .iter().map(|b| format!("{b:02x}")).collect();
+        assert!(matches!(store.apply_source_revocation_snapshot(&older_timestamp, 500), Err(TrustStoreError::SnapshotRollback)));
+
+        let mut forged = snapshot.clone();
+        forged.sequence = 2;
+        forged.issued_at_unix = 501;
+        forged.expires_at_unix = 86_901;
+        forged.signature_hex = "00".repeat(64);
+        assert!(matches!(
+            store.apply_source_revocation_snapshot(&forged, 600),
+            Err(TrustStoreError::Verification(SignatureError::InvalidRevocationSnapshot))
+        ));
+        assert_eq!(store.require_fresh_revocation_snapshot(600).unwrap().sequence, 1);
         assert!(matches!(store.require_fresh_revocation_snapshot(86_800), Err(TrustStoreError::StaleSnapshot)));
     }
 
