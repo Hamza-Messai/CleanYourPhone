@@ -480,30 +480,20 @@ mod tests {
     #[test]
     fn profile_match_rejects_conflicting_supplied_device_facts() {
         let pack = bundled_baseline().unwrap();
-        let profile = &pack.profiles[0];
+        let mut profile = pack.profiles[0].clone();
+        profile.model_aliases.push("Pixel 8".into());
         let manufacturer = profile.manufacturer.as_str();
-        let matching_model = profile.model_aliases.first().map(String::as_str);
-        let conflicting_model = Some("Definitely-Not-A-Listed-Model");
+        let matching_codename = profile.device_codenames.first().map(String::as_str);
 
         assert!(profile.match_score(
-            Some(manufacturer),
-            matching_model,
-            None,
-            None,
-            None,
-            None,
+            Some(manufacturer), Some("Pixel 8"), None, matching_codename, Some(34), None,
         ).is_some());
 
         assert!(profile.match_score(
-            Some(manufacturer),
-            conflicting_model,
-            None,
-            profile.device_codenames.first().map(String::as_str),
-            None,
-            None,
+            Some(manufacturer), Some("Definitely-Not-A-Listed-Model"), None,
+            matching_codename, Some(34), None,
         ).is_none());
     }
-
     #[test]
     fn profile_match_requires_a_device_specific_identifier() {
         let pack = bundled_baseline().unwrap();
