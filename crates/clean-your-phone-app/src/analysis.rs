@@ -49,6 +49,7 @@ pub struct PackageFinding {
     pub dependency_dependents: Vec<String>,
     pub service_dependents: Vec<String>,
     pub dependency_analysis_complete: bool,
+    pub service_analysis_complete: bool,
     pub plan_candidate: bool,
 }
 
@@ -109,6 +110,11 @@ pub fn analyze_inventory(
         PackageResolutionState::Resolved(record) if record.dependency_analysis_complete
     ));
 
+    let service_analysis_complete = resolved.values().all(|resolution| matches!(
+        &resolution.state,
+        PackageResolutionState::Resolved(record) if record.service_analysis_complete
+    ));
+
     let mut dependency_dependents: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut service_dependents: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for (consumer, resolution) in &resolved {
@@ -157,7 +163,12 @@ pub fn analyze_inventory(
                 ),
             };
         let origin_safe = matches!(&package.origin, clean_your_phone_core::PackageOrigin::User);
-        let plan_candidate = knowledge_candidate && origin_safe && deps.is_empty() && services.is_empty() && dependency_analysis_complete;
+        let plan_candidate = knowledge_candidate
+            && origin_safe
+            && deps.is_empty()
+            && services.is_empty()
+            && dependency_analysis_complete
+            && service_analysis_complete;
         findings.push(PackageFinding {
             package_name: package.package_name.clone(),
             label: classification.as_ref().and_then(|_| match &resolution.state { PackageResolutionState::Resolved(r) => r.label.clone(), _ => None }),
@@ -171,6 +182,7 @@ pub fn analyze_inventory(
             dependency_dependents: deps.into_iter().collect(),
             service_dependents: services.into_iter().collect(),
             dependency_analysis_complete,
+            service_analysis_complete,
             plan_candidate,
         });
     }
@@ -261,6 +273,7 @@ mod tests {
         record.risk = PackageRisk::Medium;
         record.confidence = 90;
         record.dependency_analysis_complete = true;
+        record.service_analysis_complete = true;
         record.rationale = "Reviewed test record".into();
         record.evidence = vec![EvidenceReference { source_id: "bundled-baseline".into(), record_id: "test.record".into(), source_version: "1.0.0".into(), trust: TrustLevel::BundledBaseline, validation: ValidationStatus::SchemaValid, observed_at_unix_ms: None, note: None }];
         pack.packages.push(record);
@@ -302,6 +315,7 @@ mod tests {
         record.risk = PackageRisk::Low;
         record.confidence = 95;
         record.dependency_analysis_complete = true;
+        record.service_analysis_complete = true;
         pack.packages.push(record);
         let findings = analyze_inventory(&[
             package("com.example.reviewed", PackageOrigin::User),
@@ -320,6 +334,7 @@ mod tests {
         record.risk = PackageRisk::Low;
         record.confidence = 90;
         record.dependency_analysis_complete = true;
+        record.service_analysis_complete = true;
         record.evidence[0].record_id = "reviewed".into();
         pack.packages.push(record);
         let findings = analyze_inventory(&[package("com.example.reviewed", PackageOrigin::User)], &[pack], &facts()).unwrap();
