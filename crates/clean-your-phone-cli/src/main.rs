@@ -275,7 +275,7 @@ fn print_app_ops(operations: &[AndroidAppOp]) {
     for operation in operations {
         println!("{:<36} {}", truncate(&operation.operation, 36), operation.mode);
     }
-    println!("\\nAppOps modes describe Android policy state, not proof of actual app access.");
+    println!("\nAppOps modes describe Android policy state, not proof of actual app access.");
 }
 
 fn print_permissions(findings: &[clean_your_phone_app::privacy::PermissionFinding]) {
