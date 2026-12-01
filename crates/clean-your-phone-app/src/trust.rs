@@ -17,7 +17,7 @@ pub struct AuthenticationChallenge {
 }
 
 impl AuthenticationChallenge {
-    pub fn new(id: impl Into<String>, operator: LocalOperatorId, created: u64, expires: u64) -> Result<Self, TrustBoundaryError> {
+    pub(crate) fn new(id: impl Into<String>, operator: LocalOperatorId, created: u64, expires: u64) -> Result<Self, TrustBoundaryError> {
         let id = id.into();
         if !valid_id(&id) { return Err(TrustBoundaryError::InvalidIdentifier); }
         if expires <= created { return Err(TrustBoundaryError::InvalidTimeWindow); }
@@ -72,7 +72,7 @@ pub struct HumanConfirmationChallenge {
 }
 
 impl HumanConfirmationChallenge {
-    pub fn new(id: impl Into<String>, principal: &AuthenticatedPrincipal, digest: impl Into<String>, device: DeviceId, created: u64, expires: u64) -> Result<Self, TrustBoundaryError> {
+    pub(crate) fn new(id: impl Into<String>, principal: &AuthenticatedPrincipal, digest: impl Into<String>, device: DeviceId, created: u64, expires: u64) -> Result<Self, TrustBoundaryError> {
         let id = id.into();
         let digest = digest.into();
         if !valid_id(&id) || !valid_digest(&digest) { return Err(TrustBoundaryError::InvalidIdentifier); }
