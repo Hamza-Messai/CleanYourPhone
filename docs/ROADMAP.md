@@ -65,6 +65,7 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Add a trusted pre-execution guard that revalidates principal/receipt/session and device preconditions before each future bounded batch, with a configurable evidence-age limit.
 - [x] Record privacy-preserving preflight and per-batch guard outcomes in a bounded, clone-shared in-memory audit log; reject writes at capacity without silent eviction.
 - [x] Add regression tests for preflight rejection boundaries (missing/duplicate targets, device readiness, expiry, plan drift) and count-only audit serialization/clone-shared sequencing.
+- [x] Expose a configurable pre-execution audit capacity and test fail-closed behavior, retained records, and capacity sharing across cloned guards.
 - Approval records bound to live device state and revalidated execution preconditions, including package version/signature state where observable.
 - Reversible disable/enable where supported.
 - Approved permission changes where supported.

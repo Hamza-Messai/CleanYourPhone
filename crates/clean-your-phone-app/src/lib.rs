@@ -431,6 +431,25 @@ mod tests {
     }
 
     #[test]
+    fn audit_sequence_overflow_fails_without_appending_a_record() {
+        let log = InMemoryAuditLog::with_capacity(2).unwrap();
+        {
+            let mut state = log.state.lock().unwrap();
+            state.next_sequence = u64::MAX;
+        }
+        let event = AuditEvent {
+            occurred_at_unix_ms: 456,
+            kind: AuditEventKind::PreflightRejected,
+        };
+
+        assert!(matches!(
+            log.append(event),
+            Err(CleanYourPhoneError::AuditFailure(message)) if message == "sequence overflow"
+        ));
+        assert!(log.records().unwrap().is_empty());
+    }
+
+    #[test]
     fn bounded_audit_log_requires_positive_capacity() {
         assert!(InMemoryAuditLog::with_capacity(0).is_err());
     }

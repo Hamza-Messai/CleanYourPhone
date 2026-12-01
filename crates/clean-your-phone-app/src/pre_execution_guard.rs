@@ -92,13 +92,24 @@ impl PreExecutionGuard {
     }
 
     pub fn new(maximum_evidence_age_ms: u64) -> Result<Self, PreExecutionGuardError> {
+        Self::new_with_audit_capacity(maximum_evidence_age_ms, super::DEFAULT_AUDIT_CAPACITY)
+    }
+
+    /// Creates a guard with an explicit bounded audit capacity for controlled deployments
+    /// and deterministic fail-closed testing. Capacity exhaustion never evicts prior records.
+    pub fn new_with_audit_capacity(
+        maximum_evidence_age_ms: u64,
+        audit_capacity: usize,
+    ) -> Result<Self, PreExecutionGuardError> {
         if maximum_evidence_age_ms == 0 {
             return Err(PreExecutionGuardError::InvalidMaximumAge);
         }
+        let audit = super::InMemoryAuditLog::with_capacity(audit_capacity)
+            .map_err(|error| PreExecutionGuardError::AuditFailure(error.to_string()))?;
         Ok(Self {
             preflight: DevicePreflightService,
             maximum_evidence_age_ms,
-            audit: super::InMemoryAuditLog::default(),
+            audit,
         })
     }
 
@@ -257,5 +268,45 @@ mod tests {
             records[0].event.kind,
             AuditEventKind::PreflightCaptured { target_package_count: 2 },
         );
+    }
+
+    #[test]
+    fn custom_audit_capacity_rejects_zero() {
+        assert!(matches!(
+            PreExecutionGuard::new_with_audit_capacity(100, 0),
+            Err(PreExecutionGuardError::AuditFailure(_)),
+        ));
+    }
+
+    #[test]
+    fn audit_capacity_failure_is_fail_closed_and_preserves_existing_records() {
+        let guard = PreExecutionGuard::new_with_audit_capacity(100, 1).unwrap();
+        guard.append_audit(500, AuditEventKind::PreflightCaptured {
+            target_package_count: 2,
+        }).unwrap();
+
+        assert!(matches!(
+            guard.append_audit(600, AuditEventKind::PreExecutionCheckPassed {
+                target_package_count: 2,
+            }),
+            Err(PreExecutionGuardError::AuditFailure(_)),
+        ));
+        let records = guard.audit_log().records().unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].sequence, 1);
+        assert_eq!(records[0].event.occurred_at_unix_ms, 500);
+    }
+
+    #[test]
+    fn cloned_guards_share_the_same_audit_capacity() {
+        let first = PreExecutionGuard::new_with_audit_capacity(100, 1).unwrap();
+        let second = first.clone();
+        first.append_audit(500, AuditEventKind::PreflightRejected).unwrap();
+
+        assert!(matches!(
+            second.append_audit(600, AuditEventKind::PreExecutionCheckRejected),
+            Err(PreExecutionGuardError::AuditFailure(_)),
+        ));
+        assert_eq!(first.audit_log().records().unwrap().len(), 1);
     }
 }
