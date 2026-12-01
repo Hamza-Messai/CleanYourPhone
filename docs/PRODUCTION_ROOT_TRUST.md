@@ -42,3 +42,8 @@ The public-key fingerprint is an integrity identifier, not a secret. Matching th
 ## Existing database migration boundary
 
 `SqliteTrustStore::open` remains the generic compatibility API for explicit test or migration workflows. Production application wiring must use `open_production`. A legacy database without the pinned production root is rejected rather than silently trusted, rewritten, or merged. A separately reviewed migration tool must authenticate the operator, verify a root-authorized migration statement or require a clean re-provisioning decision, preserve an auditable backup, and fail closed on ambiguous root sets. No automatic root reconciliation is provided.
+
+
+## Refresh and root lifecycle boundary
+
+The application now has an invocation-based metadata refresh coordinator. It refreshes revocation snapshots before repository indexes when their signed expiry is within six hours, absent, invalid, or stale. Host startup/resume integration and retry/backoff are still required. This coordinator does not rotate roots or update the compiled root bundle. Root rotation/recovery and a separately signed root-bundle update channel remain future Gate A work.
