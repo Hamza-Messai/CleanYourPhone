@@ -278,8 +278,34 @@ impl SqliteTrustStore {
 
     /// Applies a root-authorized root rotation and records its signed statement atomically.
     pub fn apply_root_rotation(&self, statement: &RootRotationStatement) -> Result<(), TrustStoreError> {
+        self.apply_root_rotation_if_new(statement).map(|_| ())
+    }
+
+    /// Idempotently accepts a previously recorded statement only when its complete signed
+    /// content matches the durable record. Returns false for an exact replay and never treats
+    /// a conflicting statement at the same effective sequence as a harmless duplicate.
+    pub fn apply_root_rotation_if_new(
+        &self,
+        statement: &RootRotationStatement,
+    ) -> Result<bool, TrustStoreError> {
         let mut db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let digest = sha256(&statement.signing_bytes()?);
+        let existing: Option<(String, String)> = tx.query_row(
+            "SELECT statement_json,statement_sha256 FROM root_rotation_log WHERE effective_sequence=?1",
+            params![to_i64(statement.effective_sequence)?],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).optional()?;
+        if let Some((json, stored_digest)) = existing {
+            let stored: RootRotationStatement =
+                serde_json::from_str(&json).map_err(|_| TrustStoreError::InvalidState)?;
+            if stored != *statement || stored_digest != digest {
+                return Err(TrustStoreError::InvalidState);
+            }
+            tx.commit()?;
+            return Ok(false);
+        }
+
         let current = load_keyring(&tx)?;
         let updated = current.apply_root_rotation(statement)?;
         let previous: Option<i64> = tx.query_row(
@@ -304,13 +330,12 @@ impl SqliteTrustStore {
             .ok_or(TrustStoreError::InvalidState)?;
         insert_key(&tx, new_root)?;
         let json = serde_json::to_string(statement).map_err(|_| TrustStoreError::InvalidState)?;
-        let digest = sha256(&statement.signing_bytes()?);
         tx.execute(
             "INSERT INTO root_rotation_log(effective_sequence,statement_json,statement_sha256) VALUES(?1,?2,?3)",
             params![to_i64(statement.effective_sequence)?, json, digest],
         )?;
         tx.commit()?;
-        Ok(())
+        Ok(true)
     }
 
     /// Replays the signed root-rotation chain from compiled roots and compares the result
@@ -917,6 +942,7 @@ mod tests {
             .iter().map(|byte| format!("{byte:02x}")).collect();
 
         store.apply_root_rotation(&statement).unwrap();
+        assert!(!store.apply_root_rotation_if_new(&statement).unwrap());
         let keys = store.public_keys().unwrap();
         assert_eq!(keys.iter().find(|key| key.key_id == "test-root").unwrap().revoked_at_sequence, Some(3));
         assert!(keys.iter().any(|key| key.key_id == "test-root-next" && key.revoked_at_sequence.is_none()));
