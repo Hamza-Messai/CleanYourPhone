@@ -32,8 +32,6 @@ pub struct RefreshPlan {
 pub struct RefreshRunReport {
     pub revocation_snapshot: Option<RevocationSnapshotStatus>,
     pub repository_index: Option<RepositoryIndexStatus>,
-    pub revocation_deferred_until_unix: Option<u64>,
-    pub index_deferred_until_unix: Option<u64>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -42,6 +40,8 @@ pub enum RefreshCoordinatorError {
     Trust(#[from] TrustStoreError),
     #[error("repository refresh failed: {0}")]
     Repository(#[from] RepositoryClientError),
+    #[error("{stream} refresh is deferred until Unix timestamp {retry_at_unix}")]
+    RetryDeferred { stream: &'static str, retry_at_unix: u64 },
 }
 
 impl RepositoryRefreshPolicy {
@@ -89,23 +89,22 @@ pub async fn refresh_due(
 
     let mut revocation_snapshot = None;
     let mut repository_index = None;
-    let mut revocation_deferred_until_unix = None;
-    let mut index_deferred_until_unix = None;
-
     if plan.revocation_snapshot_due {
         let retry = service.repository_refresh_attempt(RepositoryRefreshKind::Revocations)?;
         if let Some(state) = retry.filter(|state| now_unix < state.next_attempt_at_unix) {
-            revocation_deferred_until_unix = Some(state.next_attempt_at_unix);
-        } else {
-            match client.refresh_revocations(service, revocation_path, now_unix).await {
-                Ok(snapshot) => {
-                    service.clear_repository_refresh_failure(RepositoryRefreshKind::Revocations)?;
-                    revocation_snapshot = Some(snapshot);
-                }
-                Err(error) => {
-                    service.record_repository_refresh_failure(RepositoryRefreshKind::Revocations, now_unix)?;
-                    return Err(error.into());
-                }
+            return Err(RefreshCoordinatorError::RetryDeferred {
+                stream: "revocation snapshot",
+                retry_at_unix: state.next_attempt_at_unix,
+            });
+        }
+        match client.refresh_revocations(service, revocation_path, now_unix).await {
+            Ok(snapshot) => {
+                service.clear_repository_refresh_failure(RepositoryRefreshKind::Revocations)?;
+                revocation_snapshot = Some(snapshot);
+            }
+            Err(error) => {
+                service.record_repository_refresh_failure(RepositoryRefreshKind::Revocations, now_unix)?;
+                return Err(error.into());
             }
         }
     }
@@ -113,30 +112,32 @@ pub async fn refresh_due(
     if plan.repository_index_due {
         let retry = service.repository_refresh_attempt(RepositoryRefreshKind::Index)?;
         if let Some(state) = retry.filter(|state| now_unix < state.next_attempt_at_unix) {
-            index_deferred_until_unix = Some(state.next_attempt_at_unix);
-        } else {
-            match client.fetch_signed_repository_index(service, index_path, None, now_unix).await {
-                Ok(fetched) => {
-                    let index = match fetched {
-                        ConditionalRepositoryIndexFetch::NotModified { index, .. }
-                        | ConditionalRepositoryIndexFetch::Modified { index, .. } => index,
-                    };
-                    service.clear_repository_refresh_failure(RepositoryRefreshKind::Index)?;
-                    repository_index = Some(RepositoryIndexStatus {
-                        sequence: index.sequence,
-                        issued_at_unix: index.issued_at_unix,
-                        expires_at_unix: index.expires_at_unix,
-                    });
-                }
-                Err(error) => {
-                    service.record_repository_refresh_failure(RepositoryRefreshKind::Index, now_unix)?;
-                    return Err(error.into());
-                }
+            return Err(RefreshCoordinatorError::RetryDeferred {
+                stream: "repository index",
+                retry_at_unix: state.next_attempt_at_unix,
+            });
+        }
+        match client.fetch_signed_repository_index(service, index_path, None, now_unix).await {
+            Ok(fetched) => {
+                let index = match fetched {
+                    ConditionalRepositoryIndexFetch::NotModified { index, .. }
+                    | ConditionalRepositoryIndexFetch::Modified { index, .. } => index,
+                };
+                service.clear_repository_refresh_failure(RepositoryRefreshKind::Index)?;
+                repository_index = Some(RepositoryIndexStatus {
+                    sequence: index.sequence,
+                    issued_at_unix: index.issued_at_unix,
+                    expires_at_unix: index.expires_at_unix,
+                });
+            }
+            Err(error) => {
+                service.record_repository_refresh_failure(RepositoryRefreshKind::Index, now_unix)?;
+                return Err(error.into());
             }
         }
     }
 
-    Ok(RefreshRunReport { revocation_snapshot, repository_index, revocation_deferred_until_unix, index_deferred_until_unix })
+    Ok(RefreshRunReport { revocation_snapshot, repository_index })
 }
 
 #[cfg(test)]
