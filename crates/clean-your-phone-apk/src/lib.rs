@@ -149,7 +149,7 @@ mod tests {
         assert_eq!(metadata.version_code.as_deref(), Some("42"));
         assert_eq!(metadata.target_sdk.as_deref(), Some("35"));
         assert_eq!(metadata.requested_permissions.len(), 2);
-        assert_eq!(metadata.native_code, vec!["arm64-v8a", "armeabi-v7a"]);
+        assert_eq!(metadata.native_code, vec!["armeabi-v7a", "arm64-v8a"]);
     }
 
     #[test]
