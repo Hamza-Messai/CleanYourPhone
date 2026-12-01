@@ -38,7 +38,7 @@ pub enum SignatureError {
     #[error("key rotation statement is invalid")] InvalidRotation,
     #[error("key revocation statement is invalid")] InvalidRevocation,
     #[error("the final active root key cannot be revoked")] LastRootKey,
-    #[error("source revocation statement is invalid")] InvalidSourceRevocation,
+    #[error("source revocation statement is invalid")] InvalidSourceRevocation,\n    #[error("revocation snapshot is invalid")] InvalidRevocationSnapshot,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -124,6 +124,25 @@ impl Keyring {
         let message = statement.signing_bytes()?;
         self.verify(&statement.root_key_id, KeyRole::Root, statement.effective_sequence, &message, &statement.signature_hex)
             .map_err(|_| SignatureError::InvalidSourceRevocation)
+    }
+
+    /// Verifies a root-signed snapshot and every included source-revocation statement.
+    pub fn verify_source_revocation_snapshot(
+        &self,
+        snapshot: &SignedSourceRevocationSnapshot,
+        now_unix: u64,
+    ) -> Result<(), SignatureError> {
+        if now_unix < snapshot.issued_at_unix || now_unix >= snapshot.expires_at_unix
+            || now_unix - snapshot.issued_at_unix > 86_400 {
+            return Err(SignatureError::InvalidRevocationSnapshot);
+        }
+        let bytes = snapshot.signing_bytes()?;
+        self.verify(&snapshot.root_key_id, KeyRole::Root, snapshot.sequence, &bytes, &snapshot.signature_hex)
+            .map_err(|_| SignatureError::InvalidRevocationSnapshot)?;
+        for statement in &snapshot.statements {
+            self.verify_source_revocation(statement)?;
+        }
+        Ok(())
     }
 
     /// Applies a root-authorized key revocation. The effective sequence is inclusive.
