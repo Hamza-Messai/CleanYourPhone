@@ -47,6 +47,7 @@ Updated: 2026-12-01
 - Process-local approval records bound to the SHA-256 digest of the complete serialized cleanup plan and its explicitly selected device.
 - Bounded approval registry (default maximum 1,024 records; configurable non-zero capacity), shared by cloned handles, with no automatic eviction.
 - Approval expiry, explicit invalidation, duplicate-ID rejection, capacity enforcement, and validation against plan edits/device mismatch.
+- Approval rejects malformed or duplicate package targets, confidence values above 100, and classifications/risks outside the conservative plan-candidate set.
 - Approval recording is not an executable authorization token; plans remain non-executable and no device-changing backend or executor is present.
 
 ## Explicitly not implemented
