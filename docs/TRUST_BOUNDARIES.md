@@ -7,7 +7,7 @@ This document defines future integration contracts. It does not claim that Clean
 - **Local operator/session context:** process-local attribution. It is caller-created context and is not an identity credential.
 - **Authenticated principal:** opaque evidence minted only by an authentication adapter after independently verifying a credential.
 - **Human confirmation receipt:** separate, opaque evidence minted only by a trusted confirmation adapter after a human sees and confirms the exact challenge.
-- **Plan approval record:** existing process-local record. It is not yet bound to either of the two future opaque evidence types.
+- **Plan approval record:** existing process-local record bound to the opaque authenticated principal, exact-plan/device confirmation challenge, confirmation receipt, and active local session. It is still volatile and non-executable.
 
 ## Contract properties
 
@@ -20,7 +20,7 @@ The receipt must be revalidated against the same principal, plan digest, device,
 - No password, passkey, OS-account, or external identity provider implementation.
 - No default/mock provider that could be mistaken for real authentication.
 - No CLI/MCP method that accepts an agent-supplied boolean or string as proof of human confirmation.
-- No persistent storage, signing keys, token issuance, or device executor.
+- No persistent approval/session storage, production credential store, key-management service, or device executor.
 - The public approval service now requires the opaque principal and confirmation receipt; the legacy local-context-only approve/validate methods are crate-private.
 
 Provider adapters that mint opaque evidence must live inside the trusted application crate and independently verify their evidence source. A future UI/OS confirmation surface must be outside agent-controlled input. Merely implementing a provider trait in an untrusted client does not establish trust.

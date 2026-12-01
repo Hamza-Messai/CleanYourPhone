@@ -1,36 +1,784 @@
 {
   "schema_version": 1,
   "pack_id": "clean-your-phone-baseline",
-  "pack_version": "1.0.0",
+  "pack_version": "1.1.0",
   "source": {
     "source_id": "bundled-baseline",
     "display_name": "CleanYourPhone bundled baseline",
     "kind": "bundled",
     "trust": "bundled_baseline",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "validation": "schema_valid",
     "updated_at_unix_ms": null,
     "homepage": null
   },
   "profiles": [
     {
-      "profile_id": "google-pixel-generic",
-      "display_name": "Google Pixel family (generic profile)",
+      "profile_id": "google-pixel-10-pro-fold",
+      "display_name": "Google Pixel 10 Pro Fold",
       "manufacturer": "Google",
-      "model_aliases": [],
+      "model_aliases": [
+        "Pixel 10 Pro Fold"
+      ],
       "product_names": [],
-      "device_codenames": ["husky", "shiba", "akita", "tokay", "caiman", "komodo"],
+      "device_codenames": [
+        "rango"
+      ],
       "min_api": 30,
       "max_api": null,
       "fingerprint_prefixes": [],
       "source": {
         "source_id": "bundled-baseline",
-        "record_id": "profile.google-pixel-generic",
-        "source_version": "1.0.0",
-          "trust": "bundled_baseline",
-          "validation": "schema_valid",
+        "record_id": "profile.google-rango",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
         "observed_at_unix_ms": null,
-        "note": "Generic codename profile; exact device-specific coverage requires reviewed evidence."
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-10-pro-xl",
+      "display_name": "Google Pixel 10 Pro XL",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 10 Pro XL"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "mustang"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-mustang",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-10-pro",
+      "display_name": "Google Pixel 10 Pro",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 10 Pro"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "blazer"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-blazer",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-10",
+      "display_name": "Google Pixel 10",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 10"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "frankel"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-frankel",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-9a",
+      "display_name": "Google Pixel 9a",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 9a"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "tegu"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-tegu",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-9-pro-fold",
+      "display_name": "Google Pixel 9 Pro Fold",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 9 Pro Fold"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "comet"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-comet",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-9-pro",
+      "display_name": "Google Pixel 9 Pro",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 9 Pro"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "caiman"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-caiman",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-9-pro-xl",
+      "display_name": "Google Pixel 9 Pro XL",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 9 Pro XL"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "komodo"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-komodo",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-9",
+      "display_name": "Google Pixel 9",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 9"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "tokay"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-tokay",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-8a",
+      "display_name": "Google Pixel 8a",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 8a"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "akita"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-akita",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-8-pro",
+      "display_name": "Google Pixel 8 Pro",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 8 Pro"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "husky"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-husky",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-8",
+      "display_name": "Google Pixel 8",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 8"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "shiba"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-shiba",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-fold",
+      "display_name": "Google Pixel Fold",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel Fold"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "felix"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-felix",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-tablet",
+      "display_name": "Google Pixel Tablet",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel Tablet"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "tangorpro"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-tangorpro",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-7a",
+      "display_name": "Google Pixel 7a",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 7a"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "lynx"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-lynx",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-7-pro",
+      "display_name": "Google Pixel 7 Pro",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 7 Pro"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "cheetah"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-cheetah",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-7",
+      "display_name": "Google Pixel 7",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 7"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "panther"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-panther",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-6-pro",
+      "display_name": "Google Pixel 6 Pro",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 6 Pro"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "raven"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-raven",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-6",
+      "display_name": "Google Pixel 6",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 6"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "oriole"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-oriole",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-5",
+      "display_name": "Google Pixel 5",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 5"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "redfin"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-redfin",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-4a-5g",
+      "display_name": "Google Pixel 4a 5G",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 4a 5G"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "bramble"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-bramble",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-4a",
+      "display_name": "Google Pixel 4a",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 4a"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "sunfish"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-sunfish",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-4-xl",
+      "display_name": "Google Pixel 4 XL",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 4 XL"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "coral"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-coral",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-4",
+      "display_name": "Google Pixel 4",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 4"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "flame"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-flame",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-3a-xl",
+      "display_name": "Google Pixel 3a XL",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 3a XL"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "bonito"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-bonito",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-3a",
+      "display_name": "Google Pixel 3a",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 3a"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "sargo"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-sargo",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-3-xl",
+      "display_name": "Google Pixel 3 XL",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 3 XL"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "crosshatch"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-crosshatch",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-3",
+      "display_name": "Google Pixel 3",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 3"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "blueline"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-blueline",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-2-xl",
+      "display_name": "Google Pixel 2 XL",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 2 XL"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "taimen"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-taimen",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-2",
+      "display_name": "Google Pixel 2",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel 2"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "walleye"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-walleye",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel-xl",
+      "display_name": "Google Pixel XL",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel XL"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "marlin"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-marlin",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
+      }
+    },
+    {
+      "profile_id": "google-pixel",
+      "display_name": "Google Pixel",
+      "manufacturer": "Google",
+      "model_aliases": [
+        "Pixel"
+      ],
+      "product_names": [],
+      "device_codenames": [
+        "sailfish"
+      ],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-sailfish",
+        "source_version": "1.1.0",
+        "trust": "bundled_baseline",
+        "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Exact model/codename pairing from the Android Open Source Project device codename reference. Project compatibility floor: Android 11 (API 30)."
       }
     }
   ],
@@ -57,13 +805,14 @@
         {
           "source_id": "bundled-baseline",
           "record_id": "package.com.android.settings",
-          "source_version": "1.0.0",
+          "source_version": "1.1.0",
           "trust": "bundled_baseline",
           "validation": "schema_valid",
           "observed_at_unix_ms": null,
           "note": "Conservative bundled baseline; validate against device-specific source packs."
         }
-      ]
+      ],
+      "service_analysis_complete": false
     },
     {
       "package_name": "com.android.systemui",
@@ -85,13 +834,14 @@
         {
           "source_id": "bundled-baseline",
           "record_id": "package.com.android.systemui",
-          "source_version": "1.0.0",
+          "source_version": "1.1.0",
           "trust": "bundled_baseline",
           "validation": "schema_valid",
           "observed_at_unix_ms": null,
           "note": "Conservative bundled baseline; validate against device-specific source packs."
         }
-      ]
+      ],
+      "service_analysis_complete": false
     }
   ]
 }

@@ -26,8 +26,10 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Validate resolver package queries and prevent unverified trust labels from influencing consistent-record ranking.
 - [x] Package classifications, provenance, compatibility, confidence, and risk.
 - [x] Dependency/service relationship signals.
+- [x] Separate dependency-graph and service-topology completeness; unknown service coverage now blocks cleanup candidacy, and known service consumers protect their provider.
 - [x] Explainable non-executable plan generation.
-- [ ] Expand and review device/package knowledge coverage.
+- [x] Expand exact Google Pixel model/codename coverage from the AOSP reference (32 device profiles, API floor 30; static snapshot, not a live update source).
+- [ ] Expand and independently review OEM/ROM-specific device and package knowledge coverage.
 - [ ] Complete maintainer-side offline validation and tests.
 **Exit:** deterministic plans with clear evidence and unknown-safe behavior.
 
@@ -64,6 +66,7 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Add trusted application orchestration for authentication, exact-plan confirmation, and approval recording without a default provider.
 - A real local authentication provider and trusted human-confirmation UI/OS boundary (the orchestration seam exists; production adapters do not).
 - Durable approval/session storage with crash consistency, retention, and recovery policy.
+- Revalidate package version and signing-certificate identity immediately before each bounded execution batch.
 - [x] Add a read-only preflight snapshot bound to an approval record, exact plan, selected device/build identity, and target package observations; reject drift on revalidation.
 - [x] Add a trusted pre-execution guard that revalidates principal/receipt/session and device preconditions before each future bounded batch, with a configurable evidence-age limit.
 - [x] Record privacy-preserving preflight and per-batch guard outcomes in a bounded, clone-shared in-memory audit log; reject writes at capacity without silent eviction.
@@ -78,8 +81,9 @@ Each phase must produce testable deliverables. No phase silently expands the app
 
 ## Phase 5 — Community Ecosystem
 - Official signed data repository and update metadata.
+- Cryptographic signature verification, pinned maintainer keys, key rotation, and signed revocation state.
 - Community data-pack schema and validation CLI.
-- Trusted source registry, key rotation, and revocation.
+- Trusted source registry with explicit activation, revocation, and key-rotation policy.
 - Device test submissions and compatibility evidence.
 - Review workflow and contributor documentation.
 - Later: reviewed plugin SDK, permission declaration, and isolation.
