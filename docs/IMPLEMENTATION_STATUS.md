@@ -12,6 +12,7 @@ Updated: 2026-12-01
 - Rust workspace with core, application, ADB, CLI, and MCP crates.
 - Validated domain models, central risk policy, read-only ports, and count-only in-memory audit.
 - Bounded read-only ADB adapter, device discovery, allow-listed build properties, package inventory, and streamed package APK extraction with strict path/size/count limits.
+- ADB inventory parsing now rejects duplicate device serials and duplicate package identifiers rather than allowing ambiguous device selection or silently discarding conflicting package observations.
 - CLI diagnostics, device listing, device info, package inventory.
 - stdio MCP read-only discovery and inspection tools.
 
@@ -21,6 +22,7 @@ Updated: 2026-12-01
 - Bundled data-only baseline and a generic exact-match device profile.
 - Imported pack parser downgrades self-declared trust/signature claims to unverified/schema-valid; only the bundled baseline receives bundled trust in code.
 - Deterministic exact profile matching with explicit ambiguity.
+- Knowledge-pack validation rejects duplicate profile identifiers within a single pack while still surfacing equal matches across separate sources as ambiguity.
 - Package resolution that excludes incompatible records, skips invalid/revoked sources, preserves contradictory classification/risk records, and binds evidence provenance to the actual pack source.
 - Read-only package analysis with conservative candidate rules, system/unknown-origin exclusion, dependency and service-consumer protection; proposals require complete reviewed dependency coverage for the entire selected inventory.
 - Non-executable cleanup proposal generation with exact targets, evidence, risk/confidence, preconditions, and approval-required policy decisions.

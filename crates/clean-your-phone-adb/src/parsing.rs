@@ -6,6 +6,7 @@ use clean_your_phone_core::{
 /// Parses the text output of `adb devices -l`.
 pub fn parse_devices(input: &str) -> Result<Vec<AndroidDevice>, CleanYourPhoneError> {
     let mut devices = Vec::new();
+    let mut seen_serials = std::collections::BTreeSet::new();
 
     for line in input.lines().map(str::trim).filter(|line| !line.is_empty()) {
         if line == "List of devices attached" || line.starts_with("* daemon") {
@@ -32,6 +33,11 @@ pub fn parse_devices(input: &str) -> Result<Vec<AndroidDevice>, CleanYourPhoneEr
             (raw_state.to_owned(), fields.collect())
         };
 
+        if !seen_serials.insert(serial.to_owned()) {
+            return Err(CleanYourPhoneError::InvalidAdbOutput(
+                "ADB returned duplicate device identifiers".to_owned(),
+            ));
+        }
         let id = DeviceId::new(serial.to_owned())?;
         let mut device = AndroidDevice {
             id,
@@ -119,6 +125,7 @@ pub fn parse_device_info(
 /// Parses the text output of `pm list packages -f`.
 pub fn parse_packages(input: &str) -> Result<Vec<AndroidPackage>, CleanYourPhoneError> {
     let mut packages = Vec::new();
+    let mut seen_package_names = std::collections::BTreeSet::new();
 
     for line in input.lines().map(str::trim).filter(|line| !line.is_empty()) {
         let Some(value) = line.strip_prefix("package:") else {
@@ -140,6 +147,11 @@ pub fn parse_packages(input: &str) -> Result<Vec<AndroidPackage>, CleanYourPhone
             _ => PackageOrigin::Unknown,
         };
 
+        if !seen_package_names.insert(package_name.to_owned()) {
+            return Err(CleanYourPhoneError::InvalidAdbOutput(
+                "package inventory contains duplicate package identifiers".to_owned(),
+            ));
+        }
         packages.push(AndroidPackage {
             package_name: package_name.to_owned(),
             apk_path,
@@ -148,7 +160,6 @@ pub fn parse_packages(input: &str) -> Result<Vec<AndroidPackage>, CleanYourPhone
     }
 
     packages.sort_by(|left, right| left.package_name.cmp(&right.package_name));
-    packages.dedup_by(|left, right| left.package_name == right.package_name);
     Ok(packages)
 }
 
@@ -499,5 +510,32 @@ mod tests {
         let packages = parse_packages(input).unwrap();
         assert_eq!(packages.len(), 1);
         assert_eq!(packages[0].package_name, "good.example_app");
+    }
+
+    #[test]
+    fn rejects_duplicate_device_serials_instead_of_creating_ambiguous_selection() {
+        let input = concat!(
+            "List of devices attached\n",
+            "device-1 device product:first\n",
+            "device-1 unauthorized product:second\n",
+        );
+        assert!(matches!(
+            parse_devices(input),
+            Err(CleanYourPhoneError::InvalidAdbOutput(message))
+                if message.contains("duplicate device identifiers")
+        ));
+    }
+
+    #[test]
+    fn rejects_duplicate_package_identifiers_instead_of_silently_deduplicating() {
+        let input = concat!(
+            "package:/data/app/first/base.apk=com.example.app\n",
+            "package:/system/app/second/second.apk=com.example.app\n",
+        );
+        assert!(matches!(
+            parse_packages(input),
+            Err(CleanYourPhoneError::InvalidAdbOutput(message))
+                if message.contains("duplicate package identifiers")
+        ));
     }
 }

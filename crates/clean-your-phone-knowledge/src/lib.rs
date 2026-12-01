@@ -19,6 +19,8 @@ pub enum KnowledgeError {
     InvalidConfidence(u8),
     #[error("knowledge pack contains duplicate package record: {0}")]
     DuplicatePackage(String),
+    #[error("knowledge pack contains duplicate device profile: {0}")]
+    DuplicateProfile(String),
     #[error("invalid API compatibility range")]
     InvalidApiRange,
     #[error("invalid profile identifier: {0}")]
@@ -268,8 +270,12 @@ impl KnowledgePack {
                 return Err(KnowledgeError::DuplicatePackage(package.package_name.clone()));
             }
         }
+        let mut profile_ids = BTreeSet::new();
         for profile in &self.profiles {
             profile.validate()?;
+            if !profile_ids.insert(profile.profile_id.clone()) {
+                return Err(KnowledgeError::DuplicateProfile(profile.profile_id.clone()));
+            }
         }
         Ok(())
     }
@@ -335,6 +341,16 @@ mod tests {
         let mut pack = bundled_baseline().unwrap();
         pack.packages.push(pack.packages[0].clone());
         assert!(matches!(pack.validate(), Err(KnowledgeError::DuplicatePackage(_))));
+    }
+
+    #[test]
+    fn rejects_duplicate_profile_ids_within_a_pack() {
+        let mut pack = bundled_baseline().unwrap();
+        pack.profiles.push(pack.profiles[0].clone());
+        assert!(matches!(
+            pack.validate(),
+            Err(KnowledgeError::DuplicateProfile(_))
+        ));
     }
 
     #[test]

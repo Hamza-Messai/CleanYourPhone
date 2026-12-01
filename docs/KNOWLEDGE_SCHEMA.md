@@ -9,6 +9,7 @@ CleanYourPhone knowledge is declarative data. It may describe package classifica
 - `source`: source ID, type, trust label, validation status, version and optional update metadata.
 - `profiles`: exact device/ROM profile match data.
 - `packages`: package-name keyed intelligence with classification, rationale, confidence (0–100), risk, compatibility, evidence references, and a reviewed dependency-coverage flag.
+- Validation requires profile IDs and package names to be unique within one pack. Separate packs may still contribute competing profile matches, which the resolver reports as ambiguity rather than silently choosing.
 
 ## Trust and validation
 

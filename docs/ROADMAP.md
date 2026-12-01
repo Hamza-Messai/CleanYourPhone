@@ -21,6 +21,7 @@ Each phase must produce testable deliverables. No phase silently expands the app
 ## Phase 2 — Device Intelligence (initial implementation merged)
 - [x] Versioned local knowledge schema and bundled baseline.
 - [x] Exact device/ROM profile matching with ambiguity handling.
+- [x] Reject duplicate profile IDs inside a knowledge pack; preserve ambiguity across independent packs.
 - [x] Package classifications, provenance, compatibility, confidence, and risk.
 - [x] Dependency/service relationship signals.
 - [x] Explainable non-executable plan generation.
