@@ -280,12 +280,13 @@ fn json_tool_result<T: Serialize>(value: &T) -> CallToolResult {
 }
 
 fn configured_repository_runtime() -> Result<RepositoryRuntimeConfig, String> {
-    let trust_database_path = env::var_os("CLEANYOURPHONE_TRUST_DATABASE")
+    let trust_database_path = match env::var_os("CLEANYOURPHONE_TRUST_DATABASE")
         .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .map(Ok)
-        .unwrap_or_else(default_trust_database_path)
-        .map_err(|error| format!("could not resolve per-user trust database path: {error}"))?;
+    {
+        Some(value) => PathBuf::from(value),
+        None => default_trust_database_path()
+            .map_err(|error| format!("could not resolve per-user trust database path: {error}"))?,
+    };
     let repository_base_url = env::var("CLEANYOURPHONE_REPOSITORY_URL")
         .map_err(|_| "CLEANYOURPHONE_REPOSITORY_URL is not configured".to_owned())?;
     Ok(RepositoryRuntimeConfig {
@@ -311,7 +312,7 @@ fn configured_adb() -> AdbClient {
 async fn main() -> Result<()> {
     // Opt-in startup refresh is deliberately fail-closed and completes before the MCP
     // protocol starts. Normal startup remains offline unless the operator sets the flag.
-    if env::var("CLEANYOURPHONE_REFRESH_ON_STARTUP").as_deref() == Ok("1") {
+    if matches!(env::var("CLEANYOURPHONE_REFRESH_ON_STARTUP").as_deref(), Ok("1")) {
         let config = configured_repository_runtime()
             .map_err(anyhow::Error::msg)?;
         let now_unix = std::time::SystemTime::now()
