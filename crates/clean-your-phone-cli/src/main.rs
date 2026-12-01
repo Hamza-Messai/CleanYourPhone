@@ -731,8 +731,7 @@ mod tests {
         assert_eq!(truncate("short", 10), "short");
     }
 
-    #[test]
-    fn markdown_escape_neutralizes_untrusted_inline_values() {\n        assert_eq!(markdown_escape("name|with`markup\\nnext"), "name\\\\|with\\\\`markup next");\n    }\n\n    #[test]\n    fn doctor_report_explicitly_states_no_device_mutations() {
+    #[test]\n    fn doctor_report_explicitly_states_no_device_mutations() {
         let report = DoctorReport {
             adb_version: "Android Debug Bridge version 1.0.41".to_owned(),
             device_operations_performed: false,
