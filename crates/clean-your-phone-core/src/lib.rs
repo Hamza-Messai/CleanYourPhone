@@ -3,12 +3,14 @@
 
 pub mod audit;
 pub mod error;
+pub mod identity;
 pub mod models;
 pub mod policy;
 pub mod ports;
 
 pub use audit::{AuditEvent, AuditEventKind, AuditRecord};
 pub use error::CleanYourPhoneError;
+pub use identity::{IdentityError, LocalOperator, LocalOperatorId, LocalOperatorSession, SessionId};
 pub use models::{
     AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, DeviceConnectionState,
     DeviceId, PackageName, PackageOrigin,
