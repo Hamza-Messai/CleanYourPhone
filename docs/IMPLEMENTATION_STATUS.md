@@ -19,12 +19,13 @@ Updated: 2026-12-01
 ### Phase 2 — Device Intelligence
 - Separate `clean-your-phone-knowledge` crate; knowledge remains independent from core policy.
 - Versioned schema v1 with source metadata, trust/validation labels, compatibility scopes, package classification, confidence, risk, dependencies, service relationships, and evidence references.
-- Bundled data-only baseline and a generic exact-match device profile.
+- Bundled data-only baseline with 32 exact Google Pixel model/codename profiles sourced from the AOSP device-codename reference (static snapshot; project API floor 30).
 - Imported pack parser downgrades source trust/signature claims and normalizes nested profile/package evidence provenance to the pack source/version; pack/source/version metadata, evidence identifiers, dependency lists, and compatibility/service values receive bounded validation. This is schema/provenance hygiene, not cryptographic source authentication.
 - Deterministic exact profile matching with explicit ambiguity; supplied facts that conflict with constrained profile identifiers reject the candidate, and manufacturer-only matches are insufficient.
 - Knowledge-pack validation rejects duplicate profile identifiers within a single pack while still surfacing equal matches across separate sources as ambiguity.
 - Package resolution that excludes incompatible records, skips invalid/revoked sources, preserves contradictory classification/risk records, and binds evidence provenance to the actual pack source.
 - Read-only package analysis with conservative candidate rules, system/unknown-origin exclusion, dependency and service-consumer protection; proposals require complete reviewed dependency coverage for the entire selected inventory.
+- Dependency-graph and service-topology completeness are separate assertions; either missing/incomplete graph coverage blocks candidate generation. Known service consumers protect their provider.
 - Non-executable cleanup proposal generation with exact targets, evidence, risk/confidence, preconditions, and approval-required policy decisions.
 - Shared application analysis workflow used by CLI and MCP.
 - CLI `analyze --serial` and MCP `analyze_device_packages`.
@@ -48,7 +49,7 @@ Updated: 2026-12-01
 - Unified local APK input inventory and manifest analysis for a single `.apk`, an `.apks` archive, or a recursive split-APK directory via `apk-import-inspect` and `apk-import-analyze`. Directory discovery is deterministic and bounded (16 levels, 16,384 visited entries, 4,096 APKs, 1 GiB per APK, 4 GiB total); symbolic links are rejected. Standalone and directory APKs are inspected in place; APK Set entries reuse the existing bounded one-at-a-time temporary extraction path. Package/version identity mismatches are surfaced against Base (or Standalone) metadata. No APK code execution, device access, or network.
 - Consolidated `apk-report` command gathers local metadata, requested permissions with the existing permission sensitivity/domain rules, features, signature verification, explicit application-level security declarations, component inventory, explicit exported-component exposure observations, SDK compatibility observations, and tracker indicators into Markdown, JSON, or a self-contained offline HTML document. HTML output escapes untrusted APK-derived values and includes responsive, print-friendly styling without external assets or scripts. Component findings preserve unknown exported state and distinguish component-level permission declarations; application-level permission inheritance and runtime reachability are not evaluated. APK-only permission grant state remains unknown; the report does not infer runtime access. Reports can be saved to a user-selected local path and intentionally omit the source APK path.
 
-### Phase 4 — Safe Execution and Recovery (foundation only)
+### Phase 4 — Safe Execution and Recovery (foundation only; no production providers, persistence, or executor)
 - Process-local approval records bound to the SHA-256 digest of the complete serialized cleanup plan, explicitly selected device, local operator ID, and session ID.
 - Bounded approval registry (default maximum 1,024 records; configurable non-zero capacity), shared by cloned handles, with no automatic eviction.
 - Approval recording and validation use the session registry owned by the same `PlanApprovalService`; callers cannot inject an alternate registry per operation. Cloned approval-service handles share both approval and session state.
@@ -81,7 +82,7 @@ Updated: 2026-12-01
 - Approval registry capacity management across process restarts; current limits apply only to one in-memory service instance.
 - Reversible disable/enable, approved permission changes, uninstall-for-user, bounded batching, verification, snapshots, or recovery.
 - Broader reviewed tracker/ad/analytics signature coverage and complete permission-rule coverage.
-- Knowledge repository networking, signature verification/key management, source activation/update UI, or community pack import command.
+- Knowledge repository networking, cryptographic signature verification, pinned-key management/rotation, signed revocation, source activation, or community pack import command.
 - GUI.
 
 ## Preflight and audit regression coverage
