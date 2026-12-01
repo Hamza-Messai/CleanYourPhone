@@ -1030,6 +1030,7 @@ impl SqliteTrustStore {
              ORDER BY h.id DESC",params![source_id,pack_id,current_version,current_digest],|row|Ok((row.get(0)?,row.get(1)?))
         ).optional()?;
         let (version,digest)=candidate.ok_or(TrustStoreError::KnowledgePackNotFound)?;
+        drop(db);
         // Activation replaces the current pointer and records its prior version atomically.
         self.activate_community_pack(source_id,pack_id,&version,&digest,now_unix,client_version)?;
         let db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
