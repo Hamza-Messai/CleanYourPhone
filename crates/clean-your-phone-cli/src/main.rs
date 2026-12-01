@@ -33,7 +33,7 @@ struct Cli {
 enum Commands {
     /// Explicitly refresh signed repository trust metadata using the pinned production root.
     RepositoryRefresh {
-        /// SQLite trust database path; parent directory is created with restrictive permissions where supported.
+        /// SQLite trust database path; parent is created if needed. Keep custom parent directories private; Unix database file mode is restricted.
         #[arg(long, value_name = "PATH")]
         trust_database: PathBuf,
         /// HTTPS repository origin, including an optional fixed path prefix.
