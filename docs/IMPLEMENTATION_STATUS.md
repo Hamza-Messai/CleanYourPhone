@@ -56,6 +56,8 @@ Updated: 2026-12-01
 - Approval recording is not an executable authorization token; plans remain non-executable and no device-changing backend or executor is present.
 
 ### Phase 4 — Local operator and session context foundation
+- Added a bounded process-local session lifecycle service with explicit registration, owner-scoped validation and revocation, duplicate-ID rejection, and clone-shared capacity enforcement. Expired/revoked records are not silently evicted.
+- Session registration accepts an already constructed local context; it is not an authentication provider and does not decide who may log in. Session records remain volatile and are not linked to approvals or execution.
 - Validated local operator and session identifiers (bounded ASCII allow-list; deserialization cannot bypass identifier validation).
 - Local operator labels are explicitly not authenticated accounts. Session context binds to one operator, has a bounded validity window, supports revocation in the domain model, and rejects mismatched, future, expired, or revoked sessions.
 - These primitives do not authenticate a human, issue credentials/tokens, persist sessions, or authorize approval/execution; approval records remain process-local and unchanged.

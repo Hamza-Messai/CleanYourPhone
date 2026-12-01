@@ -2,7 +2,7 @@
 
 ## Mission and active stage
 
-Develop CleanYourPhone according to the approved specifications. The active implementation stage is **Phase 4 — Safe Execution and Recovery (local identity/session model and approval foundation only; no execution path)**. The current code is read-only.
+Develop CleanYourPhone according to the approved specifications. The active implementation stage is **Phase 4 — Safe Execution and Recovery (local identity/session model, process-local session lifecycle, and approval foundation only; no execution path)**. The current code is read-only.
 
 ## Read first
 
