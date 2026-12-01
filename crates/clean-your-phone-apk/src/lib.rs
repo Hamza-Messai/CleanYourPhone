@@ -407,7 +407,7 @@ pub use signing::{ApkSignatureReport, ApkSignatureScheme, ApkSignerCertificate, 
 
 
 mod components;
-pub use components::{ApkComponent, ApkComponentError, ApkComponentInventory, AaptComponentClient, parse_component_inventory};
+pub use components::{ApkApplicationConfig, ApkComponent, ApkComponentError, ApkComponentInventory, AaptComponentClient, parse_component_inventory};
 
 
 mod sdk;

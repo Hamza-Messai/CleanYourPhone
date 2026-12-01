@@ -17,8 +17,21 @@ pub struct ApkComponent {
     pub permission: Option<String>,
     pub has_intent_filter: bool,
 }
+/// Explicit application-level manifest security declarations. Missing values remain unknown.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-pub struct ApkComponentInventory { pub components: Vec<ApkComponent> }
+pub struct ApkApplicationConfig {
+    pub debuggable: Option<bool>,
+    pub allow_backup: Option<bool>,
+    pub uses_cleartext_traffic: Option<bool>,
+    pub test_only: Option<bool>,
+    pub request_legacy_external_storage: Option<bool>,
+    pub network_security_config: Option<String>,
+}
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ApkComponentInventory {
+    pub components: Vec<ApkComponent>,
+    pub application: ApkApplicationConfig,
+}
 
 #[derive(Debug)]
 pub enum ApkComponentError {
@@ -71,6 +84,19 @@ pub fn parse_component_inventory(input: &str) -> Result<ApkComponentInventory, A
         let value = &value[..end];
         (value.len() <= MAX_ATTRIBUTE_VALUE).then(|| value.to_owned())
     }
+    fn raw_attribute_value(line: &str, attribute: &str) -> Option<String> {
+        let start = line.find(attribute)? + attribute.len();
+        let rest = line[start..].split_once('=')?.1.trim();
+        if let Some(typed) = rest.strip_prefix("(type ") {
+            let (type_id, value) = typed.split_once(')')?;
+            let value = value.split_whitespace().next()?;
+            return Some(format!("type {type_id}: {value}"));
+        }
+        let value = if let Some(quoted) = rest.strip_prefix('"') {
+            quoted.split('"').next()?
+        } else { rest.split_whitespace().next()? };
+        (!value.is_empty() && value.len() <= MAX_ATTRIBUTE_VALUE).then(|| value.to_owned())
+    }
     fn typed_bool(line: &str, attribute: &str) -> Option<bool> {
         let start = line.find(attribute)? + attribute.len();
         let rest = &line[start..];
@@ -84,13 +110,16 @@ pub fn parse_component_inventory(input: &str) -> Result<ApkComponentInventory, A
     }
 
     let mut inventory = ApkComponentInventory::default();
+    let mut application_indent: Option<usize> = None;
     let mut pending: Option<Pending> = None;
     for line in input.lines() {
         let trimmed = line.trim_start();
         let indent = line.len() - trimmed.len();
         if let Some(element) = trimmed.strip_prefix("E: ") {
             let kind = element.split_whitespace().next().unwrap_or_default();
-            if matches!(kind, "activity" | "activity-alias" | "service" | "receiver" | "provider") {
+            if kind == "application" {
+                application_indent = Some(indent);
+            } else if matches!(kind, "activity" | "activity-alias" | "service" | "receiver" | "provider") {
                 if pending.as_ref().is_some_and(|current| indent <= current.indent) {
                     finish(pending.take(), &mut inventory.components)?;
                 }
@@ -105,6 +134,22 @@ pub fn parse_component_inventory(input: &str) -> Result<ApkComponentInventory, A
                 }
             }
             continue;
+        }
+        if trimmed.starts_with("A: ") && application_indent.is_some_and(|app| indent == app + 2) {
+            let config = &mut inventory.application;
+            if trimmed.contains("android:debuggable") {
+                config.debuggable = typed_bool(trimmed, "android:debuggable");
+            } else if trimmed.contains("android:allowBackup") {
+                config.allow_backup = typed_bool(trimmed, "android:allowBackup");
+            } else if trimmed.contains("android:usesCleartextTraffic") {
+                config.uses_cleartext_traffic = typed_bool(trimmed, "android:usesCleartextTraffic");
+            } else if trimmed.contains("android:testOnly") {
+                config.test_only = typed_bool(trimmed, "android:testOnly");
+            } else if trimmed.contains("android:requestLegacyExternalStorage") {
+                config.request_legacy_external_storage = typed_bool(trimmed, "android:requestLegacyExternalStorage");
+            } else if trimmed.contains("android:networkSecurityConfig") {
+                config.network_security_config = raw_attribute_value(trimmed, "android:networkSecurityConfig");
+            }
         }
         let Some(current) = pending.as_mut() else { continue };
         if indent <= current.indent || !trimmed.starts_with("A: ") { continue; }
@@ -183,6 +228,10 @@ mod tests {
     use super::*;
     const TREE: &str = concat!(
         "E: manifest (line=2)\n", "  E: application (line=8)\n",
+        "    A: android:debuggable(0x0101000f)=(type 0x12)0xffffffff\n",
+        "    A: android:allowBackup(0x01010280)=(type 0x12)0x00000001\n",
+        "    A: android:usesCleartextTraffic(0x010104ec)=(type 0x12)0x00000000\n",
+        "    A: android:networkSecurityConfig(0x01010527)=(type 0x01)0x7f120001\n",
         "    E: activity (line=10)\n",
         "      A: android:name(0x01010003)=\"com.example.MainActivity\" (Raw: \"com.example.MainActivity\")\n",
         "      A: android:exported(0x01010010)=(type 0x12)0xffffffff\n",
@@ -207,12 +256,22 @@ mod tests {
         assert_eq!(inventory.components[2].exported, None);
         assert!(inventory.components[2].has_intent_filter);
         assert_eq!(inventory.components[3].exported, Some(false));
+        assert_eq!(inventory.application.debuggable, Some(true));
+        assert_eq!(inventory.application.allow_backup, Some(true));
+        assert_eq!(inventory.application.uses_cleartext_traffic, Some(false));
+        assert_eq!(inventory.application.network_security_config.as_deref(), Some("type 0x01: 0x7f120001"));
     }
     #[test]
     fn preserves_missing_values_and_ignores_unrelated_elements() {
         let inventory = parse_component_inventory("E: manifest\n  E: application\n    E: meta-data\n      A: android:name=\"meta\"\n");
         assert_eq!(inventory.unwrap(), ApkComponentInventory::default());
     }
+    #[test]
+    fn preserves_unknown_application_attributes_without_inference() {
+        let inventory = parse_component_inventory("E: manifest\n  E: application\n").unwrap();
+        assert_eq!(inventory.application, ApkApplicationConfig::default());
+    }
+
     #[test]
     fn rejects_excessive_component_count() {
         let mut input = String::new();

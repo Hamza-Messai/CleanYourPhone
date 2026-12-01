@@ -695,6 +695,20 @@ fn render_apk_audit_markdown(report: &ApkAuditReport) -> String {
     }
     output.push_str("\nSensitivity labels describe declared capability exposure only. APK-only analysis cannot determine runtime grant state or actual permission use.\n");
 
+    output.push_str("\n## Application security declarations\n\n");
+    let application = &report.components.application;
+    for (label, value) in [
+        ("Debuggable", application.debuggable),
+        ("Allow backup", application.allow_backup),
+        ("Uses cleartext traffic", application.uses_cleartext_traffic),
+        ("Test-only", application.test_only),
+        ("Requests legacy external storage", application.request_legacy_external_storage),
+    ] {
+        output.push_str(&format!("- {}: {}\n", label, value.map(|flag| flag.to_string()).unwrap_or_else(|| "unknown (not explicitly declared)".to_owned())));
+    }
+    output.push_str(&format!("- Network security config: {}\n", application.network_security_config.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown (not explicitly declared)".to_owned())));
+    output.push_str("\nThese are explicit declarations only. Missing attributes remain unknown; platform defaults and effective runtime policy are not inferred.\n");
+
     output.push_str("\n## Declared features\n\n");
     if metadata.features.is_empty() {
         output.push_str("- None reported\n");
@@ -885,6 +899,19 @@ footer{margin-top:2rem;color:GrayText;font-size:.9rem}
         output.push_str("</tbody></table>");
     }
     output.push_str("<p class=\"muted\">Sensitivity labels describe declared capabilities, not runtime grants or proof of actual access.</p></section>\n");
+
+    output.push_str("<section><h2>Application security declarations</h2><div class=\"grid\">");
+    for (label, value) in [
+        ("Debuggable", report.components.application.debuggable),
+        ("Allow backup", report.components.application.allow_backup),
+        ("Uses cleartext traffic", report.components.application.uses_cleartext_traffic),
+        ("Test-only", report.components.application.test_only),
+        ("Requests legacy external storage", report.components.application.request_legacy_external_storage),
+    ] {
+        output.push_str(&format!("<div class=\"metric\"><strong>{}</strong>{}</div>", html_escape(label), value.map(|flag| flag.to_string()).unwrap_or_else(|| "Unknown (not explicitly declared)".to_owned())));
+    }
+    output.push_str(&format!("<div class=\"metric\"><strong>Network security config</strong>{}</div>", report.components.application.network_security_config.as_deref().map(html_escape).unwrap_or_else(|| "Unknown (not explicitly declared)".to_owned())));
+    output.push_str("</div><p class=\"muted\">Explicit declarations only. Missing attributes remain unknown; Android defaults and effective runtime policy are not inferred.</p></section>\n");
 
     output.push_str("<section><h2>Declared hardware and software features</h2>");
     if metadata.features.is_empty() {
@@ -1183,7 +1210,14 @@ fn print_apk_features(features: &[ApkFeature]) {
 }
 
 fn print_apk_components(inventory: &ApkComponentInventory) {
-    println!("APK MANIFEST COMPONENTS ({})", inventory.components.len());
+    println!("APPLICATION SECURITY DECLARATIONS");
+    println!("  Debuggable: {}", inventory.application.debuggable.map(|v| v.to_string()).unwrap_or_else(|| "unknown / not declared".into()));
+    println!("  Allow backup: {}", inventory.application.allow_backup.map(|v| v.to_string()).unwrap_or_else(|| "unknown / not declared".into()));
+    println!("  Cleartext traffic: {}", inventory.application.uses_cleartext_traffic.map(|v| v.to_string()).unwrap_or_else(|| "unknown / not declared".into()));
+    println!("  Test-only: {}", inventory.application.test_only.map(|v| v.to_string()).unwrap_or_else(|| "unknown / not declared".into()));
+    println!("  Legacy external storage: {}", inventory.application.request_legacy_external_storage.map(|v| v.to_string()).unwrap_or_else(|| "unknown / not declared".into()));
+    print_optional("  Network security config", inventory.application.network_security_config.as_deref());
+    println!("\nAPK MANIFEST COMPONENTS ({})", inventory.components.len());
     for component in &inventory.components {
         println!("\n{}: {}", component.kind, component.name);
         println!("  Exported: {}", component.exported.map(|value| value.to_string()).unwrap_or_else(|| "unknown / not declared".to_owned()));
