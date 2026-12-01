@@ -293,9 +293,9 @@ impl SqliteTrustStore {
             params![origin,path],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))
         ).optional()?;
         let Some((etag,body,body_sha256,binding_sha256,sequence,expires_at))=row else { return Ok(None); };
+        if now_unix>=to_u64(expires_at)? { return Ok(None); }
         if body.is_empty() || body.len()>MAX_CACHED_REPOSITORY_RESPONSE_BYTES || sha256(&body)!=body_sha256
-            || etag.is_empty() || etag.len()>MAX_CACHED_ETAG_BYTES || etag.bytes().any(|b|b.is_ascii_control())
-            || now_unix>=to_u64(expires_at)? {
+            || etag.is_empty() || etag.len()>MAX_CACHED_ETAG_BYTES || etag.bytes().any(|b|b.is_ascii_control()) {
             return Err(TrustStoreError::InvalidCachedRepositoryResponse);
         }
         Ok(Some(CachedRepositoryResponse{etag,body,body_sha256,binding_sha256,sequence:to_u64(sequence)?,expires_at_unix:to_u64(expires_at)?}))
