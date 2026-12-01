@@ -56,7 +56,7 @@ The trust store schema migrates from versions 1 and 2 to version 3. Root-signed 
 - The bundled baseline contains 32 exact Google Pixel model/codename profiles based on the AOSP reference, constrained to the project's Android API 30+ analysis floor.
 - The bundled package catalog remains intentionally small. It must not be expanded with speculative OEM/system-package classifications or guessed dependency/service edges.
 - The parser validates schema and normalizes provenance; cryptographic verification is provided separately by the signed knowledge verifier and durable trust store.
-- Pinned public roots, delegated release-key rotation, key revocation, and root-signed source revocation statements are implemented as verification/storage primitives. Production root provisioning and revocation snapshot freshness are not yet implemented.
+- Pinned public roots, delegated release-key rotation, key revocation, and root-signed source revocation statements are implemented as verification/storage primitives. Production root provisioning and remote snapshot retrieval/automatic refresh are not yet implemented. Locally, signed snapshot verification, monotonic sequence persistence, and the maximum 24-hour freshness gate are implemented.
 - No network repository client or automatic source activation service is implemented. Read `docs/SIGNED_KNOWLEDGE_REPOSITORY.md` for the protocol and remaining gates.
 - No package catalog from F-Droid is currently imported or treated as system-package knowledge.
 - All external source content remains advisory evidence. The central Rust safety policy remains the sole authority for action eligibility.
