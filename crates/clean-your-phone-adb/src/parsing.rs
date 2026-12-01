@@ -290,11 +290,11 @@ mod tests {
     fn parses_appops_modes_and_preserves_unknown_values_without_metadata() {
         let input = concat!(
             "CAMERA: allow; time=+2h3m12s ago\n",
-            "READ_CONTACTS: ignore; rejectTime=+1m ago\\n",
-            "NEW_PLATFORM_OP: custom_mode; duration=120ms\\n",
-            "Uid mode: foreground\\n",
-            "No operations.\\n",
-            "not an operation\\n",
+            "READ_CONTACTS: ignore; rejectTime=+1m ago\n",
+            "NEW_PLATFORM_OP: custom_mode; duration=120ms\n",
+            "Uid mode: foreground\n",
+            "No operations.\n",
+            "not an operation\n",
         );
         let ops = parse_package_app_ops(input).unwrap();
         assert_eq!(ops.len(), 3);
