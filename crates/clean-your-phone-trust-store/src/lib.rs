@@ -16,7 +16,11 @@ pub enum TrustStoreError {
     #[error("signature verification error: {0}")] Verification(#[from] SignatureError),
     #[error("unsupported trust store schema: {0}")] UnsupportedSchema(i64),
     #[error("persisted trust state is invalid")] InvalidState,
-    #[error("knowledge source is revoked at or before this sequence")] SourceRevoked,\n    #[error("revocation snapshot sequence did not advance")] SnapshotRollback,\n    #[error("no verified revocation snapshot is available")] MissingSnapshot,\n    #[error("verified revocation snapshot is stale or expired")] StaleSnapshot,\n    #[error("snapshot conflicts with an existing source revocation")] SnapshotConflict,
+    #[error("knowledge source is revoked at or before this sequence")] SourceRevoked,
+    #[error("revocation snapshot sequence did not advance")] SnapshotRollback,
+    #[error("no verified revocation snapshot is available")] MissingSnapshot,
+    #[error("verified revocation snapshot is stale or expired")] StaleSnapshot,
+    #[error("snapshot conflicts with an existing source revocation")] SnapshotConflict,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
