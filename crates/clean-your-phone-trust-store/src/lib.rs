@@ -232,12 +232,11 @@ impl SqliteTrustStore {
             "SELECT sequence,issued_at FROM revocation_snapshot_state WHERE singleton=1",
             [], |row| Ok((row.get(0)?, row.get(1)?))
         ).optional()?;
-        if previous.map(|(sequence, issued)| {
-            to_u64(sequence).map(|sequence_rollback| {
-                sequence_rollback || to_u64(issued).map(|issued| snapshot.issued_at_unix <= issued).unwrap_or(true)
-            }).unwrap_or(true)
-        }).unwrap_or(false) {
-            return Err(TrustStoreError::SnapshotRollback);
+        if let Some((sequence, issued)) = previous {
+            if snapshot.sequence <= to_u64(sequence)?
+                || snapshot.issued_at_unix <= to_u64(issued)? {
+                return Err(TrustStoreError::SnapshotRollback);
+            }
         }
         for statement in &snapshot.statements {
             let digest = sha256(&statement.signing_bytes()?);
