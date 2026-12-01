@@ -18,6 +18,10 @@ A `304 Not Modified` is accepted only if the exact cached bytes are present, une
 GET requests retry at most three attempts for connection/time-out failures and HTTP 408, 429, 500, 502, 503, or 504 responses, with short bounded exponential delays. Redirects, other HTTP errors, malformed metadata, size-limit failures, digest mismatches, and trust failures are not retried. No retry is performed for payload writes because this client performs only GET requests. There is no background scheduler or automatic activation.
 
 
+## Root-key rotation distribution
+
+The client can fetch a bounded JSON array of up to 64 `RootRotationStatement` values (256 KiB maximum) from a configured relative HTTPS endpoint. An empty array is a valid no-op. The trust store accepts exact previously recorded statements idempotently only when the parsed statement and its signing-byte SHA-256 both match the durable record; conflicting content at an already used effective sequence fails closed. New statements are committed one at a time. If a later statement fails, the already accepted prefix remains durable, and the next response may safely repeat the complete chain because exact prior entries are idempotent. Every new transition still requires a valid signature from the currently active outgoing root. This feed cannot recover a lost or compromised sole root and is not a substitute for an independently authenticated root-recovery channel.
+
 ## Signed repository index discovery
 
 The client can retrieve a root-signed `SignedKnowledgeRepositoryIndex`. Its canonical, domain-separated Ed25519 signature binds the root key ID, monotonic index sequence, issue/expiry times, and an ordered list of entries. The format rejects unknown JSON fields, duplicate or unsorted source/pack identities, unsafe relative manifest paths, malformed versions/digests, empty indexes, and more than 4,096 entries. Index validity is limited to 24 hours.
