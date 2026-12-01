@@ -33,16 +33,14 @@ cargo run -p clean-your-phone -- analyze --serial <DEVICE_SERIAL>
 
 خادم MCP يوفر أدوات `inspect_package_permissions` و`inspect_package_app_ops` و`analyze_device_packages` للنتيجة نفسها عبر خدمات التطبيق المشتركة. المعرفة المضمنة أولية ومحافظة؛ الحزم المجهولة أو المتعارضة لا تصبح مرشحة للتنظيف.
 
-يمكن فحص صلاحيات حزمة محددة بأمر قراءة فقط:
+يمكن فحص صلاحيات حزمة محددة بأوامر قراءة فقط:
 
 ```sh
 cargo run -p clean-your-phone -- permissions --serial <DEVICE_SERIAL> --package <PACKAGE_NAME>
 cargo run -p clean-your-phone -- appops --serial <DEVICE_SERIAL> --package <PACKAGE_NAME>
-cargo run -p clean-your-phone -- apk-metadata --apk <LOCAL_APK_PATH> --aapt-path <AAPT_PATH>
-cargo run -p clean-your-phone -- apk-signature --apk <LOCAL_APK_PATH> --apksigner-path <APKSIGNER_PATH>
 ```
 
-يعرض الصلاحيات المطلوبة وحالة المنح التي أبلغ عنها Android مع تصنيف محلي للحساسية. وجود الصلاحية أو منحها لا يثبت أن التطبيق استخدمها أو أرسل بيانات.
+يعرض فحص الصلاحيات حالة الطلب والمنح التي أبلغ عنها Android مع تصنيف محلي للحساسية. توسعت القواعد لتشمل أنواعًا إضافية من الرسائل وسجل المكالمات والبلوتوث والأجهزة القريبة وصلاحيات الوصول الخاص مثل النوافذ العائمة وإحصاءات الاستخدام وخدمات Accessibility. هذه القواعد ليست قاعدة بيانات شاملة لكل صلاحيات Android؛ الصلاحيات غير المعروفة تبقى غير مصنفة. وجود الصلاحية أو منحها لا يثبت أن التطبيق استخدمها أو أرسل بيانات، كما أن صلاحيات الوصول الخاص لا تعني أن المستخدم فعّلها فعليًا.
 
 يمكن قراءة أوضاع AppOps الخاصة بالحزمة بالأمر `appops`، وهو استعلام قراءة فقط يحافظ على قيم Android غير المعروفة دون تفسيرها كدليل على استخدام فعلي. أوضاع AppOps تصف سياسة النظام ولا تثبت الوصول إلى البيانات.
 
