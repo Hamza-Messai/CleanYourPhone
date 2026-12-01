@@ -3,8 +3,6 @@
 //! This module never performs a device mutation. Its evidence is process-local and is not an
 //! authorization token; callers must validate the trusted approval immediately before use.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use clean_your_phone_core::{
     AndroidDevice, AndroidDeviceInfo, AndroidPackage, CleanYourPhoneError, DeviceBackend,
     DeviceConnectionState, DeviceId, PackageName,
@@ -158,7 +156,10 @@ fn validate_approval_binding(
     approval: &PlanApprovalRecord,
     now_unix_ms: u64,
 ) -> Result<String, DevicePreflightError> {
-    if plan.is_executable || plan.items.is_empty() || plan.plan_id.trim().is_empty() {
+    if plan.is_executable || plan.items.is_empty() || plan.plan_id.trim().is_empty()
+        || plan.created_at_unix_ms > approval.approved_at_unix_ms
+        || approval.expires_at_unix_ms <= approval.approved_at_unix_ms
+    {
         return Err(DevicePreflightError::InvalidPlan);
     }
     if approval.status == ApprovalStatus::Invalidated {
@@ -212,9 +213,13 @@ async fn read_current_state<B: DeviceBackend>(
 
     let inventory = backend.list_packages(&plan.device_id).await.map_err(backend_error)?;
     let mut observations = Vec::with_capacity(plan.items.len());
+    let mut targets = std::collections::BTreeSet::new();
     for item in &plan.items {
         let package_name = PackageName::new(item.package_name.clone())
             .map_err(|_| DevicePreflightError::InvalidPlan)?;
+        if !targets.insert(package_name.as_str().to_owned()) {
+            return Err(DevicePreflightError::InvalidPlan);
+        }
         let matches: Vec<_> = inventory.iter()
             .filter(|package| package.package_name == package_name.as_str())
             .collect();
@@ -244,17 +249,12 @@ fn backend_error(error: CleanYourPhoneError) -> DevicePreflightError {
     DevicePreflightError::Backend(error.to_string())
 }
 
-fn current_unix_time_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default()
-        .as_millis().try_into().unwrap_or(u64::MAX)
-}
-
 #[cfg(test)]
 mod tests {
     use async_trait::async_trait;
     use clean_your_phone_core::{
-        AndroidAppOp, AndroidPermission, AuditEvent, AuditRecord, DeviceConnectionState,
-        LocalOperatorId, PackageOrigin, PolicyDecision, RequestedOperation, SafetyPolicy, SessionId,
+        AndroidAppOp, AndroidPermission, DeviceConnectionState, LocalOperatorId, PackageOrigin,
+        RequestedOperation, SafetyPolicy, SessionId,
     };
     use clean_your_phone_knowledge::{PackageClassification, PackageRisk};
 
