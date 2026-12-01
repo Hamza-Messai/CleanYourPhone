@@ -115,6 +115,15 @@ fn classify(name: &str) -> (PermissionDomain, PermissionSensitivity, &'static st
             (D::NearbyDevices, S::Moderate, "Can use local wireless or proximity capabilities, subject to Android version and permission behavior."),
         "android.permission.GET_ACCOUNTS" =>
             (D::Other, S::Elevated, "Can access account-related information when granted, subject to OS restrictions."),
+        "android.permission.ACCESS_ADSERVICES_AD_ID" |
+        "android.permission.ACCESS_ADSERVICES_ATTRIBUTION" |
+        "android.permission.ACCESS_ADSERVICES_TOPICS" |
+        "android.permission.ACCESS_ADSERVICES_CUSTOM_AUDIENCE" =>
+            (D::Other, S::Elevated, "Can access advertising measurement or privacy-sandbox signals, subject to platform and user controls."),
+        "android.permission.UWB_RANGING" =>
+            (D::NearbyDevices, S::Elevated, "Can perform ultra-wideband ranging with nearby devices when platform and hardware support it."),
+        "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" =>
+            (D::BackgroundExecution, S::Elevated, "Can request exemption from battery optimizations; the request does not itself grant the exemption."),
         "android.permission.SYSTEM_ALERT_WINDOW" =>
             (D::DeviceControl, S::Elevated, "Can request permission to draw overlays over other apps; this is a special app access setting."),
         "android.permission.REQUEST_INSTALL_PACKAGES" |
@@ -136,6 +145,16 @@ fn classify(name: &str) -> (PermissionDomain, PermissionSensitivity, &'static st
             (D::Network, S::Low, "Can observe network connectivity state."),
         "android.permission.WAKE_LOCK" | "android.permission.VIBRATE" |
         "android.permission.RECEIVE_BOOT_COMPLETED" | "android.permission.FOREGROUND_SERVICE" |
+        "android.permission.FOREGROUND_SERVICE_DATA_SYNC" |
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" |
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" |
+        "android.permission.FOREGROUND_SERVICE_CAMERA" |
+        "android.permission.FOREGROUND_SERVICE_MICROPHONE" |
+        "android.permission.FOREGROUND_SERVICE_LOCATION" |
+        "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" |
+        "android.permission.FOREGROUND_SERVICE_HEALTH" |
+        "android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" |
+        "android.permission.FOREGROUND_SERVICE_SPECIAL_USE" |
         "android.permission.MODIFY_AUDIO_SETTINGS" | "android.permission.FLASHLIGHT" =>
             (D::DeviceControl, S::Low, "Provides a device or background-execution capability with limited direct personal-data exposure."),
         _ => (D::Other, S::Unclassified, "No built-in sensitivity rule is available; review permission and OS behavior."),
@@ -207,6 +226,46 @@ mod tests {
             "android.permission.NEARBY_WIFI_DEVICES",
         ] {
             assert_eq!(assess(permission).domain, PermissionDomain::NearbyDevices, "{permission}");
+        }
+    }
+
+    #[test]
+    fn classifies_privacy_sandbox_and_uwb_capabilities() {
+        for permission in [
+            "android.permission.ACCESS_ADSERVICES_AD_ID",
+            "android.permission.ACCESS_ADSERVICES_ATTRIBUTION",
+            "android.permission.ACCESS_ADSERVICES_TOPICS",
+            "android.permission.ACCESS_ADSERVICES_CUSTOM_AUDIENCE",
+        ] {
+            let finding = assess(permission);
+            assert_eq!(finding.sensitivity, PermissionSensitivity::Elevated, "{permission}");
+        }
+        let uwb = assess("android.permission.UWB_RANGING");
+        assert_eq!(uwb.domain, PermissionDomain::NearbyDevices);
+        assert_eq!(uwb.sensitivity, PermissionSensitivity::Elevated);
+    }
+
+    #[test]
+    fn distinguishes_battery_optimization_requests_from_granted_exemptions() {
+        let finding = assess("android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS");
+        assert_eq!(finding.domain, PermissionDomain::BackgroundExecution);
+        assert_eq!(finding.sensitivity, PermissionSensitivity::Elevated);
+        assert!(finding.explanation.contains("does not itself grant"));
+    }
+
+    #[test]
+    fn recognizes_typed_foreground_service_declarations() {
+        for permission in [
+            "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+            "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
+            "android.permission.FOREGROUND_SERVICE_CAMERA",
+            "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+            "android.permission.FOREGROUND_SERVICE_LOCATION",
+            "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
+            "android.permission.FOREGROUND_SERVICE_HEALTH",
+            "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+        ] {
+            assert_eq!(assess(permission).sensitivity, PermissionSensitivity::Low, "{permission}");
         }
     }
 

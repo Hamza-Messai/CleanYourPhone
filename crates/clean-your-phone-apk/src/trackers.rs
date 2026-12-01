@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// Increment when the bundled signature catalog changes.
-pub const TRACKER_CATALOG_VERSION: &str = "1.1.0";
+pub const TRACKER_CATALOG_VERSION: &str = "1.2.0";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -122,6 +122,31 @@ const SIGNATURES: &[SignatureRule] = &[
         category: TrackerCategory::Advertising,
         confidence: 95,
         components: &["com.chartboost.sdk.CBImpressionActivity"],
+    },
+    // Exact Android manifest entry points used by common ad SDK integrations.
+    SignatureRule {
+        id: "ironsource",
+        name: "ironSource",
+        category: TrackerCategory::Advertising,
+        confidence: 90,
+        components: &["com.ironsource.sdk.controller.ControllerActivity"],
+    },
+    SignatureRule {
+        id: "pangle",
+        name: "Pangle",
+        category: TrackerCategory::Advertising,
+        confidence: 90,
+        components: &[
+            "com.bytedance.sdk.openadsdk.activity.TTFullScreenVideoActivity",
+            "com.bytedance.sdk.openadsdk.activity.TTRewardVideoActivity",
+        ],
+    },
+    SignatureRule {
+        id: "inmobi",
+        name: "InMobi",
+        category: TrackerCategory::Advertising,
+        confidence: 90,
+        components: &["com.inmobi.ads.rendering.InMobiAdActivity"],
     },
     // Activity and provider documented by Unity Grow's Liftoff/Vungle Android integration guide.
     SignatureRule {
@@ -254,7 +279,7 @@ mod tests {
             ],
         };
         let result = analyze_trackers(&metadata("org.example.app"), &inventory);
-        assert_eq!(result.catalog_version, "1.1.0");
+        assert_eq!(result.catalog_version, "1.2.0");
         assert_eq!(result.matches.len(), 2);
         let chartboost = result.matches.iter().find(|item| item.signature_id == "chartboost").unwrap();
         assert_eq!(chartboost.category, TrackerCategory::Advertising);
@@ -262,6 +287,23 @@ mod tests {
         let liftoff = result.matches.iter().find(|item| item.signature_id == "liftoff-monetize-vungle").unwrap();
         assert_eq!(liftoff.category, TrackerCategory::Advertising);
         assert_eq!(liftoff.evidence.len(), 2);
+    }
+
+    #[test]
+    fn detects_additional_exact_ad_network_manifest_markers() {
+        let inventory = ApkComponentInventory {
+            components: vec![
+                component("com.ironsource.sdk.controller.ControllerActivity", "activity"),
+                component("com.bytedance.sdk.openadsdk.activity.TTFullScreenVideoActivity", "activity"),
+                component("com.inmobi.ads.rendering.InMobiAdActivity", "activity"),
+            ],
+        };
+        let result = analyze_trackers(&metadata("org.example.app"), &inventory);
+        assert_eq!(result.catalog_version, "1.2.0");
+        assert_eq!(result.matches.len(), 3);
+        for id in ["ironsource", "pangle", "inmobi"] {
+            assert!(result.matches.iter().any(|item| item.signature_id == id), "{id}");
+        }
     }
 
     #[test]
