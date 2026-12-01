@@ -14,7 +14,7 @@ Updated: 2026-12-01 (PR #70 and #71 merged; PR #72 adds exact-plan confirmation 
 - Authenticated-principal evidence is bound to the SHA-256 digest of the exact authentication challenge nonce and is rejected when presented for another challenge, even if the visible correlation ID/operator/time fields match.
 - Human-confirmation receipts retain and validate the exact confirmation nonce, preventing replay against a newly issued challenge with identical visible fields.
 - The complete serialized cleanup-plan digest and selected device remain bound to the confirmation challenge; the plan digest also commits to the proposed operation list.
-- PR #72 adds an immutable `TrustedConfirmationView` bound to the plan digest and selected device; it carries the exact plan items, proposed operations, rationale, and preconditions to the confirmation provider. A cancellation decision exits before creating an approval record.
+- PR #73 adds an immutable `TrustedConfirmationView` bound to the plan digest and selected device; it carries the exact plan items, proposed operations, rationale, and preconditions to the confirmation provider. A cancellation decision exits before creating an approval record.
 - **Still not implemented:** production Windows/macOS/Linux authentication adapters, an actual trusted app-owned confirmation window, window-close integration, durable challenge consumption across restart, and authenticated reviewer identity. Test providers remain test-only. Test providers remain test-only. Gate B is incomplete; no approval workflow or mutation path is enabled.
 
 ## Active phase
