@@ -28,7 +28,7 @@ This policy does not claim to provide automated recovery, key escrow, or recover
 
 ## Storage and startup behavior
 
-The default trust database path is under the current user's platform data directory. Unix storage is restricted to directory mode 0700 and database mode 0600. Windows uses the current user's APPDATA directory and inherited ACLs; this implementation does not inspect or rewrite Windows ACLs. Operators using a custom path are responsible for choosing a private per-user location.
+The default trust database path is under the current user's platform data directory. The app-managed default Unix trust directory is mode 0700 and the database file is mode 0600. For a custom path, only the database file is restricted; its parent permissions are left unchanged and must be private. Windows uses the current user's APPDATA directory and inherited ACLs; this implementation does not inspect or rewrite Windows ACLs. Operators using a custom path are responsible for choosing a private per-user location.
 
 MCP startup refresh is opt-in through CLEANYOURPHONE_REFRESH_ON_STARTUP=1. If enabled, configured trust metadata refresh completes before the server begins serving; any failure prevents server startup. Normal startup remains offline. CLI refresh remains an explicit command. There is no background daemon or OS resume scheduler in this batch.
 
