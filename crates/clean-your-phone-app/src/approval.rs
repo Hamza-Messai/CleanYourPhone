@@ -48,6 +48,8 @@ pub enum ApprovalError {
     InvalidPlan,
     #[error("approval expiry must be later than its approval time")]
     InvalidExpiry,
+    #[error("cleanup plan creation time is later than the approval time")]
+    PlanCreatedAfterApproval,
     #[error("approval identifier already exists")]
     DuplicateApproval,
     #[error("approval record was not found")]
@@ -128,6 +130,9 @@ impl PlanApprovalService {
         }
         if expires_at_unix_ms <= approved_at_unix_ms {
             return Err(ApprovalError::InvalidExpiry);
+        }
+        if plan.created_at_unix_ms > approved_at_unix_ms {
+            return Err(ApprovalError::PlanCreatedAfterApproval);
         }
         let mut package_targets = BTreeSet::new();
         if plan.is_executable
@@ -289,6 +294,29 @@ mod tests {
             service.validate("approval-1", &plan, &other_device, 300),
             Err(ApprovalError::DeviceMismatch)
         );
+    }
+
+    #[test]
+    fn approval_cannot_predate_plan_creation() {
+        let service = PlanApprovalService::default();
+        let mut future_plan = plan();
+        future_plan.created_at_unix_ms = 201;
+
+        assert_eq!(
+            service.approve(&future_plan, "approval-before-plan", 200, 500),
+            Err(ApprovalError::PlanCreatedAfterApproval)
+        );
+    }
+
+    #[test]
+    fn approval_at_plan_creation_timestamp_is_valid() {
+        let service = PlanApprovalService::default();
+        let mut current_plan = plan();
+        current_plan.created_at_unix_ms = 200;
+
+        assert!(service
+            .approve(&current_plan, "approval-at-plan-time", 200, 500)
+            .is_ok());
     }
 
     #[test]
