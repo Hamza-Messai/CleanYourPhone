@@ -38,8 +38,14 @@ pub fn default_trust_database_path() -> Result<PathBuf, TrustStorageError> {
 /// Existing symlink directories are rejected. Unix directories are set to mode 0700 and the
 /// database file, when already present, to 0600. On Windows, the path is under APPDATA and
 /// relies on the user's inherited ACL; this code does not claim to harden or verify ACLs.
-pub fn prepare_trust_database_path(path: &Path) -> Result<PathBuf, TrustStorageError> {
+pub fn prepare_trust_database_path(path: &Path, restrict_parent_permissions: bool) -> Result<PathBuf, TrustStorageError> {
     let parent = path.parent().ok_or_else(|| TrustStorageError::UnsafeDirectory(path.to_path_buf()))?;
+    if restrict_parent_permissions
+        && (parent.file_name().and_then(|name| name.to_str()) != Some("trust")
+            || parent.parent().and_then(Path::file_name).and_then(|name| name.to_str()) != Some("CleanYourPhone"))
+    {
+        return Err(TrustStorageError::UnsafeDirectory(parent.to_path_buf()));
+    }
     fs::create_dir_all(parent)?;
 
     let metadata = fs::symlink_metadata(parent)?;
@@ -50,7 +56,9 @@ pub fn prepare_trust_database_path(path: &Path) -> Result<PathBuf, TrustStorageE
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
+        if restrict_parent_permissions {
+            fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
+        }
         // Create a new database file with its final private mode before SQLite opens it.
         use std::os::unix::fs::OpenOptionsExt;
         match fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path) {
@@ -93,7 +101,7 @@ mod tests {
         let db = root.join("trust.sqlite");
         fs::create_dir_all(&root).unwrap();
         fs::write(&db, b"test").unwrap();
-        prepare_trust_database_path(&db).unwrap();
+        prepare_trust_database_path(&db, true).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -112,7 +120,7 @@ mod tests {
         let link = root.join("link");
         fs::create_dir_all(&target).unwrap();
         symlink(&target, &link).unwrap();
-        assert!(matches!(prepare_trust_database_path(&link.join("trust.sqlite")), Err(TrustStorageError::UnsafeDirectory(_))));
+        assert!(matches!(prepare_trust_database_path(&link.join("trust.sqlite"), false), Err(TrustStorageError::UnsafeDirectory(_))));
         fs::remove_dir_all(root).unwrap();
     }
 
