@@ -15,6 +15,7 @@ const ROTATION_DOMAIN: &[u8] = b"CleanYourPhone release-key rotation v1\0";
 const REVOCATION_DOMAIN: &[u8] = b"CleanYourPhone key revocation v1\0";
 const SOURCE_REVOCATION_DOMAIN: &[u8] = b"CleanYourPhone source revocation v1\0";
 const REVOCATION_SNAPSHOT_DOMAIN: &[u8] = b"CleanYourPhone revocation snapshot v1\0";
+const REPOSITORY_INDEX_DOMAIN: &[u8] = b"CleanYourPhone signed repository index v1\0";
 const MAX_PACK_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Error, Clone, Eq, PartialEq)]
@@ -41,6 +42,7 @@ pub enum SignatureError {
     #[error("the final active root key cannot be revoked")] LastRootKey,
     #[error("source revocation statement is invalid")] InvalidSourceRevocation,
     #[error("revocation snapshot is invalid")] InvalidRevocationSnapshot,
+    #[error("signed repository index is invalid")] InvalidRepositoryIndex,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -386,6 +388,102 @@ fn put_field(out: &mut Vec<u8>, value: &str) -> Result<(), SignatureError> {
 }
 fn put_u32(out: &mut Vec<u8>, value: u32) { out.extend_from_slice(&value.to_be_bytes()); }
 fn valid_key_id(v: &str) -> bool { !v.is_empty() && v.len() <= 64 && v.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_')) }
+
+/// One immutable pack-manifest reference advertised by a root-signed repository index.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RepositoryIndexEntry {
+    pub source_id: String,
+    pub pack_id: String,
+    pub pack_version: String,
+    pub pack_sequence: u64,
+    pub manifest_path: String,
+    pub manifest_sha256: String,
+}
+
+impl RepositoryIndexEntry {
+    fn validate(&self) -> Result<(), SignatureError> {
+        if !valid_slug(&self.source_id) || !valid_slug(&self.pack_id)
+            || !valid_version(&self.pack_version) || self.pack_sequence == 0
+            || self.manifest_sha256.len() != 64
+            || !self.manifest_sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            || self.manifest_path.is_empty() || self.manifest_path.len() > 512
+            || self.manifest_path.starts_with('/') || self.manifest_path.contains('\\')
+            || self.manifest_path.contains('?') || self.manifest_path.contains('#')
+            || self.manifest_path.split('/').any(|part| part.is_empty() || part == "." || part == ".."
+                || !part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')))
+        {
+            return Err(SignatureError::InvalidRepositoryIndex);
+        }
+        Ok(())
+    }
+}
+
+/// Root-signed, bounded discovery document. Entries are canonicalized by source and pack ID.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignedKnowledgeRepositoryIndex {
+    pub root_key_id: String,
+    pub sequence: u64,
+    pub issued_at_unix: u64,
+    pub expires_at_unix: u64,
+    pub entries: Vec<RepositoryIndexEntry>,
+    pub signature_hex: String,
+}
+
+impl SignedKnowledgeRepositoryIndex {
+    pub fn signing_bytes(&self) -> Result<Vec<u8>, SignatureError> {
+        if !valid_key_id(&self.root_key_id) || self.sequence == 0
+            || self.issued_at_unix == 0 || self.expires_at_unix <= self.issued_at_unix
+            || self.expires_at_unix - self.issued_at_unix > 86_400
+            || self.entries.is_empty() || self.entries.len() > 4096
+        {
+            return Err(SignatureError::InvalidRepositoryIndex);
+        }
+        let mut out = REPOSITORY_INDEX_DOMAIN.to_vec();
+        put_field(&mut out, &self.root_key_id)?;
+        out.extend_from_slice(&self.sequence.to_be_bytes());
+        out.extend_from_slice(&self.issued_at_unix.to_be_bytes());
+        out.extend_from_slice(&self.expires_at_unix.to_be_bytes());
+        put_u32(&mut out, u32::try_from(self.entries.len()).map_err(|_| SignatureError::InvalidRepositoryIndex)?);
+        let mut previous: Option<(&str, &str)> = None;
+        for entry in &self.entries {
+            entry.validate()?;
+            let identity = (entry.source_id.as_str(), entry.pack_id.as_str());
+            if previous.is_some_and(|value| value >= identity) {
+                return Err(SignatureError::InvalidRepositoryIndex);
+            }
+            previous = Some(identity);
+            put_field(&mut out, &entry.source_id)?;
+            put_field(&mut out, &entry.pack_id)?;
+            put_field(&mut out, &entry.pack_version)?;
+            out.extend_from_slice(&entry.pack_sequence.to_be_bytes());
+            put_field(&mut out, &entry.manifest_path)?;
+            put_field(&mut out, &entry.manifest_sha256)?;
+        }
+        Ok(out)
+    }
+
+    /// Verify root authorization, freshness, and an optional caller-persisted anti-rollback mark.
+    /// This method is read-only; it never persists the sequence or activates listed packs.
+    pub fn verify(
+        &self,
+        keyring: &Keyring,
+        now_unix: u64,
+        highest_accepted_sequence: Option<u64>,
+    ) -> Result<(), SignatureError> {
+        if now_unix < self.issued_at_unix || now_unix >= self.expires_at_unix
+            || now_unix - self.issued_at_unix > 86_400
+            || highest_accepted_sequence.is_some_and(|n| self.sequence <= n)
+        {
+            return Err(SignatureError::InvalidRepositoryIndex);
+        }
+        let bytes = self.signing_bytes()?;
+        keyring.verify(&self.root_key_id, KeyRole::Root, self.sequence, &bytes, &self.signature_hex)
+            .map_err(|_| SignatureError::InvalidRepositoryIndex)
+    }
+}
+
 fn valid_slug(v: &str) -> bool { !v.is_empty() && v.len() <= 96 && v.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_')) }
 fn valid_version(v: &str) -> bool { let p: Vec<_> = v.split('.').collect(); p.len() == 3 && p.iter().all(|x| !x.is_empty() && x.bytes().all(|b| b.is_ascii_digit())) }
 fn compare_versions(a: &str, b: &str) -> Option<std::cmp::Ordering> {
@@ -429,6 +527,38 @@ mod tests {
         let signed=SignedKnowledgePack { manifest, signature_hex:hex(&signature.to_bytes()) };
         let keys=Keyring::new(vec![record("root-1",KeyRole::Root,&root,1),record("release-1",KeyRole::Release,&release,1)]).unwrap();
         (bytes,signed,keys,root)
+    }
+
+    #[test]
+    fn root_signed_repository_index_validates_order_paths_freshness_and_rollback() {
+        let (_, _, keys, root) = fixture();
+        let mut index = SignedKnowledgeRepositoryIndex {
+            root_key_id: "root-1".into(),
+            sequence: 7,
+            issued_at_unix: 100,
+            expires_at_unix: 900,
+            entries: vec![RepositoryIndexEntry {
+                source_id: "community".into(),
+                pack_id: "android-core".into(),
+                pack_version: "1.2.3".into(),
+                pack_sequence: 4,
+                manifest_path: "manifests/android-core-1.2.3.json".into(),
+                manifest_sha256: "a".repeat(64),
+            }],
+            signature_hex: String::new(),
+        };
+        index.signature_hex = hex(&root.sign(&index.signing_bytes().unwrap()).to_bytes());
+        assert!(index.verify(&keys, 500, Some(6)).is_ok());
+        assert_eq!(index.verify(&keys, 500, Some(7)).unwrap_err(), SignatureError::InvalidRepositoryIndex);
+        assert_eq!(index.verify(&keys, 900, None).unwrap_err(), SignatureError::InvalidRepositoryIndex);
+
+        let mut traversal = index.clone();
+        traversal.entries[0].manifest_path = "../outside.json".into();
+        assert_eq!(traversal.signing_bytes().unwrap_err(), SignatureError::InvalidRepositoryIndex);
+
+        let mut duplicate = index.clone();
+        duplicate.entries.push(duplicate.entries[0].clone());
+        assert_eq!(duplicate.signing_bytes().unwrap_err(), SignatureError::InvalidRepositoryIndex);
     }
 
     #[test]

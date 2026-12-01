@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use clean_your_phone_knowledge::{
     KeyRevocationStatement, KeyRotationStatement, SignedKnowledgePack,
-    SignedSourceRevocationSnapshot, SourceRevocationStatement, VerifiedKnowledgePack,
+    SignedSourceRevocationSnapshot, SignedKnowledgeRepositoryIndex, SourceRevocationStatement, VerifiedKnowledgePack,
 };
-use clean_your_phone_trust_store::{RevocationSnapshotStatus, SqliteTrustStore, TrustStoreError};
+use clean_your_phone_trust_store::{RepositoryIndexStatus, RevocationSnapshotStatus, SqliteTrustStore, TrustStoreError};
 
 #[derive(Clone)]
 pub struct SignedKnowledgeService {
@@ -19,6 +19,16 @@ pub struct SignedKnowledgeService {
 impl SignedKnowledgeService {
     pub fn new(store: Arc<SqliteTrustStore>) -> Self {
         Self { store }
+    }
+
+    /// Verifies and durably accepts a root-signed repository index.
+    /// This records only the index anti-rollback checkpoint; listed packs remain untrusted.
+    pub fn accept_repository_index(
+        &self,
+        index: &SignedKnowledgeRepositoryIndex,
+        now_unix: u64,
+    ) -> Result<RepositoryIndexStatus, TrustStoreError> {
+        self.store.accept_repository_index(index, now_unix)
     }
 
     /// Verifies exact pack bytes and durably records the accepted source sequence.

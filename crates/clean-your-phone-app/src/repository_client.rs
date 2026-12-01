@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 use crate::signed_knowledge::SignedKnowledgeService;
 use crate::signed_knowledge::repository_cache::{stage_payload, StagedKnowledgePayload, RepositoryCacheError, MAX_KNOWLEDGE_PAYLOAD_BYTES};
-use clean_your_phone_knowledge::{SignedKnowledgePack, SignedSourceRevocationSnapshot};
+use clean_your_phone_knowledge::{RepositoryIndexEntry, SignedKnowledgePack, SignedKnowledgeRepositoryIndex, SignedSourceRevocationSnapshot};
 use reqwest::header::{HeaderValue, ETAG, IF_NONE_MATCH};
 
 const MAX_SNAPSHOT_BYTES: usize = 2 * 1024 * 1024;
@@ -31,12 +31,21 @@ pub enum ConditionalManifestFetch {
     Modified { manifest: SignedKnowledgePack, etag: Option<String> },
 }
 
+/// Typed result for a root-verified repository discovery index.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ConditionalRepositoryIndexFetch {
+    NotModified { etag: Option<String> },
+    Modified { index: SignedKnowledgeRepositoryIndex, etag: Option<String> },
+}
+
 #[derive(Debug, Error)]
 pub enum RepositoryClientError {
     #[error("invalid repository base URL or endpoint path")]
     InvalidUrl,
     #[error("signed manifest metadata or signature encoding is invalid")]
     InvalidManifest,
+    #[error("indexed manifest does not match its signed index entry")]
+    IndexBindingMismatch,
     #[error("ETag validator is invalid or exceeds the configured limit")]
     InvalidEtag,
     #[error("HTTPS client construction failed: {0}")]
@@ -94,6 +103,57 @@ impl KnowledgeRepositoryClient {
             .https_only(true)
             .build()?;
         Ok(Self { base_url, http })
+    }
+
+    /// Fetch, verify, and durably accept a root-signed discovery index.
+    /// A 304 response is not re-accepted: callers must retain the exact previously verified index.
+    pub async fn fetch_signed_repository_index(
+        &self,
+        service: &SignedKnowledgeService,
+        relative_path: &str,
+        if_none_match: Option<&str>,
+        now_unix: u64,
+    ) -> Result<ConditionalRepositoryIndexFetch, RepositoryClientError> {
+        match self.fetch_bounded_conditional(relative_path, MAX_SNAPSHOT_BYTES, if_none_match).await? {
+            ConditionalFetch::NotModified { etag } => Ok(ConditionalRepositoryIndexFetch::NotModified { etag }),
+            ConditionalFetch::Modified { bytes, etag } => {
+                let index: SignedKnowledgeRepositoryIndex = serde_json::from_slice(&bytes)?;
+                service.accept_repository_index(&index, now_unix)?;
+                Ok(ConditionalRepositoryIndexFetch::Modified { index, etag })
+            }
+        }
+    }
+
+    /// Fetch an indexed manifest and bind its exact response bytes and identity to the
+    /// root-signed index entry before returning its release-signed envelope.
+    pub async fn fetch_indexed_manifest(
+        &self,
+        entry: &RepositoryIndexEntry,
+        if_none_match: Option<&str>,
+    ) -> Result<ConditionalManifestFetch, RepositoryClientError> {
+        match self.fetch_bounded_conditional(&entry.manifest_path, MAX_SNAPSHOT_BYTES, if_none_match).await? {
+            ConditionalFetch::NotModified { etag } => Ok(ConditionalManifestFetch::NotModified { etag }),
+            ConditionalFetch::Modified { bytes, etag } => {
+                if sha256_hex(&bytes) != entry.manifest_sha256 {
+                    return Err(RepositoryClientError::IndexBindingMismatch);
+                }
+                let manifest: SignedKnowledgePack = serde_json::from_slice(&bytes)?;
+                if manifest.manifest.source_id != entry.source_id
+                    || manifest.manifest.pack_id != entry.pack_id
+                    || manifest.manifest.pack_version != entry.pack_version
+                    || manifest.manifest.sequence != entry.pack_sequence
+                {
+                    return Err(RepositoryClientError::IndexBindingMismatch);
+                }
+                manifest.manifest.signing_bytes().map_err(|_| RepositoryClientError::InvalidManifest)?;
+                if manifest.signature_hex.len() != 128
+                    || !manifest.signature_hex.bytes().all(|b| b.is_ascii_hexdigit())
+                {
+                    return Err(RepositoryClientError::InvalidManifest);
+                }
+                Ok(ConditionalManifestFetch::Modified { manifest, etag })
+            }
+        }
     }
 
     /// Fetch a signed pack manifest envelope. This parses transport JSON only; it does not

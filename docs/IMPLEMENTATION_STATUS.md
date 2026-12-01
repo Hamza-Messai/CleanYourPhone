@@ -13,18 +13,18 @@ Updated: 2026-12-01
 - Pinned public-key registry with root/release roles, sequence validity, root-authorized release-key addition, and root-authorized key revocation.
 - Pack identity/version binding, expiry, minimum-client-version checks, 16 MiB payload limit, and rollback comparison when a trusted high-water mark is supplied.
 - Signature validity remains separate from editorial review and source activation; verified packs remain unverified for policy trust and are not persisted or activated.
-- No production root key provisioning or repository client/automatic refresh exists. Durable per-source anti-rollback, key/source revocation, and signed revocation snapshot freshness state are implemented. Explicit reviewed-pack activation remains separate and unimplemented. Gate A remains incomplete.
+- No production root key provisioning or automatic refresh scheduler exists. Durable per-source anti-rollback, key/source revocation, signed revocation snapshot freshness, and root-signed repository-index discovery with persisted index anti-rollback are implemented. Explicit reviewed-pack activation remains separate and unimplemented. Gate A remains incomplete.
 
 
 
 ### Signed revocation snapshot freshness (Gate A partial)
 - Added root-signed, domain-separated snapshot envelopes with monotonic snapshot sequence, issuance/expiry times, sorted unique source statements, and individual statement signature verification.
-- Trust-store schema v4 stores the last accepted snapshot sequence, expiry, and last-observed wall-clock checkpoint.
+- Trust-store schema v5 stores the last accepted revocation-snapshot sequence and expiry/checkpoint, plus the accepted signed repository-index sequence, canonical digest, validity window, and last-observed wall-clock checkpoint.
 - Snapshot statements and the freshness checkpoint are committed atomically; invalid/conflicting snapshots and sequence rollback fail closed.
 - Enforces a maximum 24-hour snapshot validity interval, rejects local clock rollback relative to the persisted last-checkpoint, and requires a fresh verified snapshot before accepting any new signed knowledge pack.
-- Schema v1, v2, and v3 databases migrate forward without replacing configured public roots.
+- Schema v1 through v4 databases migrate forward without replacing configured public roots.
 - The shared application service exposes snapshot application and freshness checks.
-- Still missing: a real repository transport/downloader, automatic refresh scheduling, production root provisioning, OS-specific data-directory permissions/key-store integration, authenticated backup and tamper-evident audit, and explicit reviewed-pack activation.
+- The bounded HTTPS transport fetches a root-signed discovery index, verifies it against persisted root keys, and atomically persists its anti-rollback checkpoint. Index entries bind exact manifest response digests and pack identity/version/sequence; the client checks these before returning release-signed manifests. Still missing: automatic refresh scheduling, production root provisioning, OS-specific data-directory permissions/key-store integration, authenticated backup and tamper-evident audit, durable ETag/cache coordination, and explicit reviewed-pack activation.
 
 ### Phase 1 — Core Foundation
 - Rust workspace with core, application, ADB, CLI, and MCP crates.
@@ -94,8 +94,8 @@ Updated: 2026-12-01
 - Package resolution validates the requested package identifier and no longer uses self-asserted trust labels to rank consistent records; classification/risk conflicts remain explicit.
 
 ### Durable knowledge trust store foundation (Gate A partial)
-- SQLite-backed local storage for public root/release keys, root-authorized revocations, and per-source accepted sequence checkpoints.
-- Signature verification and source high-water advancement are committed in one transaction, preventing replay after a successful acceptance.
+- SQLite-backed local storage for public root/release keys, root-authorized revocations, per-source accepted sequence checkpoints, and the accepted root-signed repository-index sequence (schema v5).
+- Signature verification and source high-water advancement are committed in one transaction, preventing replay after a successful acceptance. Root-signed repository-index verification and its monotonic sequence checkpoint are likewise committed atomically; schema v1-v4 migrate to v5.
 - Initial root provisioning is allowed only for an empty trust database; later opens use persisted trust state and cannot silently replace it.
 - WAL and FULL synchronous mode are enabled. The caller must select a private per-user data path and enforce OS file permissions. OS key-store integration and authenticated backup/restore remain outstanding.
 
@@ -107,9 +107,9 @@ Updated: 2026-12-01
 - Signed metadata structs reject unknown JSON fields.
 - Added regression source tests for schema migration, source revocation authorization, duplicate revocation rejection, and revoked-source pack rejection.
 - Added `docs/SIGNED_KNOWLEDGE_REPOSITORY.md` describing the transport format, root/release trust chain, revocation freshness policy, downloader requirements, and activation boundary.
-- Signed revocation snapshot sequence/freshness persistence is implemented in the trust store. A bounded HTTPS repository client now fetches root-signed snapshots and applies them through `SignedKnowledgeService`; it fetches payloads only into the content-addressed staging cache after digest verification.
+- Signed revocation snapshot sequence/freshness persistence is implemented in the trust store. A bounded HTTPS repository client fetches root-signed snapshots and applies them through `SignedKnowledgeService`; it fetches payloads only into the content-addressed staging cache after digest verification. Root-signed repository discovery indexes are validated against pinned roots and their sequence/digest/freshness checkpoint is committed to SQLite; indexed manifest bytes are checked against the signed index digest and identity before release-signature verification.
 - The HTTP client is configured for one HTTPS origin, disables redirects, applies connection/total timeouts, rejects unsafe relative paths, and streams responses under 2 MiB snapshot / 16 MiB payload limits.
-- Implemented after the HTTPS transport foundation: signed-pack manifest envelope retrieval with structural validation, caller-managed ETag/If-None-Match conditional refresh, and bounded retries for transient GET failures. Still missing: signed repository index/discovery, production root provisioning, OS key-store and database integrity protection, authenticated backup/restore, automatic refresh scheduling, and explicit reviewed-pack activation. Conditional caching does not verify signatures or authorize cached bytes.
+- Implemented after the HTTPS transport foundation: signed-pack manifest envelope retrieval with structural validation, caller-managed ETag/If-None-Match conditional refresh, and bounded retries for transient GET failures. Still missing: production root provisioning, OS key-store and database integrity protection, authenticated backup/restore, automatic refresh scheduling, durable ETag/cache coordination, and explicit reviewed-pack activation. Conditional caching does not verify signatures or authorize cached bytes.
 
 ## Explicitly not implemented
 
