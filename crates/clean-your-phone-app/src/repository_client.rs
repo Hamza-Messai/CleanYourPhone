@@ -255,7 +255,7 @@ fn validate_etag(value: &str) -> Result<HeaderValue, RepositoryClientError> {
     {
         return Err(RepositoryClientError::InvalidEtag);
     }
-    HeaderValue::from_str(value).map_err(|_| RepositoryClientError::InvalidEtag)
+    value.parse::<HeaderValue>().map_err(|_| RepositoryClientError::InvalidEtag)
 }
 
 fn validate_sha256(value: &str) -> Result<(), RepositoryClientError> {
