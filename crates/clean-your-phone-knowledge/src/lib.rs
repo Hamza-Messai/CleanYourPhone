@@ -88,8 +88,15 @@ impl KnowledgeSource {
         validate_text("source display name", &self.display_name, 128)?;
         validate_version(&self.version)?;
         if let Some(homepage) = &self.homepage {
+            let authority = homepage
+                .strip_prefix("https://")
+                .and_then(|rest| rest.split(|character| matches!(character, '/' | '?' | '#')).next())
+                .unwrap_or_default();
             if homepage.len() > 2048
-                || !homepage.starts_with("https://")
+                || authority.is_empty()
+                || authority.starts_with('.')
+                || authority.ends_with('.')
+                || authority.contains('@')
                 || homepage.bytes().any(|byte| byte.is_ascii_whitespace())
             {
                 return Err(KnowledgeError::InvalidMetadata("source homepage must be a bounded HTTPS URL".into()));
@@ -483,6 +490,17 @@ mod tests {
         assert_eq!(evidence.source_version, imported.source.version);
         assert_eq!(evidence.trust, TrustLevel::Unverified);
         assert_eq!(evidence.validation, ValidationStatus::SchemaValid);
+    }
+
+    #[test]
+    fn rejects_malformed_source_homepage() {
+        let mut pack = bundled_baseline().unwrap();
+        pack.source.homepage = Some("https://".into());
+        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidMetadata(_))));
+
+        let mut pack = bundled_baseline().unwrap();
+        pack.source.homepage = Some("https://.example.org".into());
+        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidMetadata(_))));
     }
 
     #[test]
