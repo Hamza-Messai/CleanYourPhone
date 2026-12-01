@@ -283,12 +283,18 @@ mod tests {
                 &self,
                 challenge: &AuthenticationChallenge,
             ) -> Result<AuthenticatedPrincipal, TrustBoundaryError> {
+                let foreign_challenge = AuthenticationChallenge::new(
+                    "foreign-auth-challenge",
+                    challenge.local_operator_id().clone(),
+                    challenge.created_at_unix_ms(),
+                    challenge.expires_at_unix_ms(),
+                )?;
                 AuthenticatedPrincipal::verified(
                     "principal-overlong".to_owned(),
-                    challenge,
+                    &foreign_challenge,
                     AuthenticationMethod::OperatingSystem,
                     challenge.created_at_unix_ms(),
-                    challenge.expires_at_unix_ms() + 1,
+                    challenge.expires_at_unix_ms(),
                 )
             }
         }
