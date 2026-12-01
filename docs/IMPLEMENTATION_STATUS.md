@@ -4,7 +4,7 @@ Updated: 2026-12-01
 
 ## Active phase
 
-**Phase 4 — Safe Execution and Recovery (approval foundation only; no execution path)**
+**Phase 4 — Safe Execution and Recovery (session-bound approval foundation only; no execution path)**
 
 ## Implemented source areas
 
@@ -47,9 +47,10 @@ Updated: 2026-12-01
 - Consolidated `apk-report` command gathers local metadata, requested permissions with the existing permission sensitivity/domain rules, features, signature verification, explicit application-level security declarations, component inventory, explicit exported-component exposure observations, SDK compatibility observations, and tracker indicators into Markdown, JSON, or a self-contained offline HTML document. HTML output escapes untrusted APK-derived values and includes responsive, print-friendly styling without external assets or scripts. Component findings preserve unknown exported state and distinguish component-level permission declarations; application-level permission inheritance and runtime reachability are not evaluated. APK-only permission grant state remains unknown; the report does not infer runtime access. Reports can be saved to a user-selected local path and intentionally omit the source APK path.
 
 ### Phase 4 — Safe Execution and Recovery (foundation only)
-- Process-local approval records bound to the SHA-256 digest of the complete serialized cleanup plan and its explicitly selected device.
+- Process-local approval records bound to the SHA-256 digest of the complete serialized cleanup plan, explicitly selected device, local operator ID, and session ID.
 - Bounded approval registry (default maximum 1,024 records; configurable non-zero capacity), shared by cloned handles, with no automatic eviction.
-- Approval expiry, explicit invalidation, duplicate-ID rejection, capacity enforcement, and validation against plan edits/device mismatch.
+- Approval recording requires a currently valid registered operator session; validation rechecks the same operator/session binding and rejects expired or revoked sessions.
+- Approval expiry, explicit invalidation, duplicate-ID rejection, capacity enforcement, and validation against plan edits/device/session mismatch.
 - Approval rejects malformed or duplicate package targets, confidence values above 100, and classifications/risks outside the conservative plan-candidate set.
 - Approval timestamps earlier than the cleanup plan creation timestamp are rejected; an approval at the exact creation timestamp remains valid.
 - Cleanup plan identifiers are validated with the same bounded ASCII identifier policy as approval IDs; malformed, whitespace, path-like, control-character, and oversized values are rejected.
@@ -60,12 +61,13 @@ Updated: 2026-12-01
 - Session registration accepts an already constructed local context; it is not an authentication provider and does not decide who may log in. Session records remain volatile and are not linked to approvals or execution.
 - Validated local operator and session identifiers (bounded ASCII allow-list; deserialization cannot bypass identifier validation).
 - Local operator labels are explicitly not authenticated accounts. Session context binds to one operator, has a bounded validity window, supports revocation in the domain model, and rejects mismatched, future, expired, or revoked sessions.
-- These primitives do not authenticate a human, issue credentials/tokens, persist sessions, or authorize approval/execution; approval records remain process-local and unchanged.
+- Approval records now capture the local operator ID and session ID. Recording validates the session at approval time; validating an approval rechecks that exact operator/session against the process-local session registry, so session expiry or revocation blocks further validation.
+- These primitives do not authenticate a human, issue credentials/tokens, persist sessions, or authorize device execution. Local operator/session binding is contextual attribution only, not proof of a verified person or trusted human confirmation.
 
 ## Explicitly not implemented
 
 - Any device-changing ADB operation or execution engine.
-- Durable/authenticated approval identity, persisted approval history, plan-signing keys, and precondition revalidation during execution.
+- Authenticated approval identity, persisted approval/session history, plan-signing keys, and precondition revalidation during execution.
 - Approval registry capacity management across process restarts; current limits apply only to one in-memory service instance.
 - Reversible disable/enable, approved permission changes, uninstall-for-user, bounded batching, verification, snapshots, or recovery.
 - Broader reviewed tracker/ad/analytics signature coverage and complete permission-rule coverage.
