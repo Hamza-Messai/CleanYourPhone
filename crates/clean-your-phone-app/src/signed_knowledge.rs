@@ -39,6 +39,11 @@ impl SignedKnowledgeService {
         self.store.store_verified_repository_response(origin,path,etag,body,binding_sha256,sequence,expires_at_unix,now_unix)
     }
 
+    /// Clears an obsolete cached validator after a response cannot safely be reused.
+    pub fn clear_repository_response_cache(&self, origin:&str, path:&str) -> Result<(),TrustStoreError> {
+        self.store.clear_repository_response_cache(origin,path)
+    }
+
     /// Retrieves the persisted ETag and verified representation for conditional refresh.
     pub fn latest_cached_repository_response(
         &self, origin: &str, path: &str, now_unix: u64,
