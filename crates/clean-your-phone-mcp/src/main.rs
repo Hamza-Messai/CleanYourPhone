@@ -4,6 +4,7 @@ use anyhow::Result;
 use clean_your_phone_adb::AdbClient;
 use clean_your_phone_app::InspectionService;
 use clean_your_phone_core::DeviceId;
+use clean_your_phone_knowledge::bundled_baseline;
 use rmcp::{
     ErrorData as McpError, ServiceExt,
     handler::server::wrapper::Parameters,
@@ -81,6 +82,38 @@ impl CleanYourPhoneMcp {
             ))])),
         }
     }
+    #[tool(
+        description = "Read-only package intelligence analysis for one explicitly selected Android device. Returns classifications, provenance, dependency signals, and a non-executable cleanup proposal. Does not modify the device."
+    )]
+    async fn analyze_device_packages(
+        &self,
+        Parameters(args): Parameters<DeviceArgs>,
+    ) -> Result<CallToolResult, McpError> {
+        let device_id = DeviceId::new(args.serial)
+            .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
+        let pack = bundled_baseline().map_err(|error| McpError::internal_error(error.to_string(), None))?;
+        let timestamp = current_unix_ms();
+        match self.inspection.analyze_device(
+            &device_id,
+            &[pack],
+            format!("mcp-scan-{timestamp}"),
+        ).await {
+            Ok(report) => Ok(json_tool_result(&report)),
+            Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                "Package intelligence analysis failed: {error}"
+            ))])),
+        }
+    }
+
+}
+
+fn current_unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .try_into()
+        .unwrap_or(u64::MAX)
 }
 
 fn json_tool_result<T: Serialize>(value: &T) -> CallToolResult {
