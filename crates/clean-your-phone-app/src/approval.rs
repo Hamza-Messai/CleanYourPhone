@@ -4,13 +4,14 @@
 //! bearer tokens, revalidate Android state, or execute device operations.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
 };
 
 const DEFAULT_MAX_APPROVAL_RECORDS: usize = 1_024;
 
-use clean_your_phone_core::{DeviceId, RequestedOperation, SafetyPolicy};
+use clean_your_phone_core::{DeviceId, PackageName, RequestedOperation, SafetyPolicy};
+use clean_your_phone_knowledge::{PackageClassification, PackageRisk};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -104,6 +105,7 @@ impl PlanApprovalService {
             max_records,
         })
     }
+
     /// Records explicit approval for every approval-gated item in a non-executable plan.
     ///
     /// The caller must invoke this only after a real user confirmation. This API does not
@@ -127,11 +129,20 @@ impl PlanApprovalService {
         if expires_at_unix_ms <= approved_at_unix_ms {
             return Err(ApprovalError::InvalidExpiry);
         }
+        let mut package_targets = BTreeSet::new();
         if plan.is_executable
             || plan.plan_id.trim().is_empty()
             || plan.items.is_empty()
             || plan.items.iter().any(|item| {
-                !item.requires_user_approval
+                PackageName::new(item.package_name.clone()).is_err()
+                    || !package_targets.insert(item.package_name.as_str())
+                    || item.confidence > 100
+                    || !matches!(
+                        &item.classification,
+                        PackageClassification::Bloatware | PackageClassification::TrackingAnalytics
+                    )
+                    || !matches!(&item.risk, PackageRisk::Low | PackageRisk::Medium)
+                    || !item.requires_user_approval
                     || item.package_name != item.preconditions.package_must_be_installed
                     || !item.preconditions.device_must_be_explicitly_selected
                     || !item.preconditions.inventory_must_be_revalidated_before_execution
@@ -343,6 +354,44 @@ mod tests {
         };
         assert_eq!(
             service.approve(&policy_mismatch, "approval-3", 200, 500),
+            Err(ApprovalError::InvalidPlan)
+        );
+    }
+
+    #[test]
+    fn malformed_or_duplicate_package_targets_cannot_be_approved() {
+        let service = PlanApprovalService::default();
+        let mut malformed = plan();
+        malformed.items[0].package_name = "com.example;unsafe".to_owned();
+        malformed.items[0].preconditions.package_must_be_installed =
+            "com.example;unsafe".to_owned();
+        assert_eq!(
+            service.approve(&malformed, "approval-malformed", 200, 500),
+            Err(ApprovalError::InvalidPlan)
+        );
+
+        let mut duplicate = plan();
+        duplicate.items.push(duplicate.items[0].clone());
+        assert_eq!(
+            service.approve(&duplicate, "approval-duplicate-target", 200, 500),
+            Err(ApprovalError::InvalidPlan)
+        );
+    }
+
+    #[test]
+    fn out_of_range_confidence_and_non_actionable_classifications_are_rejected() {
+        let service = PlanApprovalService::default();
+        let mut invalid_confidence = plan();
+        invalid_confidence.items[0].confidence = 101;
+        assert_eq!(
+            service.approve(&invalid_confidence, "approval-confidence", 200, 500),
+            Err(ApprovalError::InvalidPlan)
+        );
+
+        let mut invalid_classification = plan();
+        invalid_classification.items[0].classification = PackageClassification::Essential;
+        assert_eq!(
+            service.approve(&invalid_classification, "approval-classification", 200, 500),
             Err(ApprovalError::InvalidPlan)
         );
     }
