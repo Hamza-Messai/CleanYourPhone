@@ -20,8 +20,8 @@ The application-side bundle constructor recomputes SHA-256 from the decoded 32-b
 Use `clean_your_phone_trust_store::SqliteTrustStore::open_production(path)` when creating the production trust store. It supplies the compiled root bundle to the existing initialization path.
 
 - On a new database, the root is inserted as the initial trust anchor.
-- On an existing database, persisted roots are retained; the supplied bundle does not silently replace them.
-- Existing databases retain their persisted roots; the bootstrap parameter never replaces them. The application must inspect and migrate legacy trust state through a separately reviewed procedure before treating it as production-pinned. An existing valid but different root set is not automatically reconciled with this compiled bundle.
+- On an existing database, persisted roots are retained; the supplied bundle does not silently replace them. `open_production` additionally verifies that every compiled production root is already present, active, and byte-for-byte identical. If not, it returns `ProductionRootMismatch` and refuses to open the store.
+- Existing databases retain their persisted roots; the bootstrap parameter never replaces them. The production entrypoint rejects a legacy database that does not already contain the compiled active root. The application must inspect and migrate legacy trust state through a separately reviewed procedure before treating it as production-pinned. An existing valid but different root set is not automatically reconciled with this compiled bundle.
 - Test fixtures must continue using disposable test roots and `open_in_memory`; never reuse production signing material in tests.
 
 ## Key custody and recovery
@@ -37,3 +37,8 @@ Use `clean_your_phone_trust_store::SqliteTrustStore::open_production(path)` when
 This pinning establishes which public key the application trusts; it does not prove that a signed knowledge pack is safe, reviewed, compatible, or suitable for cleanup. It does not add an activation path. The first root is embedded in source and is not yet delivered through a separately signed, versioned root-bundle update channel. Existing trust databases are not automatically migrated to this root. Repository freshness scheduling, durable ETag/cache binding, OS key-store integration, protected data-directory ACLs, tamper-evident database history, and authenticated backup/restore remain separate work.
 
 The public-key fingerprint is an integrity identifier, not a secret. Matching the supplied fingerprint confirms the exact public-key bytes; it does not independently prove possession of the corresponding private key or establish identity through a separate channel. Never publish or request the private key or its passphrase.
+
+
+## Existing database migration boundary
+
+`SqliteTrustStore::open` remains the generic compatibility API for explicit test or migration workflows. Production application wiring must use `open_production`. A legacy database without the pinned production root is rejected rather than silently trusted, rewritten, or merged. A separately reviewed migration tool must authenticate the operator, verify a root-authorized migration statement or require a clean re-provisioning decision, preserve an auditable backup, and fail closed on ambiguous root sets. No automatic root reconciliation is provided.
