@@ -27,6 +27,8 @@ pub enum RepositoryClientError {
     InvalidContentLength,
     #[error("payload SHA-256 does not match the signed descriptor")]
     DigestMismatch,
+    #[error("expected SHA-256 must be 64 lowercase hexadecimal characters")]
+    InvalidDigest,
     #[error("repository response was empty")]
     EmptyResponse,
     #[error("repository response JSON is invalid: {0}")]
@@ -169,7 +171,7 @@ impl KnowledgeRepositoryClient {
 
 fn validate_sha256(value: &str) -> Result<(), RepositoryClientError> {
     if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
-        return Err(RepositoryClientError::InvalidUrl);
+        return Err(RepositoryClientError::InvalidDigest);
     }
     Ok(())
 }
