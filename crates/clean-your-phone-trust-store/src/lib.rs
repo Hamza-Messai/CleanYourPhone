@@ -914,6 +914,15 @@ mod tests {
         assert_eq!(second.next_attempt_at_unix, 1_090);
         assert_eq!(store.repository_refresh_attempt(RepositoryRefreshKind::Index).unwrap(), Some(second));
 
+        let mut capped = second;
+        for _ in 3..=11 {
+            capped = store.record_repository_refresh_failure(
+                RepositoryRefreshKind::Index,
+                capped.next_attempt_at_unix,
+            ).unwrap();
+        }
+        assert_eq!(capped.next_attempt_at_unix - capped.last_attempt_at_unix, 6 * 60 * 60);
+
         assert!(matches!(
             store.record_repository_refresh_failure(RepositoryRefreshKind::Index, 1_029),
             Err(TrustStoreError::ClockRollback)
