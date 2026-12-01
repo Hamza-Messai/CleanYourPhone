@@ -55,6 +55,11 @@ Updated: 2026-12-01
 - Cleanup plan identifiers are validated with the same bounded ASCII identifier policy as approval IDs; malformed, whitespace, path-like, control-character, and oversized values are rejected.
 - Approval recording is not an executable authorization token; plans remain non-executable and no device-changing backend or executor is present.
 
+### Phase 4 — Local operator and session context foundation
+- Validated local operator and session identifiers (bounded ASCII allow-list; deserialization cannot bypass identifier validation).
+- Local operator labels are explicitly not authenticated accounts. Session context binds to one operator, has a bounded validity window, supports revocation in the domain model, and rejects mismatched, future, expired, or revoked sessions.
+- These primitives do not authenticate a human, issue credentials/tokens, persist sessions, or authorize approval/execution; approval records remain process-local and unchanged.
+
 ## Explicitly not implemented
 
 - Any device-changing ADB operation or execution engine.
