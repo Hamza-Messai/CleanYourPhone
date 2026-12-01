@@ -1,0 +1,316 @@
+//! Explicit, process-local approvals bound to the exact serialized cleanup plan.
+//!
+//! This module records authorization intent only. It does not create an executable plan, issue
+//! bearer tokens, revalidate Android state, or execute device operations.
+
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+};
+
+use clean_your_phone_core::{DeviceId, RequestedOperation, SafetyPolicy};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use thiserror::Error;
+
+use crate::analysis::CleanupPlan;
+
+/// Lifecycle state of an approval record.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalStatus {
+    Approved,
+    Invalidated,
+}
+
+/// Approval evidence bound to one exact plan and one explicitly selected device.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct PlanApprovalRecord {
+    pub approval_id: String,
+    pub plan_id: String,
+    pub plan_digest_sha256: String,
+    pub device_id: DeviceId,
+    pub approved_at_unix_ms: u64,
+    pub expires_at_unix_ms: u64,
+    pub approved_item_count: usize,
+    pub status: ApprovalStatus,
+}
+
+/// Errors returned while recording or validating approval evidence.
+#[derive(Debug, Error, Eq, PartialEq)]
+pub enum ApprovalError {
+    #[error("approval identifier is invalid")]
+    InvalidApprovalId,
+    #[error("cleanup plan is empty, executable, or not approval-gated")]
+    InvalidPlan,
+    #[error("approval expiry must be later than its approval time")]
+    InvalidExpiry,
+    #[error("approval identifier already exists")]
+    DuplicateApproval,
+    #[error("approval record was not found")]
+    NotFound,
+    #[error("approval record has been invalidated")]
+    Invalidated,
+    #[error("approval record has expired")]
+    Expired,
+    #[error("approval belongs to a different device")]
+    DeviceMismatch,
+    #[error("cleanup plan does not match the approved plan digest")]
+    PlanChanged,
+    #[error("approval store lock was poisoned")]
+    StoreUnavailable,
+    #[error("cleanup plan could not be serialized")]
+    PlanSerialization,
+}
+
+/// In-memory approval registry. Records are lost when the process exits.
+///
+/// Persistence and authenticated user identity are deliberately separate future concerns.
+#[derive(Clone, Default)]
+pub struct PlanApprovalService {
+    records: Arc<Mutex<BTreeMap<String, PlanApprovalRecord>>>,
+}
+
+impl PlanApprovalService {
+    /// Records explicit approval for every approval-gated item in a non-executable plan.
+    ///
+    /// The caller must invoke this only after a real user confirmation. This API does not
+    /// interpret an MCP tool call, agent message, or generated text as user approval.
+    pub fn approve(
+        &self,
+        plan: &CleanupPlan,
+        approval_id: impl Into<String>,
+        approved_at_unix_ms: u64,
+        expires_at_unix_ms: u64,
+    ) -> Result<PlanApprovalRecord, ApprovalError> {
+        let approval_id = approval_id.into();
+        if approval_id.is_empty()
+            || approval_id.len() > 128
+            || !approval_id.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')
+            })
+        {
+            return Err(ApprovalError::InvalidApprovalId);
+        }
+        if expires_at_unix_ms <= approved_at_unix_ms {
+            return Err(ApprovalError::InvalidExpiry);
+        }
+        if plan.is_executable
+            || plan.plan_id.trim().is_empty()
+            || plan.items.is_empty()
+            || plan.items.iter().any(|item| {
+                !item.requires_user_approval
+                    || item.package_name != item.preconditions.package_must_be_installed
+                    || !item.preconditions.device_must_be_explicitly_selected
+                    || !item.preconditions.inventory_must_be_revalidated_before_execution
+                    || item.policy_decision != SafetyPolicy.evaluate(RequestedOperation::DisablePackage)
+            })
+        {
+            return Err(ApprovalError::InvalidPlan);
+        }
+
+        let digest = plan_digest(plan)?;
+        let record = PlanApprovalRecord {
+            approval_id: approval_id.clone(),
+            plan_id: plan.plan_id.clone(),
+            plan_digest_sha256: digest,
+            device_id: plan.device_id.clone(),
+            approved_at_unix_ms,
+            expires_at_unix_ms,
+            approved_item_count: plan.items.len(),
+            status: ApprovalStatus::Approved,
+        };
+
+        let mut records = self.records.lock().map_err(|_| ApprovalError::StoreUnavailable)?;
+        if records.contains_key(&approval_id) {
+            return Err(ApprovalError::DuplicateApproval);
+        }
+        records.insert(approval_id, record.clone());
+        Ok(record)
+    }
+
+    /// Validates that an approval still matches the exact plan, device, and validity window.
+    pub fn validate(
+        &self,
+        approval_id: &str,
+        plan: &CleanupPlan,
+        selected_device: &DeviceId,
+        now_unix_ms: u64,
+    ) -> Result<PlanApprovalRecord, ApprovalError> {
+        let records = self.records.lock().map_err(|_| ApprovalError::StoreUnavailable)?;
+        let record = records.get(approval_id).ok_or(ApprovalError::NotFound)?;
+
+        if record.status == ApprovalStatus::Invalidated {
+            return Err(ApprovalError::Invalidated);
+        }
+        if now_unix_ms >= record.expires_at_unix_ms {
+            return Err(ApprovalError::Expired);
+        }
+        if selected_device != &record.device_id || plan.device_id != record.device_id {
+            return Err(ApprovalError::DeviceMismatch);
+        }
+        if plan.plan_id != record.plan_id || plan_digest(plan)? != record.plan_digest_sha256 {
+            return Err(ApprovalError::PlanChanged);
+        }
+        Ok(record.clone())
+    }
+
+    /// Invalidates an approval without deleting its audit-relevant record.
+    pub fn invalidate(&self, approval_id: &str) -> Result<PlanApprovalRecord, ApprovalError> {
+        let mut records = self.records.lock().map_err(|_| ApprovalError::StoreUnavailable)?;
+        let record = records.get_mut(approval_id).ok_or(ApprovalError::NotFound)?;
+        record.status = ApprovalStatus::Invalidated;
+        Ok(record.clone())
+    }
+
+    /// Returns a snapshot of the approval records held by this process.
+    pub fn records(&self) -> Result<Vec<PlanApprovalRecord>, ApprovalError> {
+        let records = self.records.lock().map_err(|_| ApprovalError::StoreUnavailable)?;
+        Ok(records.values().cloned().collect())
+    }
+}
+
+/// SHA-256 over the complete Serde representation, including plan identity and all item evidence.
+pub fn plan_digest(plan: &CleanupPlan) -> Result<String, ApprovalError> {
+    let bytes = serde_json::to_vec(plan).map_err(|_| ApprovalError::PlanSerialization)?;
+    let digest = Sha256::digest(bytes);
+    Ok(format!("{digest:x}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clean_your_phone_core::{
+        PolicyDecision, PolicyReason, RiskTier,
+    };
+    use crate::analysis::{
+        CleanupPlanItem, PlanPrecondition, ProposedAction,
+    };
+    use clean_your_phone_knowledge::{PackageClassification, PackageRisk};
+
+    fn plan() -> CleanupPlan {
+        CleanupPlan {
+            plan_id: "plan-001".to_owned(),
+            device_id: DeviceId::new("test-device").unwrap(),
+            created_at_unix_ms: 100,
+            items: vec![CleanupPlanItem {
+                package_name: "com.example.app".to_owned(),
+                proposed_action: ProposedAction::DisablePackage,
+                classification: PackageClassification::Bloatware,
+                confidence: 90,
+                risk: PackageRisk::Low,
+                explanation: "Reviewed test package".to_owned(),
+                evidence: Vec::new(),
+                preconditions: PlanPrecondition {
+                    package_must_be_installed: "com.example.app".to_owned(),
+                    device_must_be_explicitly_selected: true,
+                    inventory_must_be_revalidated_before_execution: true,
+                },
+                policy_decision: PolicyDecision::RequiresExplicitApproval {
+                    risk: RiskTier::Low,
+                    reason: PolicyReason::ReversibleChangeNeedsApproval,
+                },
+                requires_user_approval: true,
+            }],
+            is_executable: false,
+        }
+    }
+
+    #[test]
+    fn approval_is_bound_to_exact_plan_and_device() {
+        let service = PlanApprovalService::default();
+        let plan = plan();
+        let record = service.approve(&plan, "approval-1", 200, 500).unwrap();
+
+        assert_eq!(record.plan_digest_sha256, plan_digest(&plan).unwrap());
+        assert_eq!(
+            service.validate("approval-1", &plan, &plan.device_id, 300).unwrap(),
+            record
+        );
+
+        let mut changed = plan.clone();
+        changed.items[0].explanation.push_str(" changed");
+        assert_eq!(
+            service.validate("approval-1", &changed, &plan.device_id, 300),
+            Err(ApprovalError::PlanChanged)
+        );
+
+        let other_device = DeviceId::new("other-device").unwrap();
+        assert_eq!(
+            service.validate("approval-1", &plan, &other_device, 300),
+            Err(ApprovalError::DeviceMismatch)
+        );
+    }
+
+    #[test]
+    fn approval_expires_at_the_exact_expiry_timestamp() {
+        let service = PlanApprovalService::default();
+        let plan = plan();
+        service.approve(&plan, "approval-1", 200, 500).unwrap();
+        assert_eq!(
+            service.validate("approval-1", &plan, &plan.device_id, 500),
+            Err(ApprovalError::Expired)
+        );
+    }
+
+    #[test]
+    fn invalidation_preserves_the_record_and_blocks_validation() {
+        let service = PlanApprovalService::default();
+        let plan = plan();
+        service.approve(&plan, "approval-1", 200, 500).unwrap();
+
+        let invalidated = service.invalidate("approval-1").unwrap();
+        assert_eq!(invalidated.status, ApprovalStatus::Invalidated);
+        assert_eq!(service.records().unwrap().len(), 1);
+        assert_eq!(
+            service.validate("approval-1", &plan, &plan.device_id, 300),
+            Err(ApprovalError::Invalidated)
+        );
+    }
+
+    #[test]
+    fn duplicate_ids_and_plans_without_approval_gates_are_rejected() {
+        let service = PlanApprovalService::default();
+        let plan = plan();
+        service.approve(&plan, "approval-1", 200, 500).unwrap();
+        assert_eq!(
+            service.approve(&plan, "approval-1", 200, 500),
+            Err(ApprovalError::DuplicateApproval)
+        );
+
+        let mut ungated = plan.clone();
+        ungated.items[0].requires_user_approval = false;
+        assert_eq!(
+            service.approve(&ungated, "approval-2", 200, 500),
+            Err(ApprovalError::InvalidPlan)
+        );
+
+        let mut policy_mismatch = plan;
+        policy_mismatch.items[0].policy_decision = PolicyDecision::AllowReadOnly {
+            risk: RiskTier::ReadOnly,
+            reason: PolicyReason::ReadOnlyOperation,
+        };
+        assert_eq!(
+            service.approve(&policy_mismatch, "approval-3", 200, 500),
+            Err(ApprovalError::InvalidPlan)
+        );
+    }
+
+    #[test]
+    fn executable_or_empty_plans_cannot_be_approved() {
+        let service = PlanApprovalService::default();
+        let mut executable = plan();
+        executable.is_executable = true;
+        assert_eq!(
+            service.approve(&executable, "approval-1", 200, 500),
+            Err(ApprovalError::InvalidPlan)
+        );
+
+        let mut empty = plan();
+        empty.items.clear();
+        assert_eq!(
+            service.approve(&empty, "approval-2", 200, 500),
+            Err(ApprovalError::InvalidPlan)
+        );
+    }
+}
