@@ -27,7 +27,7 @@ Provider adapters that mint opaque evidence must live inside the trusted applica
 
 ## Next integration requirements
 
-PR #71 (merged) hardens evidence with cryptographically random nonce binding. PR #72 adds an immutable exact-plan presentation contract and explicit cancellation; it still does not implement a trusted UI. The remaining Gate B work is platform-native user verification and a real app-owned confirmation surface on supported hosts, with close/cancel handling and fail-closed unsupported-host behavior.
+PR #71 (merged) hardens evidence with cryptographically random nonce binding. PR #73 adds an immutable exact-plan presentation contract and explicit cancellation; it still does not implement a trusted UI. The remaining Gate B work is platform-native user verification and a real app-owned confirmation surface on supported hosts, with close/cancel handling and fail-closed unsupported-host behavior.
 
 1. Build the confirmation presentation from the exact approved plan, including selected device, every proposed package operation, rationale, and preconditions; show that approval alone does not execute it.
 2. Select and threat-model the supported local authentication mechanism(s).
