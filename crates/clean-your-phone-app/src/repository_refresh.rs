@@ -2,7 +2,7 @@
 //!
 //! Hosts should call this coordinator on application startup and resume. It performs bounded
 //! HTTPS refreshes only; it never activates knowledge packs or schedules device operations.
-use clean_your_phone_trust_store::{RepositoryIndexStatus, RevocationSnapshotStatus, TrustStoreError};
+use clean_your_phone_trust_store::{RepositoryIndexStatus, RepositoryRefreshKind, RevocationSnapshotStatus, TrustStoreError};
 use crate::{
     repository_client::{ConditionalRepositoryIndexFetch, KnowledgeRepositoryClient, RepositoryClientError},
     signed_knowledge::SignedKnowledgeService,
@@ -40,6 +40,8 @@ pub enum RefreshCoordinatorError {
     Trust(#[from] TrustStoreError),
     #[error("repository refresh failed: {0}")]
     Repository(#[from] RepositoryClientError),
+    #[error("{stream} refresh is deferred until Unix timestamp {retry_at_unix}")]
+    RetryDeferred { stream: &'static str, retry_at_unix: u64 },
 }
 
 impl RepositoryRefreshPolicy {
@@ -85,26 +87,55 @@ pub async fn refresh_due(
         service.repository_index_status()?,
     );
 
-    let revocation_snapshot = if plan.revocation_snapshot_due {
-        Some(client.refresh_revocations(service, revocation_path, now_unix).await?)
-    } else {
-        None
-    };
+    let mut revocation_snapshot = None;
+    let mut repository_index = None;
+    if plan.revocation_snapshot_due {
+        let retry = service.repository_refresh_attempt(RepositoryRefreshKind::Revocations)?;
+        if let Some(state) = retry.filter(|state| now_unix < state.next_attempt_at_unix) {
+            return Err(RefreshCoordinatorError::RetryDeferred {
+                stream: "revocation snapshot",
+                retry_at_unix: state.next_attempt_at_unix,
+            });
+        }
+        match client.refresh_revocations(service, revocation_path, now_unix).await {
+            Ok(snapshot) => {
+                service.clear_repository_refresh_failure(RepositoryRefreshKind::Revocations)?;
+                revocation_snapshot = Some(snapshot);
+            }
+            Err(error) => {
+                service.record_repository_refresh_failure(RepositoryRefreshKind::Revocations, now_unix)?;
+                return Err(error.into());
+            }
+        }
+    }
 
-    let repository_index = if plan.repository_index_due {
-        let fetched = client.fetch_signed_repository_index(service, index_path, None, now_unix).await?;
-        let index = match fetched {
-            ConditionalRepositoryIndexFetch::NotModified { index, .. }
-            | ConditionalRepositoryIndexFetch::Modified { index, .. } => index,
-        };
-        Some(RepositoryIndexStatus {
-            sequence: index.sequence,
-            issued_at_unix: index.issued_at_unix,
-            expires_at_unix: index.expires_at_unix,
-        })
-    } else {
-        None
-    };
+    if plan.repository_index_due {
+        let retry = service.repository_refresh_attempt(RepositoryRefreshKind::Index)?;
+        if let Some(state) = retry.filter(|state| now_unix < state.next_attempt_at_unix) {
+            return Err(RefreshCoordinatorError::RetryDeferred {
+                stream: "repository index",
+                retry_at_unix: state.next_attempt_at_unix,
+            });
+        }
+        match client.fetch_signed_repository_index(service, index_path, None, now_unix).await {
+            Ok(fetched) => {
+                let index = match fetched {
+                    ConditionalRepositoryIndexFetch::NotModified { index, .. }
+                    | ConditionalRepositoryIndexFetch::Modified { index, .. } => index,
+                };
+                service.clear_repository_refresh_failure(RepositoryRefreshKind::Index)?;
+                repository_index = Some(RepositoryIndexStatus {
+                    sequence: index.sequence,
+                    issued_at_unix: index.issued_at_unix,
+                    expires_at_unix: index.expires_at_unix,
+                });
+            }
+            Err(error) => {
+                service.record_repository_refresh_failure(RepositoryRefreshKind::Index, now_unix)?;
+                return Err(error.into());
+            }
+        }
+    }
 
     Ok(RefreshRunReport { revocation_snapshot, repository_index })
 }

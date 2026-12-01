@@ -1,7 +1,7 @@
 # Security Readiness Checklist — Authentication, Signed Knowledge, Execution and Recovery
 
 > Status: planning and owner-input document  
-> Baseline: `main` after PR #59 and the durable repository-cache implementation — pinned production root, signed repository-index anti-rollback, and SQLite-backed ETag/cache binding are present; host-triggered refresh planning is implemented; startup/resume integration, retry/backoff, and execution gates remain incomplete.
+> Baseline: `main` after PR #63 — pinned production root, signed repository-index anti-rollback, SQLite-backed ETag/cache binding, deterministic refresh coordination, and durable fail-closed retry/backoff are present; startup/resume integration, root lifecycle/recovery, and execution gates remain incomplete.
 > Scope: complete the security prerequisites for milestones 3–5. This document does not enable device mutation.
 
 This document lists the decisions, material, and local checks the project owner should provide before implementation continues. **Do not send passwords, private keys, recovery codes, device serial numbers, or other secrets in GitHub issues, pull requests, or ChatGPT.** Public keys and non-secret policy choices are safe to share.
@@ -23,7 +23,7 @@ Not implemented yet:
 
 - Production authentication and a trusted human-confirmation adapter.
 - Durable approval/session/challenge storage, protected key material, crash recovery, and retention.
-- Signed pack verification, pinned public keys, key rotation, key revocation, durable root-signed source revocation statements, signed revocation snapshot freshness, bounded HTTPS repository retrieval, and root-signed repository-index discovery with SQLite anti-rollback persistence now exist as foundations. The first source-pinned production root and SQLite-backed ETag/cache binding for signed indexes and index-bound manifests are implemented. The production trust-store entrypoint rejects existing databases that do not already contain the exact active pinned root; legacy migration remains a separately reviewed operation. OS key-store/ACL and database integrity protections, automatic refresh scheduling, authenticated backup, tamper-evident audit, and reviewed source activation remain unimplemented.
+- Signed pack verification, pinned public keys, key rotation, key revocation, durable root-signed source revocation statements, signed revocation snapshot freshness, bounded HTTPS repository retrieval, and root-signed repository-index discovery with SQLite anti-rollback persistence now exist as foundations. The first source-pinned production root and SQLite-backed ETag/cache binding for signed indexes and index-bound manifests are implemented. The production trust-store entrypoint rejects existing databases that do not already contain the exact active pinned root; legacy migration remains a separately reviewed operation. OS key-store/ACL and database integrity protections, host startup/resume integration, root lifecycle/recovery, authenticated backup, tamper-evident audit, and reviewed source activation remain unimplemented. Durable retry/backoff exists, but it is invoked only when a host calls the refresh coordinator.
 - Per-batch package version and signing-certificate revalidation.
 - A bounded mutation executor, post-action verification, recovery journal, and rollback coordinator.
 
@@ -366,5 +366,6 @@ Do not merge a later-stage PR merely because it compiles. Each gate requires its
 - [x] Persisted freshness checkpoints exposed read-only to the application layer.
 - [x] Deterministic six-hour refresh lead window for signed revocation snapshots and repository indexes.
 - [x] Refresh revocations before indexes; fail the refresh operation on either failure and keep activation blocked.
-- [ ] Invoke from application startup/resume lifecycle and add bounded retry/backoff with durable attempt state.
+- [ ] Invoke from application startup/resume lifecycle.
+- [x] Persist independent retry state and capped exponential backoff; return an explicit fail-closed deferral while a retry is not yet due.
 - [ ] Define and implement root rotation/recovery and signed root-bundle update distribution.
