@@ -21,7 +21,7 @@ Use `clean_your_phone_trust_store::SqliteTrustStore::open_production(path)` when
 
 - On a new database, the root is inserted as the initial trust anchor.
 - On an existing database, persisted roots are retained; the supplied bundle does not silently replace them.
-- Existing databases with missing or invalid trust state fail closed.
+- Existing databases retain their persisted roots; the bootstrap parameter never replaces them. The application must inspect and migrate legacy trust state through a separately reviewed procedure before treating it as production-pinned. An existing valid but different root set is not automatically reconciled with this compiled bundle.
 - Test fixtures must continue using disposable test roots and `open_in_memory`; never reuse production signing material in tests.
 
 ## Key custody and recovery
