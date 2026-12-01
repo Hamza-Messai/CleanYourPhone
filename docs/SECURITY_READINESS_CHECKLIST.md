@@ -23,7 +23,7 @@ Not implemented yet:
 
 - Production authentication and a trusted human-confirmation adapter.
 - Durable approval/session/challenge storage, protected key material, crash recovery, and retention.
-- Signed pack verification, pinned public keys, key rotation, key revocation, and durable root-signed source revocation statements now exist as foundations. Production root provisioning, signed revocation snapshot freshness, repository retrieval, and source activation remain unimplemented.
+- Signed pack verification, pinned public keys, key rotation, key revocation, durable root-signed source revocation statements, signed revocation snapshot freshness, bounded HTTPS repository retrieval, and root-signed repository-index discovery with SQLite anti-rollback persistence now exist as foundations. Production root provisioning, OS key-store/ACL and database integrity protections, automatic refresh scheduling, durable ETag/cache coordination, and reviewed source activation remain unimplemented.
 - Per-batch package version and signing-certificate revalidation.
 - A bounded mutation executor, post-action verification, recovery journal, and rollback coordinator.
 
