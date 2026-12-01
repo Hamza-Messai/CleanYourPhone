@@ -20,7 +20,7 @@ The application-side bundle constructor recomputes SHA-256 from the decoded 32-b
 Use `clean_your_phone_trust_store::SqliteTrustStore::open_production(path)` when creating the production trust store. It supplies the compiled root bundle to the existing initialization path.
 
 - On a new database, the root is inserted as the initial trust anchor.
-- On an existing database, persisted roots are retained; the supplied bundle does not silently replace them. `open_production` additionally verifies that every compiled production root is already present, active, and byte-for-byte identical. If not, it returns `ProductionRootMismatch` and refuses to open the store.
+- On an existing database, persisted roots are retained; the supplied bundle does not silently replace them. `open_production` additionally verifies that every compiled production root is present byte-for-byte in a verified signed rotation lineage and at least one active successor root remains. If not, it returns `ProductionRootMismatch` and refuses to open the store.
 - Existing databases retain their persisted roots; the bootstrap parameter never replaces them. The production entrypoint rejects a legacy database that does not contain the compiled root and a verifiable signed rotation chain matching all persisted root records. The application must inspect and migrate legacy trust state through a separately reviewed procedure before treating it as production-pinned. An existing valid but different root set is not automatically reconciled with this compiled bundle.
 - Test fixtures must continue using disposable test roots and `open_in_memory`; never reuse production signing material in tests.
 
