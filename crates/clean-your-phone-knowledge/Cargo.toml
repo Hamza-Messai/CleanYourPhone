@@ -1,0 +1,14 @@
+[package]
+name = "clean-your-phone-knowledge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Versioned, provenance-aware, data-only package intelligence for CleanYourPhone."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

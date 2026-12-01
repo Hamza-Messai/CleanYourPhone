@@ -1,0 +1,27 @@
+# Knowledge Schema v1
+
+CleanYourPhone knowledge is declarative data. It may describe package classifications, device profile matching, compatibility, dependency/service signals, and provenance. It must never contain shell commands, scripts, executable hooks, policy overrides, or automatic action instructions.
+
+## Pack envelope
+
+- `schema_version`: integer; v1 is currently supported.
+- `pack_id` and `pack_version`: stable identity and version.
+- `source`: source ID, type, trust label, validation status, version and optional update metadata.
+- `profiles`: exact device/ROM profile match data.
+- `packages`: package-name keyed intelligence with classification, rationale, confidence (0–100), risk, compatibility and evidence references.
+
+## Trust and validation
+
+Trust labels are descriptive metadata, not a cryptographic trust root. Schema-valid does not mean source-authentic. Signature validation, revocation, repository policy and update activation are future source-management responsibilities. Unverified/community data must not be promoted to official trust by importing it.
+
+## Compatibility and matching
+
+Compatibility ranges are inclusive. When a required compatibility fact is unknown, a constrained record does not match. Device profile matching uses exact case-insensitive manufacturer, model alias, product, codename and literal fingerprint-prefix checks; no fuzzy matching or inferred device identity.
+
+## Conservative semantics
+
+- Unknown or unmatched packages remain non-actionable.
+- Classification is evidence, not an authorization.
+- A package's risk is separate from its classification.
+- Conflicting records must be preserved as conflicts; a resolver must not silently choose the more permissive record.
+- Community data cannot change core safety policy.
