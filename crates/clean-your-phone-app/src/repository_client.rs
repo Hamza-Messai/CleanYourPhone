@@ -158,13 +158,7 @@ impl KnowledgeRepositoryClient {
         if_none_match: Option<&str>,
     ) -> Result<ConditionalFetch, RepositoryClientError> {
         let url = self.endpoint(relative_path)?;
-        let validator = match if_none_match {
-            Some(value) if !value.is_empty() && value.len() <= MAX_ETAG_BYTES
-                && !value.bytes().any(|b| b == b'\\r' || b == b'\\n') =>
-                Some(HeaderValue::from_str(value).map_err(|_| RepositoryClientError::InvalidEtag)?),
-            Some(_) => return Err(RepositoryClientError::InvalidEtag),
-            None => None,
-        };
+        let validator = if_none_match.map(validate_etag).transpose()?;
 
         for attempt in 0..MAX_ATTEMPTS {
             let mut request = self.http.get(url.clone());
@@ -248,6 +242,15 @@ impl KnowledgeRepositoryClient {
     }
 }
 
+fn validate_etag(value: &str) -> Result<HeaderValue, RepositoryClientError> {
+    if value.is_empty() || value.len() > MAX_ETAG_BYTES
+        || value.bytes().any(|byte| byte == b'\\r' || byte == b'\\n')
+    {
+        return Err(RepositoryClientError::InvalidEtag);
+    }
+    HeaderValue::from_str(value).map_err(|_| RepositoryClientError::InvalidEtag)
+}
+
 fn validate_sha256(value: &str) -> Result<(), RepositoryClientError> {
     if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
         return Err(RepositoryClientError::InvalidDigest);
@@ -268,6 +271,21 @@ fn sha256_hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn etag_validator_rejects_empty_oversized_and_header_injection_values() {
+        assert!(validate_etag("\"revision-1\"").is_ok());
+        assert!(validate_etag("").is_err());
+        assert!(validate_etag("bad\\r\\nIf-None-Match: *").is_err());
+        assert!(validate_etag(&"x".repeat(MAX_ETAG_BYTES + 1)).is_err());
+    }
+
+    #[test]
+    fn retry_policy_is_strictly_bounded() {
+        assert_eq!(MAX_ATTEMPTS, 3);
+        assert!(Duration::from_millis(200_u64 << 1) < REQUEST_TIMEOUT);
+        assert!(Duration::from_millis(200_u64 << 2) < REQUEST_TIMEOUT);
+    }
 
     #[test]
     fn accepts_only_https_repository_origins_without_credentials_or_query() {
