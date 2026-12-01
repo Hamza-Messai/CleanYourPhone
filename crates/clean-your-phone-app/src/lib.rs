@@ -399,6 +399,38 @@ mod tests {
     }
 
     #[test]
+    fn audit_sequences_remain_ordered_across_cloned_handles() {
+        let first = InMemoryAuditLog::with_capacity(2).unwrap();
+        let second = first.clone();
+        let event = |occurred_at_unix_ms| AuditEvent {
+            occurred_at_unix_ms,
+            kind: AuditEventKind::PreflightRejected,
+        };
+
+        assert_eq!(first.append(event(10)).unwrap().sequence, 1);
+        assert_eq!(second.append(event(20)).unwrap().sequence, 2);
+        let records = first.records().unwrap();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].event.occurred_at_unix_ms, 10);
+        assert_eq!(records[1].event.occurred_at_unix_ms, 20);
+    }
+
+    #[test]
+    fn audit_event_serialization_contains_only_declared_count_fields() {
+        let event = AuditEvent {
+            occurred_at_unix_ms: 123,
+            kind: AuditEventKind::PreflightCaptured {
+                target_package_count: 3,
+            },
+        };
+        let serialized = serde_json::to_string(&event).unwrap();
+        assert!(serialized.contains("target_package_count"));
+        assert!(!serialized.contains("package_name"));
+        assert!(!serialized.contains("device_serial"));
+        assert!(!serialized.contains("challenge_id"));
+    }
+
+    #[test]
     fn bounded_audit_log_requires_positive_capacity() {
         assert!(InMemoryAuditLog::with_capacity(0).is_err());
     }

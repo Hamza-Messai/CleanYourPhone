@@ -410,4 +410,55 @@ mod tests {
             DevicePreflightError::ApprovalInvalidated
         );
     }
+
+    #[tokio::test]
+    async fn rejects_missing_target_package_before_capture() {
+        let (plan, approval, mut backend) = fixtures();
+        backend.packages.clear();
+        assert_eq!(
+            DevicePreflightService.capture(&backend, &plan, &approval, 250).await.unwrap_err(),
+            DevicePreflightError::PackageNotInstalled("com.example.app".to_owned())
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_duplicate_target_package_observations() {
+        let (plan, approval, mut backend) = fixtures();
+        backend.packages.push(backend.packages[0].clone());
+        assert_eq!(
+            DevicePreflightService.capture(&backend, &plan, &approval, 250).await.unwrap_err(),
+            DevicePreflightError::DuplicatePackageObservation("com.example.app".to_owned())
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_device_that_is_not_ready() {
+        let (plan, approval, mut backend) = fixtures();
+        backend.device.state = DeviceConnectionState::Unauthorized;
+        assert_eq!(
+            DevicePreflightService.capture(&backend, &plan, &approval, 250).await.unwrap_err(),
+            DevicePreflightError::DeviceNotReady
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_approval_at_expiry_boundary() {
+        let (plan, approval, backend) = fixtures();
+        assert_eq!(
+            DevicePreflightService.capture(&backend, &plan, &approval, approval.expires_at_unix_ms).await.unwrap_err(),
+            DevicePreflightError::ApprovalExpired
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_preflight_revalidation_when_plan_is_changed() {
+        let (plan, approval, backend) = fixtures();
+        let evidence = DevicePreflightService.capture(&backend, &plan, &approval, 250).await.unwrap();
+        let mut changed_plan = plan.clone();
+        changed_plan.items[0].explanation = "Changed after approval".to_owned();
+        assert_eq!(
+            DevicePreflightService.revalidate(&backend, &evidence, &changed_plan, &approval, 300).await,
+            Err(DevicePreflightError::ApprovalBindingMismatch)
+        );
+    }
 }
