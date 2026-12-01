@@ -4,7 +4,7 @@
 
 CleanYourPhone helps users inspect Android devices, understand installed packages and privacy exposure, prepare explainable cleanup plans, approve changes, execute them safely through ADB, and verify the results.
 
-> **Project status:** Phase 2 — Device Intelligence is merged. Phase 3 — Privacy and APK Analysis includes read-only permission/AppOps inspection, local APK manifest metadata, signing verification, and component inventory. No device-changing command or executor is implemented.
+> **Project status:** Phase 2 — Device Intelligence is merged. Phase 3 — Privacy and APK Analysis includes read-only permission/AppOps inspection, local APK manifest metadata, signing verification, component inventory, and an initial exact-match tracker SDK catalog. No device-changing command or executor is implemented.
 
 ## Principles
 
