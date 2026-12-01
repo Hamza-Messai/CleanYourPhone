@@ -2,7 +2,7 @@
 
 ## Scope
 
-The shared application crate exposes `refresh_production_repository` as a host entrypoint. It uses the compiled production root bundle and durable SQLite trust store. The default database path is under the current user's platform data directory; the app-managed Unix trust directory/file are restricted to 0700/0600 and symlink database targets/parent directories are rejected. Windows uses APPDATA and inherited ACLs, which this implementation does not inspect or rewrite. For a custom path, the Unix database file is mode 0600 but its parent permissions are not changed; operators must choose a private parent.
+The shared application crate exposes `refresh_production_repository` as a host entrypoint. It uses the compiled production root bundle and durable SQLite trust store. The default database path is under the current user's platform data directory; the app-managed Unix trust directory/file are restricted to 0700/0600 and symlink database targets/direct parent directories are rejected. Windows uses APPDATA and inherited ACLs, which this implementation does not inspect or rewrite. For a custom path, the Unix database file is mode 0600 but its parent permissions are not changed; operators must choose a private parent.
 
 ## CLI
 
