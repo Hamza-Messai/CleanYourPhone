@@ -732,6 +732,11 @@ mod tests {
     }
 
     #[test]
+    fn markdown_escape_neutralizes_untrusted_inline_values() {
+        assert_eq!(markdown_escape("name|with\\nnext"), "name\\\\|with next");
+    }
+
+    #[test]
     fn doctor_report_explicitly_states_no_device_mutations() {
         let report = DoctorReport {
             adb_version: "Android Debug Bridge version 1.0.41".to_owned(),

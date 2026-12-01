@@ -50,6 +50,7 @@ cargo run -p clean-your-phone -- apk-signature --apk <LOCAL_APK_PATH> --apksigne
 cargo run -p clean-your-phone -- apk-components --apk <LOCAL_APK_PATH> --aapt-path <AAPT_PATH>
 cargo run -p clean-your-phone -- apk-sdk-analysis --apk <LOCAL_APK_PATH> --aapt-path <AAPT_PATH>
 cargo run -p clean-your-phone -- apk-trackers --apk <LOCAL_APK_PATH> --aapt-path <AAPT_PATH>
+cargo run -p clean-your-phone -- apk-report --apk <LOCAL_APK_PATH> --aapt-path <AAPT_PATH> --apksigner-path <APKSIGNER_PATH> --output privacy-report.md
 cargo run -p clean-your-phone -- analyze --serial <DEVICE_SERIAL>
 ```
 
