@@ -83,9 +83,12 @@ pub fn parse_badging(input: &str) -> Result<ApkMetadata, ApkParseError> {
         } else if line.starts_with("launchable-activity:") {
             metadata.launchable_activity = parse_quoted_fields(line).get("name").cloned();
         } else if line.starts_with("uses-permission:") || line.starts_with("uses-permission-sdk-23:") {
-            if let Some(name) = parse_quoted_fields(line).get("name") {
-                if name.len() <= 256 && is_valid_package_name(name) {
-                    permissions.insert(name.clone());
+            let name = parse_quoted_fields(line).get("name").cloned().or_else(|| {
+                line.split_once(':').and_then(|(_, value)| parse_single_quoted(value))
+            });
+            if let Some(name) = name {
+                if name.len() <= 256 && is_valid_package_name(&name) {
+                    permissions.insert(name);
                 }
             }
         } else if line.starts_with("uses-feature:")
@@ -104,14 +107,22 @@ pub fn parse_badging(input: &str) -> Result<ApkMetadata, ApkParseError> {
                 "explicit"
             };
             let fields = parse_quoted_fields(line);
-            let name = fields.get("name").filter(|value| {
+            let name = fields.get("name").cloned().or_else(|| {
+                if source == "explicit" || source == "explicit_optional" || source == "implied" {
+                    line.split_once(':').and_then(|(_, value)| parse_single_quoted(value))
+                } else {
+                    None
+                }
+            }).filter(|value| {
                 !value.is_empty()
                     && value.len() <= 256
                     && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
-            }).cloned();
-            let gl_es_version = fields.get("glEsVersion").filter(|value| {
+            });
+            let gl_es_version = fields.get("glEsVersion").cloned().or_else(|| {
+                (source == "gl_es").then(|| line.split_once(':').and_then(|(_, value)| parse_single_quoted(value))).flatten()
+            }).filter(|value| {
                 !value.is_empty() && value.len() <= 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'x')
-            }).cloned();
+            });
             if name.is_some() || gl_es_version.is_some() {
                 let required = match source {
                     "explicit" => Some(true),
@@ -198,7 +209,7 @@ mod tests {
             "uses-feature: name='android.hardware.camera'\n",
             "uses-feature-not-required: name='android.hardware.camera.autofocus'\n",
             "uses-implied-feature: name='android.hardware.location.gps' reason='permission'\n",
-            "uses-gl-es: glEsVersion='0x00030000'\n",
+            "uses-gl-es: '0x00030000'\n",
         );
         let metadata = parse_badging(input).unwrap();
         assert_eq!(metadata.package_name.as_deref(), Some("org.example.app"));
@@ -211,6 +222,19 @@ mod tests {
         assert!(metadata.features.iter().any(|feature| feature.name.as_deref() == Some("android.hardware.camera.autofocus") && feature.required == Some(false)));
         assert!(metadata.features.iter().any(|feature| feature.gl_es_version.as_deref() == Some("0x00030000") && feature.source == "gl_es" && feature.required.is_none()));
         assert!(metadata.features.iter().any(|feature| feature.source == "implied" && feature.required.is_none()));
+    }
+
+    #[test]
+    fn parses_legacy_aapt_unkeyed_feature_and_permission_records() {
+        let parsed = parse_badging(concat!(
+            "package: name='org.example.app'\n",
+            "uses-feature:'android.hardware.camera'\n",
+            "uses-gl-es: '0x00020000'\n",
+            "uses-permission:'android.permission.CAMERA'\n",
+        )).unwrap();
+        assert!(parsed.features.iter().any(|feature| feature.name.as_deref() == Some("android.hardware.camera")));
+        assert!(parsed.features.iter().any(|feature| feature.gl_es_version.as_deref() == Some("0x00020000")));
+        assert_eq!(parsed.requested_permissions, vec!["android.permission.CAMERA"]);
     }
 
     #[test]

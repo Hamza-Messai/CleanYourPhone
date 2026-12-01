@@ -38,7 +38,6 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Local APK signing-certificate verification and fingerprint extraction via bounded `apksigner`.
 - [x] Local APK component inventory (activities, aliases, services, receivers, providers, explicit exported/enabled flags, permissions, and intent-filter presence) via bounded `aapt dump xmltree`.
 - [x] Initial SDK compatibility observations from minSdk/targetSdk declarations, including API 30 project-baseline comparison and legacy permission/background behavior notes.
-- [x] Local APK hardware/software feature inventory from `aapt dump badging`, including required/optional declarations, permission-implied features, and OpenGL ES version metadata.
 - Device APK extraction and user-provided APK/split import.
 - Local tracker/ad/analytics signatures.
 - HTML and Markdown reporting.
