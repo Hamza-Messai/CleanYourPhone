@@ -4,7 +4,7 @@ Updated: 2026-12-01
 
 ## Active phase
 
-**Phase 3 — Privacy and APK Analysis (permission-inspection slice)**
+**Phase 3 — Privacy and APK Analysis (read-only inspection and local APK analysis)**
 
 ## Implemented source areas
 
@@ -27,7 +27,7 @@ Updated: 2026-12-01
 - Shared application analysis workflow used by CLI and MCP.
 - CLI `analyze --serial` and MCP `analyze_device_packages`.
 
-### Phase 3 — Privacy and APK Analysis (initial slice)
+### Phase 3 — Privacy and APK Analysis
 - Validated package identifier type to prevent unsafe remote-shell argument values.
 - Read-only `dumpsys package <package>` query through bounded ADB process execution.
 - Parser for requested permissions and install/runtime grant states; unknown grant states remain unknown.
@@ -36,12 +36,13 @@ Updated: 2026-12-01
 - Findings explicitly distinguish capability/permission metadata from proof of actual access or data transmission.
 - Read-only package-scoped `cmd appops get` inspection with bounded parsing, preserved unfamiliar modes, CLI `appops`, MCP `inspect_package_app_ops`, and count-only audit.
 - New `clean-your-phone-apk` crate: bounded, timeout-limited local `aapt dump badging` runner and parser for package/version, min/target SDK, requested manifest permissions, launchable activity, and native ABI metadata. CLI `apk-metadata` accepts a user-selected local APK and optional `--aapt-path`; no device access or upload.
+- Bounded local `apksigner verify --verbose --print-certs` client with canonicalized APK path, 30-second timeout, capped stdout/stderr, and 1 GiB input limit. Parses signer count, verified scheme states, certificate DN, and SHA-256/SHA-1/MD5 fingerprints. CLI `apk-signature` supports human and JSON output; it does not infer publisher trust from a fingerprint.
 
 ## Explicitly not implemented
 
 - Any device-changing ADB operation or execution engine.
 - Approval-token lifecycle, plan signing/immutability, precondition revalidation during execution, batching, verification, or recovery.
-- deeper APK component/signing/SDK analysis, device APK extraction/import, tracker signatures, Markdown/HTML reports, and broader permission rule coverage.
+- APK component inventory and deeper SDK analysis, device APK extraction/import, tracker signatures, Markdown/HTML reports, and broader permission rule coverage.
 - Knowledge repository networking, signature verification/key management, source activation/update UI, or community pack import command.
 - GUI.
 

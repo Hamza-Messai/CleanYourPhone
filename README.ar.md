@@ -39,19 +39,20 @@ cargo run -p clean-your-phone -- analyze --serial <DEVICE_SERIAL>
 cargo run -p clean-your-phone -- permissions --serial <DEVICE_SERIAL> --package <PACKAGE_NAME>
 cargo run -p clean-your-phone -- appops --serial <DEVICE_SERIAL> --package <PACKAGE_NAME>
 cargo run -p clean-your-phone -- apk-metadata --apk <LOCAL_APK_PATH> --aapt-path <AAPT_PATH>
+cargo run -p clean-your-phone -- apk-signature --apk <LOCAL_APK_PATH> --apksigner-path <APKSIGNER_PATH>
 ```
 
 يعرض الصلاحيات المطلوبة وحالة المنح التي أبلغ عنها Android مع تصنيف محلي للحساسية. وجود الصلاحية أو منحها لا يثبت أن التطبيق استخدمها أو أرسل بيانات.
 
 يمكن قراءة أوضاع AppOps الخاصة بالحزمة بالأمر `appops`، وهو استعلام قراءة فقط يحافظ على قيم Android غير المعروفة دون تفسيرها كدليل على استخدام فعلي. أوضاع AppOps تصف سياسة النظام ولا تثبت الوصول إلى البيانات.
 
-يمكن تحليل بيانات Manifest لملف APK محلي باستخدام Android SDK Build Tools `aapt` دون اتصال الهاتف أو رفع الملف:
+يمكن تحليل بيانات Manifest والتحقق من توقيع ملف APK محلي باستخدام أدوات Android SDK دون اتصال الهاتف أو رفع الملف:
 
 ```sh
 cargo run -p clean-your-phone -- apk-metadata --apk <LOCAL_APK_PATH> --aapt-path <AAPT_PATH>
 ```
 
-يعرض الأمر اسم الحزمة والإصدار ومؤشرات SDK والنشاط الرئيسي والصلاحيات المعلنة وواجهات ABI. لا يشغّل التطبيق ولا يثبت حالة منح الصلاحيات أو الوصول الفعلي. ملف APK مدخل غير موثوق؛ استخدم نسخة حديثة وموثوقة من `aapt`.
+يعرض الأمر اسم الحزمة والإصدار ومؤشرات SDK والنشاط الرئيسي والصلاحيات المعلنة وواجهات ABI. لا يشغّل التطبيق ولا يثبت حالة منح الصلاحيات أو الوصول الفعلي. ملف APK مدخل غير موثوق؛ استخدم نسخًا حديثة وموثوقة من `aapt` و`apksigner`. يتحقق `apk-signature` من التوقيع ويعرض بصمات شهادة الموقّع، لكن البصمة وحدها لا تثبت موثوقية الناشر.
 
 ## الأمان
 

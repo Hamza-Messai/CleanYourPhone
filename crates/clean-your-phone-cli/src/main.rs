@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use clean_your_phone_adb::AdbClient;
-use clean_your_phone_apk::{AaptClient, ApkMetadata};
+use clean_your_phone_apk::{AaptClient, ApkMetadata, ApkSignatureReport, ApkSignerClient};
 use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport};
 use clean_your_phone_core::{AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
@@ -70,6 +70,15 @@ enum Commands {
         /// Optional path to the Android SDK Build Tools aapt executable.
         #[arg(long, value_name = "PATH")]
         aapt_path: Option<PathBuf>,
+    },
+    /// Verify a local APK signature and inspect its signing certificate fingerprints.
+    ApkSignature {
+        /// Path to a user-selected local APK file.
+        #[arg(long, value_name = "APK")]
+        apk: PathBuf,
+        /// Optional path to the Android SDK Build Tools apksigner executable.
+        #[arg(long, value_name = "PATH")]
+        apksigner_path: Option<PathBuf>,
     },
     /// Run local package intelligence and create a non-executable cleanup proposal.
     Analyze {
@@ -191,6 +200,19 @@ async fn main() -> Result<()> {
                 print_apk_metadata(&metadata);
             }
         }
+        Commands::ApkSignature { apk, apksigner_path } => {
+            let mut signer = ApkSignerClient::new();
+            if let Some(path) = apksigner_path {
+                signer = signer.with_executable(path);
+            }
+            let report = signer.verify(&apk).await
+                .context("could not verify local APK signature with apksigner")?;
+            if cli.json {
+                print_json(&report)?;
+            } else {
+                print_apk_signature(&report);
+            }
+        }
         Commands::Analyze { serial } => {
             let device_id = DeviceId::new(serial).context("invalid device serial")?;
             let pack = bundled_baseline().context("could not load bundled knowledge baseline")?;
@@ -305,6 +327,22 @@ fn print_apk_metadata(metadata: &ApkMetadata) {
         println!("- {permission}");
     }
     println!("\nManifest metadata describes declarations, not runtime grant state or actual access.");
+}
+
+fn print_apk_signature(report: &ApkSignatureReport) {
+    println!("Signature verification: {}", if report.verified { "verified" } else { "not verified" });
+    println!("Signer count: {}", report.signer_count);
+    for scheme in &report.schemes {
+        println!("Scheme {}: {}", scheme.name, if scheme.verified { "verified" } else { "not verified" });
+    }
+    for signer in &report.signers {
+        println!("\nSigner #{}", signer.signer_index);
+        print_optional("  Certificate DN", signer.distinguished_name.as_deref());
+        print_optional("  SHA-256", signer.sha256_digest.as_deref());
+        print_optional("  SHA-1", signer.sha1_digest.as_deref());
+        print_optional("  MD5", signer.md5_digest.as_deref());
+    }
+    println!("\nCertificate fingerprints identify the signing certificate; they do not establish publisher trust by themselves.");
 }
 
 fn print_app_ops(operations: &[AndroidAppOp]) {
