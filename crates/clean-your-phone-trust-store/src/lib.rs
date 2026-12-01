@@ -2,11 +2,11 @@
 //! Stores public keys and revocation digests only; no private key material or network/device I/O.
 
 use std::{path::Path, sync::Mutex};
-use clean_your_phone_knowledge::{verify_signed_pack, KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, PinnedKey, SignatureError, SignedKnowledgePack, SignedPackManifest, SourceRevocationStatement, VerifiedKnowledgePack};
+use clean_your_phone_knowledge::{verify_signed_pack, KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, PinnedKey, SignatureError, SignedKnowledgePack, SignedPackManifest, SignedSourceRevocationSnapshot, SourceRevocationStatement, VerifiedKnowledgePack};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use thiserror::Error;
 
-const SCHEMA: i64 = 2;
+const SCHEMA: i64 = 3;
 
 #[derive(Debug, Error)]
 pub enum TrustStoreError {
@@ -16,7 +16,14 @@ pub enum TrustStoreError {
     #[error("signature verification error: {0}")] Verification(#[from] SignatureError),
     #[error("unsupported trust store schema: {0}")] UnsupportedSchema(i64),
     #[error("persisted trust state is invalid")] InvalidState,
-    #[error("knowledge source is revoked at or before this sequence")] SourceRevoked,
+    #[error("knowledge source is revoked at or before this sequence")] SourceRevoked,\n    #[error("revocation snapshot sequence did not advance")] SnapshotRollback,\n    #[error("no verified revocation snapshot is available")] MissingSnapshot,\n    #[error("verified revocation snapshot is stale or expired")] StaleSnapshot,\n    #[error("snapshot conflicts with an existing source revocation")] SnapshotConflict,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RevocationSnapshotStatus {
+    pub sequence: u64,
+    pub issued_at_unix: u64,
+    pub expires_at_unix: u64,
 }
 
 pub struct SqliteTrustStore { connection: Mutex<Connection> }
@@ -52,24 +59,33 @@ impl SqliteTrustStore {
         let version: Option<String> = db.query_row("SELECT v FROM trust_meta WHERE k='schema'", [], |r| r.get(0)).optional()?;
         match version {
             Some(v) => {
-                let v = v.parse::<i64>().map_err(|_| TrustStoreError::UnsupportedSchema(-1))?;
-                match v {
-                    1 => {
-                        db.execute_batch(
-                            "CREATE TABLE IF NOT EXISTS source_revocations(
-                               source_id TEXT PRIMARY KEY,
-                               effective_sequence INTEGER NOT NULL CHECK(effective_sequence > 0),
-                               root_key_id TEXT NOT NULL,
-                               issued_at INTEGER NOT NULL CHECK(issued_at > 0),
-                               reason TEXT NOT NULL,
-                               signature_hex TEXT NOT NULL,
-                               statement_digest TEXT NOT NULL);
-                             UPDATE trust_meta SET v='2' WHERE k='schema';"
-                        )?;
-                    }
-                    SCHEMA => {}
-                    other => return Err(TrustStoreError::UnsupportedSchema(other)),
+                let mut version = v.parse::<i64>().map_err(|_| TrustStoreError::UnsupportedSchema(-1))?;
+                if version == 1 {
+                    db.execute_batch(
+                        "CREATE TABLE IF NOT EXISTS source_revocations(
+                           source_id TEXT PRIMARY KEY,
+                           effective_sequence INTEGER NOT NULL CHECK(effective_sequence > 0),
+                           root_key_id TEXT NOT NULL,
+                           issued_at INTEGER NOT NULL CHECK(issued_at > 0),
+                           reason TEXT NOT NULL,
+                           signature_hex TEXT NOT NULL,
+                           statement_digest TEXT NOT NULL);
+                         UPDATE trust_meta SET v='2' WHERE k='schema';"
+                    )?;
+                    version = 2;
                 }
+                if version == 2 {
+                    db.execute_batch(
+                        "CREATE TABLE IF NOT EXISTS revocation_snapshot_state(
+                           singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                           sequence INTEGER NOT NULL CHECK(sequence > 0),
+                           issued_at INTEGER NOT NULL CHECK(issued_at > 0),
+                           expires_at INTEGER NOT NULL CHECK(expires_at > issued_at));
+                         UPDATE trust_meta SET v='3' WHERE k='schema';"
+                    )?;
+                    version = 3;
+                }
+                if version != SCHEMA { return Err(TrustStoreError::UnsupportedSchema(version)); }
             }
             None => {
                 if roots.is_empty() || roots.iter().any(|k| k.role != KeyRole::Root || k.revoked_at_sequence.is_some()) {
@@ -87,7 +103,12 @@ impl SqliteTrustStore {
                        issued_at INTEGER NOT NULL CHECK(issued_at > 0),
                        reason TEXT NOT NULL,
                        signature_hex TEXT NOT NULL,
-                       statement_digest TEXT NOT NULL);"
+                       statement_digest TEXT NOT NULL);
+                     CREATE TABLE revocation_snapshot_state(
+                       singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                       sequence INTEGER NOT NULL CHECK(sequence > 0),
+                       issued_at INTEGER NOT NULL CHECK(issued_at > 0),
+                       expires_at INTEGER NOT NULL CHECK(expires_at > issued_at));"
                 )?;
                 tx.commit()?;
             }
@@ -177,6 +198,85 @@ impl SqliteTrustStore {
         )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Atomically verifies and applies a complete root-signed snapshot and advances its
+    /// monotonic freshness checkpoint. Existing revocations are never removed.
+    pub fn apply_source_revocation_snapshot(
+        &self,
+        snapshot: &SignedSourceRevocationSnapshot,
+        now_unix: u64,
+    ) -> Result<RevocationSnapshotStatus, TrustStoreError> {
+        let mut db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let tx = db.transaction()?;
+        let ring = load_keyring(&tx)?;
+        ring.verify_source_revocation_snapshot(snapshot, now_unix)?;
+        let previous: Option<i64> = tx.query_row(
+            "SELECT sequence FROM revocation_snapshot_state WHERE singleton=1",
+            [], |row| row.get(0)
+        ).optional()?;
+        if previous.map(to_u64).transpose()?.is_some_and(|sequence| snapshot.sequence <= sequence) {
+            return Err(TrustStoreError::SnapshotRollback);
+        }
+        for statement in &snapshot.statements {
+            let digest = sha256(&statement.signing_bytes()?);
+            let existing: Option<String> = tx.query_row(
+                "SELECT statement_digest FROM source_revocations WHERE source_id=?1",
+                [&statement.source_id], |row| row.get(0)
+            ).optional()?;
+            match existing {
+                Some(existing_digest) if existing_digest == digest => continue,
+                Some(_) => return Err(TrustStoreError::SnapshotConflict),
+                None => {
+                    tx.execute(
+                        "INSERT INTO source_revocations(source_id,effective_sequence,root_key_id,issued_at,reason,signature_hex,statement_digest)
+                         VALUES(?1,?2,?3,?4,?5,?6,?7)",
+                        params![
+                            statement.source_id,
+                            to_i64(statement.effective_sequence)?,
+                            statement.root_key_id,
+                            to_i64(statement.issued_at_unix)?,
+                            statement.reason,
+                            statement.signature_hex,
+                            digest
+                        ]
+                    )?;
+                }
+            }
+        }
+        tx.execute(
+            "INSERT INTO revocation_snapshot_state(singleton,sequence,issued_at,expires_at)
+             VALUES(1,?1,?2,?3)
+             ON CONFLICT(singleton) DO UPDATE SET sequence=excluded.sequence,
+               issued_at=excluded.issued_at, expires_at=excluded.expires_at",
+            params![to_i64(snapshot.sequence)?, to_i64(snapshot.issued_at_unix)?, to_i64(snapshot.expires_at_unix)?]
+        )?;
+        tx.commit()?;
+        Ok(RevocationSnapshotStatus {
+            sequence: snapshot.sequence,
+            issued_at_unix: snapshot.issued_at_unix,
+            expires_at_unix: snapshot.expires_at_unix,
+        })
+    }
+
+    /// Fails closed when no verified snapshot exists or its 24-hour validity window elapsed.
+    pub fn require_fresh_revocation_snapshot(&self, now_unix: u64) -> Result<RevocationSnapshotStatus, TrustStoreError> {
+        let db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let state: Option<(i64, i64, i64)> = db.query_row(
+            "SELECT sequence,issued_at,expires_at FROM revocation_snapshot_state WHERE singleton=1",
+            [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        ).optional()?;
+        let (sequence, issued, expires) = state.ok_or(TrustStoreError::MissingSnapshot)?;
+        let status = RevocationSnapshotStatus {
+            sequence: to_u64(sequence)?,
+            issued_at_unix: to_u64(issued)?,
+            expires_at_unix: to_u64(expires)?,
+        };
+        if now_unix < status.issued_at_unix || now_unix >= status.expires_at_unix
+            || now_unix - status.issued_at_unix > 86_400 {
+            return Err(TrustStoreError::StaleSnapshot);
+        }
+        Ok(status)
     }
 
     /// Returns the inclusive revocation sequence for a source, if one is recorded.
