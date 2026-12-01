@@ -1,5 +1,5 @@
 use crate::{
-    AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, PackageName, AuditEvent, AuditRecord,
+    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, PackageName, AuditEvent, AuditRecord,
     CleanYourPhoneError, DeviceId,
 };
 use async_trait::async_trait;
@@ -20,6 +20,12 @@ pub trait DeviceBackend: Send + Sync {
         &self,
         device_id: &DeviceId,
     ) -> Result<Vec<AndroidPackage>, CleanYourPhoneError>;
+
+    async fn inspect_package_app_ops(
+        &self,
+        device_id: &DeviceId,
+        package_name: &PackageName,
+    ) -> Result<Vec<AndroidAppOp>, CleanYourPhoneError>;
 
     async fn inspect_package_permissions(
         &self,
