@@ -289,20 +289,39 @@ impl DeviceProfile {
         Ok(())
     }
 
-    /// Exact, deterministic match. Returns a specificity score; no fuzzy model inference.
+    /// Exact, deterministic match. Any supplied fact that contradicts a constrained
+    /// profile rejects it; at least one device-specific identifier must match.
     pub fn match_score(&self, manufacturer: Option<&str>, model: Option<&str>, product: Option<&str>, device: Option<&str>, api: Option<u32>, fingerprint: Option<&str>) -> Option<u16> {
         if !manufacturer.is_some_and(|value| value.eq_ignore_ascii_case(&self.manufacturer)) {
             return None;
         }
-        if self.min_api.is_some_and(|min| api.is_none_or(|value| value < min)) || self.max_api.is_some_and(|max| api.is_none_or(|value| value > max)) {
+        if self.min_api.is_some_and(|min| api.is_none_or(|value| value < min))
+            || self.max_api.is_some_and(|max| api.is_none_or(|value| value > max))
+        {
             return None;
         }
+
+        let model_match = model.is_some_and(|value| self.model_aliases.iter().any(|alias| alias.eq_ignore_ascii_case(value)));
+        let product_match = product.is_some_and(|value| self.product_names.iter().any(|item| item.eq_ignore_ascii_case(value)));
+        let device_match = device.is_some_and(|value| self.device_codenames.iter().any(|item| item.eq_ignore_ascii_case(value)));
+        let fingerprint_match = fingerprint.is_some_and(|value| self.fingerprint_prefixes.iter().any(|prefix| value.starts_with(prefix)));
+
+        if (model.is_some() && !self.model_aliases.is_empty() && !model_match)
+            || (product.is_some() && !self.product_names.is_empty() && !product_match)
+            || (device.is_some() && !self.device_codenames.is_empty() && !device_match)
+            || (fingerprint.is_some() && !self.fingerprint_prefixes.is_empty() && !fingerprint_match)
+        {
+            return None;
+        }
+
         let mut score = 10u16;
-        if model.is_some_and(|value| self.model_aliases.iter().any(|alias| alias.eq_ignore_ascii_case(value))) { score += 20; }
-        if product.is_some_and(|value| self.product_names.iter().any(|item| item.eq_ignore_ascii_case(value))) { score += 15; }
-        if device.is_some_and(|value| self.device_codenames.iter().any(|item| item.eq_ignore_ascii_case(value))) { score += 30; }
-        if fingerprint.is_some_and(|value| self.fingerprint_prefixes.iter().any(|prefix| value.starts_with(prefix))) { score += 40; }
-        if self.model_aliases.is_empty() && self.product_names.is_empty() && self.device_codenames.is_empty() && self.fingerprint_prefixes.is_empty() { return None; }
+        if model_match { score += 20; }
+        if product_match { score += 15; }
+        if device_match { score += 30; }
+        if fingerprint_match { score += 40; }
+        if !(model_match || product_match || device_match || fingerprint_match) {
+            return None;
+        }
         Some(score)
     }
 }
@@ -456,6 +475,37 @@ mod tests {
         let imported = parse_pack(&value.to_string()).unwrap();
         assert_eq!(imported.source.trust, TrustLevel::Unverified);
         assert_eq!(imported.source.validation, ValidationStatus::SchemaValid);
+    }
+
+    #[test]
+    fn profile_match_rejects_conflicting_supplied_device_facts() {
+        let pack = bundled_baseline().unwrap();
+        let mut profile = pack.profiles[0].clone();
+        profile.model_aliases.push("Pixel 8".into());
+        let manufacturer = profile.manufacturer.as_str();
+        let matching_codename = profile.device_codenames.first().map(String::as_str);
+
+        assert!(profile.match_score(
+            Some(manufacturer), Some("Pixel 8"), None, matching_codename, Some(34), None,
+        ).is_some());
+
+        assert!(profile.match_score(
+            Some(manufacturer), Some("Definitely-Not-A-Listed-Model"), None,
+            matching_codename, Some(34), None,
+        ).is_none());
+    }
+    #[test]
+    fn profile_match_requires_a_device_specific_identifier() {
+        let pack = bundled_baseline().unwrap();
+        let profile = &pack.profiles[0];
+        assert!(profile.match_score(
+            Some(&profile.manufacturer),
+            None,
+            None,
+            None,
+            None,
+            None,
+        ).is_none());
     }
 
     #[test]
