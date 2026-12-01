@@ -15,7 +15,7 @@ const ROTATION_DOMAIN: &[u8] = b"CleanYourPhone release-key rotation v1\0";
 const REVOCATION_DOMAIN: &[u8] = b"CleanYourPhone key revocation v1\0";
 const SOURCE_REVOCATION_DOMAIN: &[u8] = b"CleanYourPhone source revocation v1\0";
 const REVOCATION_SNAPSHOT_DOMAIN: &[u8] = b"CleanYourPhone revocation snapshot v1\0";
-const REPOSITORY_INDEX_DOMAIN: &[u8] = b"CleanYourPhone signed repository index v1\\0";
+const REPOSITORY_INDEX_DOMAIN: &[u8] = b"CleanYourPhone signed repository index v1\0";
 const MAX_PACK_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Error, Clone, Eq, PartialEq)]
