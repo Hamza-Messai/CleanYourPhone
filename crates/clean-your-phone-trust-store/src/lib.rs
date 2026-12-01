@@ -867,13 +867,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn production_root_match_is_required_and_must_be_active() {
+    fn production_root_identity_is_retained_even_after_a_signed_rotation() {
         let expected = clean_your_phone_knowledge::production_root_keys().unwrap();
         assert!(contains_exact_active_roots(&expected, &expected));
         assert!(!contains_exact_active_roots(&[], &expected));
         let mut revoked = expected.clone();
         revoked[0].revoked_at_sequence = Some(2);
-        assert!(!contains_exact_active_roots(&revoked, &expected));
+        assert!(contains_exact_active_roots(&revoked, &expected));
         let mut substituted = expected.clone();
         substituted[0].public_key_hex = "00".repeat(32);
         assert!(!contains_exact_active_roots(&substituted, &expected));
@@ -884,6 +884,46 @@ mod tests {
         let signing = SigningKey::from_bytes(&[7;32]);
         let hex = signing.verifying_key().to_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>();
         PinnedKey { key_id:"test-root".into(), public_key_hex:hex, role:KeyRole::Root, valid_from_sequence:1, revoked_at_sequence:None }
+    }
+
+
+    #[test]
+    fn root_rotation_is_atomic_durable_and_lineage_rejects_database_tampering() {
+        use clean_your_phone_knowledge::RootRotationStatement;
+        use ed25519_dalek::Signer;
+
+        let signing = SigningKey::from_bytes(&[7; 32]);
+        let next_signing = SigningKey::from_bytes(&[8; 32]);
+        let store = SqliteTrustStore::open_in_memory(vec![root()]).unwrap();
+        let next_root = PinnedKey {
+            key_id: "test-root-next".into(),
+            public_key_hex: next_signing.verifying_key().to_bytes().iter()
+                .map(|byte| format!("{byte:02x}")).collect(),
+            role: KeyRole::Root,
+            valid_from_sequence: 3,
+            revoked_at_sequence: None,
+        };
+        let mut statement = RootRotationStatement {
+            old_root_key_id: "test-root".into(),
+            sequence: 2,
+            effective_sequence: 3,
+            new_root: next_root,
+            signature_hex: String::new(),
+        };
+        statement.signature_hex = signing.sign(&statement.signing_bytes().unwrap()).to_bytes()
+            .iter().map(|byte| format!("{byte:02x}")).collect();
+
+        store.apply_root_rotation(&statement).unwrap();
+        let keys = store.public_keys().unwrap();
+        assert_eq!(keys.iter().find(|key| key.key_id == "test-root").unwrap().revoked_at_sequence, Some(3));
+        assert!(keys.iter().any(|key| key.key_id == "test-root-next" && key.revoked_at_sequence.is_none()));
+        store.verify_root_rotation_lineage(&[root()]).unwrap();
+
+        {
+            let db = store.connection.lock().unwrap();
+            db.execute("UPDATE root_rotation_log SET statement_json='{}' WHERE effective_sequence=3", []).unwrap();
+        }
+        assert!(store.verify_root_rotation_lineage(&[root()]).is_err());
     }
 
     #[test]
@@ -960,7 +1000,7 @@ mod tests {
     }
 
     #[test]
-    fn migrates_schema_five_to_seven_without_replacing_roots() {
+    fn migrates_schema_five_to_eight_without_replacing_roots() {
         let mut db=Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE trust_meta(k TEXT PRIMARY KEY,v TEXT NOT NULL);
@@ -976,11 +1016,13 @@ mod tests {
         assert_eq!(store.public_keys().unwrap(),vec![key]);
         let db=store.connection.lock().unwrap();
         let version:String=db.query_row("SELECT v FROM trust_meta WHERE k='schema'",[],|r|r.get(0)).unwrap();
-        assert_eq!(version,"7");
+        assert_eq!(version,"8");
         let table:String=db.query_row("SELECT name FROM sqlite_master WHERE type='table' AND name='repository_response_cache'",[],|r|r.get(0)).unwrap();
         assert_eq!(table,"repository_response_cache");
         let retry_table:String=db.query_row("SELECT name FROM sqlite_master WHERE type='table' AND name='repository_refresh_state'",[],|r|r.get(0)).unwrap();
         assert_eq!(retry_table,"repository_refresh_state");
+        let rotation_table:String=db.query_row("SELECT name FROM sqlite_master WHERE type='table' AND name='root_rotation_log'",[],|r|r.get(0)).unwrap();
+        assert_eq!(rotation_table,"root_rotation_log");
     }
 
     #[test]
