@@ -32,6 +32,7 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Read-only package permission inspection using bounded `dumpsys package` output.
 - [x] Requested/grant-state parser with unknown-state preservation.
 - [x] Local sensitivity/domain labels and CLI/MCP access.
+- [x] Expanded built-in permission coverage for additional messaging, call-history, nearby-device, special-access, and background capabilities (rules remain explicitly non-exhaustive).
 - [x] Read-only package-scoped AppOps inspection with unknown-mode preservation and CLI/MCP access.
 - [x] Initial local APK manifest metadata: package/version, SDK indicators, requested permissions, launchable activity, and native ABI via bounded `aapt`.
 - [x] Local APK signing-certificate verification and fingerprint extraction via bounded `apksigner`.

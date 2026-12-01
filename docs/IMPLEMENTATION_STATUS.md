@@ -31,7 +31,8 @@ Updated: 2026-12-01
 - Validated package identifier type to prevent unsafe remote-shell argument values.
 - Read-only `dumpsys package <package>` query through bounded ADB process execution.
 - Parser for requested permissions and install/runtime grant states; unknown grant states remain unknown.
-- Local sensitivity/domain classification for common location, camera, microphone, contacts, messages, call-log, phone, calendar, sensor, media, nearby-device, notification, network, and storage permissions.
+- Expanded local permission sensitivity rules covering sensitive messaging and call-history variants, legacy and modern nearby-device permissions, media location metadata, overlay/package-management special access, accessibility services, app-usage visibility, exact alarms, and common background/device capabilities.
+- Permission classifications are conservative labels for declared capabilities; special app access and manifest declarations are not treated as proof of runtime grants or actual app behavior.
 - Shared application service with count-only audit event; CLI `permissions` command and MCP `inspect_package_permissions` tool.
 - Findings explicitly distinguish capability/permission metadata from proof of actual access or data transmission.
 - Read-only package-scoped `cmd appops get` inspection with bounded parsing, preserved unfamiliar modes, CLI `appops`, MCP `inspect_package_app_ops`, and count-only audit.
@@ -43,7 +44,7 @@ Updated: 2026-12-01
 
 - Any device-changing ADB operation or execution engine.
 - Approval-token lifecycle, plan signing/immutability, precondition revalidation during execution, batching, verification, or recovery.
-- Deeper SDK analysis, device APK extraction/import, tracker signatures, Markdown/HTML reports, and broader permission rule coverage.
+- Deeper SDK analysis, device APK extraction/import, tracker signatures, Markdown/HTML reports, and complete permission-rule coverage.
 - Knowledge repository networking, signature verification/key management, source activation/update UI, or community pack import command.
 - GUI.
 
