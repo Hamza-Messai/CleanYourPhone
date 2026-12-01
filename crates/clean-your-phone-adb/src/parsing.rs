@@ -1,5 +1,5 @@
 use clean_your_phone_core::{
-    AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, CleanYourPhoneError,
+    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, CleanYourPhoneError,
     DeviceConnectionState, DeviceId, PackageOrigin,
 };
 
@@ -152,6 +152,39 @@ pub fn parse_packages(input: &str) -> Result<Vec<AndroidPackage>, CleanYourPhone
     Ok(packages)
 }
 
+/// Parses package-specific output from the read-only `cmd appops get` query.
+/// The mode is kept verbatim (within a small bounded token) to preserve unfamiliar Android values.
+pub fn parse_package_app_ops(input: &str) -> Result<Vec<AndroidAppOp>, CleanYourPhoneError> {
+    use std::collections::BTreeMap;
+
+    let mut operations = BTreeMap::new();
+    for line in input.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        if line.eq_ignore_ascii_case("no operations.") || line.starts_with("Uid mode:") {
+            continue;
+        }
+        let Some((raw_name, raw_details)) = line.split_once(':') else { continue; };
+        let name = raw_name.trim();
+        if !is_valid_app_op_name(name) { continue; }
+        let mode = raw_details
+            .trim()
+            .split([';', ' ', '\\t'])
+            .find(|part| !part.is_empty())
+            .unwrap_or("unknown");
+        if mode.len() > 64 || !mode.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-') {
+            continue;
+        }
+        operations.insert(name.to_owned(), mode.to_owned());
+    }
+
+    Ok(operations.into_iter().map(|(operation, mode)| AndroidAppOp { operation, mode }).collect())
+}
+
+fn is_valid_app_op_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
 /// Parses requested and grant-state permission sections from `dumpsys package <name>`.
 /// Unknown formats are ignored rather than interpreted as granted.
 pub fn parse_package_permissions(input: &str) -> Result<Vec<AndroidPermission>, CleanYourPhoneError> {
@@ -252,6 +285,23 @@ fn is_system_path(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_appops_modes_and_preserves_unknown_values_without_metadata() {
+        let input = concat!(
+            "CAMERA: allow; time=+2h3m12s ago\\n",
+            "READ_CONTACTS: ignore; rejectTime=+1m ago\\n",
+            "NEW_PLATFORM_OP: custom_mode; duration=120ms\\n",
+            "Uid mode: foreground\\n",
+            "No operations.\\n",
+            "not an operation\\n",
+        );
+        let ops = parse_package_app_ops(input).unwrap();
+        assert_eq!(ops.len(), 3);
+        assert_eq!(ops[0].operation, "CAMERA");
+        assert_eq!(ops[0].mode, "allow");
+        assert_eq!(ops[2].mode, "custom_mode");
+    }
 
     #[test]
     fn parses_requested_and_granted_permissions_without_inventing_state() {
