@@ -102,4 +102,4 @@ Unknown packages must never be presumed safe. Future plans must explain evidence
 
 ## License and community
 
-Apache License 2.0.
+Apache License 2.0. Community data-only device profiles and package knowledge packs are the first extension mechanism. Future executable plugins require a reviewed SDK and cannot override core safety policy.

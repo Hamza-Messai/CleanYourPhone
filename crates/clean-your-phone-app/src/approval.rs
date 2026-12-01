@@ -8,7 +8,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use clean_your_phone_core::{DeviceId, PolicyDecision};
+use clean_your_phone_core::{DeviceId, PolicyDecision, RequestedOperation, SafetyPolicy};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -100,7 +100,8 @@ impl PlanApprovalService {
             || plan.items.is_empty()
             || plan.items.iter().any(|item| {
                 !item.requires_user_approval
-                    || !matches!(item.policy_decision, PolicyDecision::RequiresExplicitApproval { .. })
+                    || item.package_name != item.preconditions.package_must_be_installed
+                    || item.policy_decision != SafetyPolicy.evaluate(RequestedOperation::DisablePackage)
             })
         {
             return Err(ApprovalError::InvalidPlan);
