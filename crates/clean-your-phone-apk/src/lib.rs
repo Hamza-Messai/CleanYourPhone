@@ -305,3 +305,7 @@ impl AaptClient {
         parse_badging(&text).map_err(AaptError::Parse)
     }
 }
+
+
+mod signing;
+pub use signing::{ApkSignatureReport, ApkSignatureScheme, ApkSignerCertificate, ApkSignerClient, ApkSignerError, parse_apksigner_output};
