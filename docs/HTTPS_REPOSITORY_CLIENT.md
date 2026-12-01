@@ -31,3 +31,8 @@ The application trust service verifies the index against persisted public roots 
 Each index entry binds source ID, pack ID, version, pack sequence, relative manifest path, and SHA-256 of the exact manifest response bytes. The client checks both the raw-byte digest and the parsed manifest identity before returning the release-signed envelope. The manifest's release signature and payload digest still require the normal durable `verify_and_record` path.
 
 A 304 response contains no bytes and does not advance trust state. The exact previously cached representation is loaded and revalidated against its signed binding before it is returned. There is still no background refresh scheduler and no automatic activation. Cache writes occur only after index acceptance or exact manifest binding to a root-signed index entry; release-signature and payload verification remain the normal separate verification step.
+
+
+## Coordinated trust refresh order
+
+`repository_refresh::refresh_due` fetches and applies the configured root-rotation feed on every invocation before it evaluates or fetches revocation snapshots and the signed repository index. This order matters because a successor root may be required to verify the next trust documents. Exact replays are safe no-ops; conflicting same-sequence records fail closed. If root rotation retrieval or application fails, revocation and index refresh are not attempted in that invocation. Revocations are then refreshed before the index, and any failure stops the sequence. The coordinator does not activate packs. A host lifecycle still needs to construct the production trust store/client from explicit configuration and invoke this coordinator; no automatic network access is enabled by the library itself.
