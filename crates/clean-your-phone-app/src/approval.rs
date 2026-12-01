@@ -35,6 +35,8 @@ pub struct PlanApprovalRecord {
     pub device_id: DeviceId,
     pub operator_id: LocalOperatorId,
     pub session_id: SessionId,
+    pub session_issued_at_unix_ms: u64,
+    pub session_expires_at_unix_ms: u64,
     pub approved_at_unix_ms: u64,
     pub expires_at_unix_ms: u64,
     pub approved_item_count: usize,
@@ -175,6 +177,8 @@ impl PlanApprovalService {
             device_id: plan.device_id.clone(),
             operator_id: operator.id().clone(),
             session_id: active_session.id().clone(),
+            session_issued_at_unix_ms: active_session.issued_at_unix_ms(),
+            session_expires_at_unix_ms: active_session.expires_at_unix_ms(),
             approved_at_unix_ms,
             expires_at_unix_ms,
             approved_item_count: plan.items.len(),
@@ -206,10 +210,15 @@ impl PlanApprovalService {
         let records = self.records.lock().map_err(|_| ApprovalError::StoreUnavailable)?;
         let record = records.get(approval_id).ok_or(ApprovalError::NotFound)?;
 
-        if record.operator_id != *operator.id() || record.session_id != *session_id {
+        if &record.operator_id != operator.id() || &record.session_id != session_id {
             return Err(ApprovalError::SessionBindingMismatch);
         }
-        sessions.validate(session_id, operator, now_unix_ms)?;
+        let active_session = sessions.validate(session_id, operator, now_unix_ms)?;
+        if active_session.issued_at_unix_ms() != record.session_issued_at_unix_ms
+            || active_session.expires_at_unix_ms() != record.session_expires_at_unix_ms
+        {
+            return Err(ApprovalError::SessionBindingMismatch);
+        }
         if record.status == ApprovalStatus::Invalidated {
             return Err(ApprovalError::Invalidated);
         }
@@ -349,9 +358,19 @@ mod tests {
         let record = service.approve(&plan, "approval-session", 200, 800, &sessions, &operator, &session_id).unwrap();
         assert_eq!(record.operator_id, *operator.id());
         assert_eq!(record.session_id, session_id);
+        assert_eq!(record.session_issued_at_unix_ms, 100);
+        assert_eq!(record.session_expires_at_unix_ms, 1_000);
         assert!(service.validate("approval-session", &plan, &plan.device_id, 300, &sessions, &operator, &session_id).is_ok());
         let other = LocalOperator::new(LocalOperatorId::new("operator-2").unwrap(), "Other").unwrap();
-        assert_eq!(service.validate("approval-session", &plan, &plan.device_id, 300, &sessions, &other, &session_id), Err(ApprovalError::SessionBindingMismatch));
+        assert_eq!(
+            service.validate("approval-session", &plan, &plan.device_id, 300, &sessions, &other, &session_id),
+            Err(ApprovalError::SessionBindingMismatch)
+        );
+        let other_session = SessionId::new("other-session").unwrap();
+        assert_eq!(
+            service.validate("approval-session", &plan, &plan.device_id, 300, &sessions, &operator, &other_session),
+            Err(ApprovalError::SessionBindingMismatch)
+        );
         sessions.revoke(&session_id, operator.id(), 350).unwrap();
         assert_eq!(service.validate("approval-session", &plan, &plan.device_id, 351, &sessions, &operator, &session_id), Err(ApprovalError::Session(SessionServiceError::InvalidSession(clean_your_phone_core::IdentityError::SessionRevoked))));
     }
