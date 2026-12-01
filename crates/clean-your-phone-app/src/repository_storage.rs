@@ -35,8 +35,8 @@ pub fn default_trust_database_path() -> Result<PathBuf, TrustStorageError> {
 
 /// Prepare the database parent with restrictive permissions where the platform exposes them.
 ///
-/// Existing symlink directories are rejected. Unix directories are set to mode 0700 and the
-/// database file, when already present, to 0600. On Windows, the path is under APPDATA and
+/// Existing symlink parent directories and database targets are rejected. Unix directory mode
+/// 0700 is applied only to the application-managed default path; database files use mode 0600. On Windows, the path is under APPDATA and
 /// relies on the user's inherited ACL; this code does not claim to harden or verify ACLs.
 pub fn prepare_trust_database_path(path: &Path, restrict_parent_permissions: bool) -> Result<PathBuf, TrustStorageError> {
     let parent = path.parent().ok_or_else(|| TrustStorageError::UnsafeDirectory(path.to_path_buf()))?;
@@ -108,6 +108,20 @@ mod tests {
             assert_eq!(fs::metadata(&root).unwrap().permissions().mode() & 0o777, 0o700);
             assert_eq!(fs::metadata(&db).unwrap().permissions().mode() & 0o777, 0o600);
         }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn custom_parent_permissions_are_not_changed() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = temp_path("custom-parent");
+        fs::create_dir_all(&root).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
+        let db = root.join("trust.sqlite");
+        prepare_trust_database_path(&db, false).unwrap();
+        assert_eq!(fs::metadata(&root).unwrap().permissions().mode() & 0o777, 0o755);
+        assert_eq!(fs::metadata(&db).unwrap().permissions().mode() & 0o777, 0o600);
         fs::remove_dir_all(root).unwrap();
     }
 
