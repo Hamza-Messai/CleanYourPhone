@@ -406,7 +406,7 @@ impl KnowledgeRepositoryClient {
 
 fn parse_root_rotation_document(bytes: &[u8]) -> Result<Vec<RootRotationStatement>, RepositoryClientError> {
     let statements: Vec<RootRotationStatement> = serde_json::from_slice(bytes)?;
-    if statements.is_empty() || statements.len() > MAX_ROOT_ROTATION_STATEMENTS {
+    if statements.len() > MAX_ROOT_ROTATION_STATEMENTS {
         return Err(RepositoryClientError::InvalidRootRotationDocument);
     }
     Ok(statements)
@@ -460,8 +460,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn root_rotation_document_requires_a_bounded_nonempty_strict_array() {
-        assert!(matches!(parse_root_rotation_document(b"[]"), Err(RepositoryClientError::InvalidRootRotationDocument)));
+    fn root_rotation_document_accepts_empty_noop_and_bounds_nonempty_arrays() {
+        assert!(parse_root_rotation_document(b"[]").unwrap().is_empty());
         assert!(parse_root_rotation_document(b"not-json").is_err());
         let valid = r#"{"old_root_key_id":"root-old","sequence":1,"effective_sequence":2,"new_root":{"key_id":"root-new","public_key_hex":"0000000000000000000000000000000000000000000000000000000000000000","role":"root","valid_from_sequence":2,"revoked_at_sequence":null},"signature_hex":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"}"#;
         let too_many = format!("[{}]", vec![valid; MAX_ROOT_ROTATION_STATEMENTS + 1].join(","));
