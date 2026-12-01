@@ -13,7 +13,7 @@ This lifecycle currently accepts only explicitly registered **community reposito
 1. Register a community source with validated source metadata. Registration is idempotent only for identical metadata.
 2. Verify the signed pack against the persisted keyring, source anti-rollback sequence, source revocation state, and fresh signed revocation snapshot. The exact payload and signed manifest are persisted atomically with the anti-rollback checkpoint.
 3. The pack enters `pending` review. Signature verification does not promote editorial trust.
-4. A local reviewer explicitly approves or rejects the exact source/pack/version/SHA-256 digest. Notes and an optional reviewer label are recorded; the label is descriptive and **not authentication evidence**.
+4. A local reviewer explicitly approves or rejects the exact source/pack/version/SHA-256 digest. Notes and an optional reviewer label are recorded in an append-only review history; the label is descriptive and **not authentication evidence**.
 5. Activation requires the exact digest to be approved, the source enabled, the pack unexpired, a fresh revocation snapshot, no effective source revocation, and a successful signature/payload re-verification against the current trust store.
 6. Deactivation removes the active pointer and records history. Source disable deactivates all packs from that source; re-enable never activates them automatically.
 7. Rollback selects a previously activated version that remains approved and valid, then re-verifies it before moving the active pointer.
