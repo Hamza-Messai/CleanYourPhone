@@ -1,7 +1,8 @@
 //! Deterministic refresh policy for signed repository metadata.
 //!
-//! Hosts should call this coordinator on application startup and resume. It performs bounded
-//! HTTPS refreshes only; it never activates knowledge packs or schedules device operations.
+//! Hosts should call this coordinator on application startup and resume. It applies continuity-
+//! preserving root rotations before refreshing revocations and the repository index. It performs
+//! bounded HTTPS refreshes only; it never activates knowledge packs or schedules device operations.
 use clean_your_phone_trust_store::{RepositoryIndexStatus, RepositoryRefreshKind, RevocationSnapshotStatus, TrustStoreError};
 use crate::{
     repository_client::{ConditionalRepositoryIndexFetch, KnowledgeRepositoryClient, RepositoryClientError},
@@ -30,6 +31,8 @@ pub struct RefreshPlan {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RefreshRunReport {
+    /// Number of newly accepted root-key transitions; exact replays count as zero.
+    pub root_rotations_applied: usize,
     pub revocation_snapshot: Option<RevocationSnapshotStatus>,
     pub repository_index: Option<RepositoryIndexStatus>,
 }
@@ -70,17 +73,25 @@ fn is_due(now: u64, window: Option<(u64, u64)>, lead: u64) -> bool {
     }
 }
 
-/// Calculates and executes due metadata refreshes. Revocations are refreshed first so a
-/// successful index refresh cannot be mistaken for current revocation status. If either
-/// refresh fails, the error is returned and callers must keep activation blocked.
+/// Calculates and executes due metadata refreshes. The root-rotation feed is fetched on every
+/// invocation because a newly authorized successor may be required to verify the next trust
+/// documents. Exact replays are idempotent. Rotations are applied before revocations, and
+/// revocations before the index. Any failure stops the sequence so callers keep activation blocked.
 pub async fn refresh_due(
     client: &KnowledgeRepositoryClient,
     service: &SignedKnowledgeService,
+    root_rotation_path: &str,
     revocation_path: &str,
     index_path: &str,
     now_unix: u64,
     policy: RepositoryRefreshPolicy,
 ) -> Result<RefreshRunReport, RefreshCoordinatorError> {
+    // Root succession must be applied first: the next signed revocation snapshot or index may
+    // already be signed by the successor. The feed is safe to fetch repeatedly after PR #66.
+    let root_rotations_applied = client
+        .fetch_and_apply_root_rotations(service, root_rotation_path)
+        .await?;
+
     let plan = policy.plan(
         now_unix,
         service.revocation_snapshot_status()?,
@@ -137,7 +148,7 @@ pub async fn refresh_due(
         }
     }
 
-    Ok(RefreshRunReport { revocation_snapshot, repository_index })
+    Ok(RefreshRunReport { root_rotations_applied, revocation_snapshot, repository_index })
 }
 
 #[cfg(test)]
