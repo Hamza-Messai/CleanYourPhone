@@ -174,6 +174,8 @@ pub struct PackageKnowledge {
     #[serde(default)]
     pub provided_services: Vec<String>,
     #[serde(default)]
+    pub required_services: Vec<String>,
+    #[serde(default)]
     pub evidence: Vec<EvidenceReference>,
 }
 
