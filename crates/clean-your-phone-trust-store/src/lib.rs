@@ -649,7 +649,7 @@ mod tests {
     }
 
     #[test]
-    fn migrates_schema_two_to_four_without_changing_trust_keys() {
+    fn migrates_schema_two_to_five_without_changing_trust_keys() {
         let mut db = Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE trust_meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -669,7 +669,38 @@ mod tests {
         ).unwrap();
         let store = SqliteTrustStore::initialize(db, Vec::new()).unwrap();
         assert_eq!(store.public_keys().unwrap(), vec![key]);
+        assert!(store.repository_index_status().unwrap().is_none());
         assert!(matches!(store.require_fresh_revocation_snapshot(500), Err(TrustStoreError::MissingSnapshot)));
+    }
+
+    #[test]
+    fn migrates_schema_four_to_five_without_replacing_roots() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE trust_meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
+             CREATE TABLE signing_keys(
+               key_id TEXT PRIMARY KEY, public_key_hex TEXT NOT NULL,
+               role TEXT NOT NULL, valid_from INTEGER NOT NULL, revoked_at INTEGER NULL);
+             CREATE TABLE source_revocations(
+               source_id TEXT PRIMARY KEY, effective_sequence INTEGER NOT NULL,
+               root_key_id TEXT NOT NULL, issued_at INTEGER NOT NULL, reason TEXT NOT NULL,
+               signature_hex TEXT NOT NULL, statement_digest TEXT NOT NULL);
+             CREATE TABLE revocation_snapshot_state(
+               singleton INTEGER PRIMARY KEY, sequence INTEGER NOT NULL,
+               issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+               last_checked_at INTEGER NOT NULL);
+             INSERT INTO trust_meta(k,v) VALUES('schema','4');
+             INSERT INTO revocation_snapshot_state(singleton,sequence,issued_at,expires_at,last_checked_at)
+               VALUES(1,2,400,86800,500);"
+        ).unwrap();
+        let key = root();
+        db.execute(
+            "INSERT INTO signing_keys(key_id,public_key_hex,role,valid_from,revoked_at) VALUES(?1,?2,'root',1,NULL)",
+            params![key.key_id, key.public_key_hex]
+        ).unwrap();
+        let store = SqliteTrustStore::initialize(db, Vec::new()).unwrap();
+        assert_eq!(store.public_keys().unwrap(), vec![key]);
+        assert!(store.repository_index_status().unwrap().is_none());
     }
 
     #[test]
