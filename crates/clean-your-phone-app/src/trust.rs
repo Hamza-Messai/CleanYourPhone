@@ -48,6 +48,7 @@ impl AuthenticatedPrincipal {
     pub fn principal_id(&self) -> &str { &self.principal_id }
     pub fn local_operator_id(&self) -> &LocalOperatorId { &self.local_operator_id }
     pub fn method(&self) -> AuthenticationMethod { self.method }
+    pub fn authenticated_at_unix_ms(&self) -> u64 { self.authenticated_at_unix_ms }
     pub fn expires_at_unix_ms(&self) -> u64 { self.expires_at_unix_ms }
     pub fn validate_at(&self, now: u64) -> Result<(), TrustBoundaryError> {
         if now < self.authenticated_at_unix_ms { return Err(TrustBoundaryError::NotYetValid); }
@@ -76,7 +77,7 @@ impl HumanConfirmationChallenge {
         let id = id.into();
         let digest = digest.into();
         if !valid_id(&id) || !valid_digest(&digest) { return Err(TrustBoundaryError::InvalidIdentifier); }
-        if expires <= created { return Err(TrustBoundaryError::InvalidTimeWindow); }
+        if expires <= created || expires > principal.expires_at_unix_ms { return Err(TrustBoundaryError::InvalidTimeWindow); }
         principal.validate_at(created)?;
         Ok(Self { challenge_id: id, principal_id: principal.principal_id.clone(), plan_digest_sha256: digest, device_id: device, created_at_unix_ms: created, expires_at_unix_ms: expires })
     }
@@ -111,7 +112,7 @@ impl HumanConfirmationReceipt {
 
     pub fn validate_for(&self, challenge: &HumanConfirmationChallenge, principal: &AuthenticatedPrincipal, digest: &str, device: &DeviceId, now: u64) -> Result<(), TrustBoundaryError> {
         principal.validate_at(now)?;
-        if self.challenge_id != challenge.challenge_id || self.principal_id != principal.principal_id || self.plan_digest_sha256 != digest || self.plan_digest_sha256 != challenge.plan_digest_sha256 || self.device_id != *device || self.device_id != challenge.device_id || now < self.confirmed_at_unix_ms || now >= self.expires_at_unix_ms || now >= challenge.expires_at_unix_ms {
+        if challenge.principal_id != principal.principal_id || self.challenge_id != challenge.challenge_id || self.principal_id != principal.principal_id || self.plan_digest_sha256 != digest || self.plan_digest_sha256 != challenge.plan_digest_sha256 || self.device_id != *device || self.device_id != challenge.device_id || self.expires_at_unix_ms != challenge.expires_at_unix_ms || self.confirmed_at_unix_ms < challenge.created_at_unix_ms || now < self.confirmed_at_unix_ms || now >= self.expires_at_unix_ms || now >= challenge.expires_at_unix_ms {
             return Err(TrustBoundaryError::ChallengeMismatch);
         }
         Ok(())
@@ -138,6 +139,41 @@ fn valid_digest(value: &str) -> bool { value.len() == 64 && value.bytes().all(|b
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn confirmation_challenge_cannot_outlive_authenticated_principal() {
+        let operator = LocalOperatorId::new("operator-expiry").unwrap();
+        let principal = AuthenticatedPrincipal::verified(
+            "principal-expiry".into(), operator, AuthenticationMethod::OperatingSystem, 100, 300,
+        ).unwrap();
+        let result = HumanConfirmationChallenge::new(
+            "challenge-too-long", &principal, "a".repeat(64),
+            DeviceId::new("device-expiry").unwrap(), 150, 301,
+        );
+        assert_eq!(result, Err(TrustBoundaryError::InvalidTimeWindow));
+    }
+
+    #[test]
+    fn confirmation_receipt_rejects_a_different_challenge_principal() {
+        let operator_a = LocalOperatorId::new("operator-a").unwrap();
+        let operator_b = LocalOperatorId::new("operator-b").unwrap();
+        let principal_a = AuthenticatedPrincipal::verified(
+            "principal-a".into(), operator_a, AuthenticationMethod::Passkey, 100, 900,
+        ).unwrap();
+        let principal_b = AuthenticatedPrincipal::verified(
+            "principal-b".into(), operator_b, AuthenticationMethod::Passkey, 100, 900,
+        ).unwrap();
+        let device = DeviceId::new("device-a").unwrap();
+        let digest = "c".repeat(64);
+        let challenge = HumanConfirmationChallenge::new(
+            "challenge-a", &principal_a, digest.clone(), device.clone(), 150, 600,
+        ).unwrap();
+        let receipt = HumanConfirmationReceipt::verified(&challenge, &principal_a, 200).unwrap();
+        assert_eq!(
+            receipt.validate_for(&challenge, &principal_b, &digest, &device, 250),
+            Err(TrustBoundaryError::ChallengeMismatch),
+        );
+    }
+
     #[test]
     fn receipt_is_bound_to_principal_plan_device_and_expiry() {
         let operator = LocalOperatorId::new("operator-1").unwrap();

@@ -85,3 +85,9 @@ Updated: 2026-12-01
 - No GitHub Actions/CI workflow was added or run.
 - No ADB command was run and no Android device was connected or accessed.
 - The implementation was reviewed statically only; maintainers must run the documented offline Cargo checks before merge.
+
+
+## Trusted approval orchestration foundation
+
+The application layer now provides a coordinator that sequences the existing opaque trust contracts:
+authentication challenge → authenticated principal validation → exact plan/device confirmation challenge → trusted confirmation receipt validation → process-local approval recording. A returned grant retains the non-serializable evidence required for subsequent approval validation. The coordinator has no default providers, and the test providers are private test fixtures only; no production authentication or human-confirmation implementation is shipped. Challenge IDs must be generated inside trusted application wiring and must never be accepted from an agent as proof. The coordinator does not execute device operations or revalidate live Android state.
