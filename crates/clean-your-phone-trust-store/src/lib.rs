@@ -1831,4 +1831,76 @@ mod tests {
     }
 
 
+    #[test]
+    fn community_pack_must_be_reviewed_before_activation_and_rollback_revalidates_prior_version() {
+        use clean_your_phone_knowledge::{SignedKnowledgePack,SignedPackManifest,SignedSourceRevocationSnapshot};
+        use ed25519_dalek::Signer;
+
+        let root_signing=SigningKey::from_bytes(&[7;32]);
+        let release_signing=SigningKey::from_bytes(&[8;32]);
+        let store=SqliteTrustStore::open_in_memory(vec![root()]).unwrap();
+        let release_key=PinnedKey{
+            key_id:"community-release".into(),
+            public_key_hex:release_signing.verifying_key().to_bytes().iter().map(|b|format!("{b:02x}")).collect(),
+            role:KeyRole::Release,valid_from_sequence:1,revoked_at_sequence:None,
+        };
+        let mut rotation=KeyRotationStatement{root_key_id:"test-root".into(),sequence:1,new_key:release_key,signature_hex:String::new()};
+        rotation.signature_hex=root_signing.sign(&rotation.signing_bytes().unwrap()).to_bytes().iter().map(|b|format!("{b:02x}")).collect();
+        store.apply_rotation(&rotation).unwrap();
+
+        let source=KnowledgeSource{
+            source_id:"community-fixture".into(),display_name:"Community Fixture".into(),
+            kind:SourceKind::CommunityRepository,trust:TrustLevel::Unverified,version:"1.0.0".into(),
+            validation:ValidationStatus::SchemaValid,updated_at_unix_ms:None,homepage:Some("https://example.org/community".into()),
+        };
+        store.register_community_source(&source,100).unwrap();
+        let mut snapshot=SignedSourceRevocationSnapshot{
+            root_key_id:"test-root".into(),sequence:1,issued_at_unix:100,expires_at_unix:200,
+            statements:vec![],signature_hex:String::new(),
+        };
+        snapshot.signature_hex=root_signing.sign(&snapshot.signing_bytes().unwrap()).to_bytes().iter().map(|b|format!("{b:02x}")).collect();
+        store.apply_source_revocation_snapshot(&snapshot,110).unwrap();
+
+        let make_signed=|pack_version:&str,sequence:u64|{
+            let mut pack=clean_your_phone_knowledge::bundled_baseline().unwrap();
+            pack.source.source_id="community-fixture".into();
+            pack.source.display_name="Payload Claimed Name".into();
+            pack.source.kind=SourceKind::CommunityRepository;
+            pack.source.trust=TrustLevel::Unverified;
+            pack.source.validation=ValidationStatus::SchemaValid;
+            pack.pack_id="community-fixture-pack".into();
+            pack.pack_version=pack_version.into();
+            let bytes=serde_json::to_vec(&pack).unwrap();
+            let manifest=SignedPackManifest{
+                source_id:"community-fixture".into(),pack_id:"community-fixture-pack".into(),pack_version:pack_version.into(),
+                sequence,payload_sha256:sha256(&bytes),key_id:"community-release".into(),created_at_unix:100,
+                expires_at_unix:190,min_client_version:"0.1.0".into(),
+            };
+            let signature_hex=release_signing.sign(&manifest.signing_bytes().unwrap()).to_bytes().iter().map(|b|format!("{b:02x}")).collect();
+            (SignedKnowledgePack{manifest,signature_hex},bytes)
+        };
+
+        let (signed_v1,payload_v1)=make_signed("1.0.0",1);
+        let verified_v1=store.verify_and_store_community_pack(&signed_v1,&payload_v1,110,"0.1.0").unwrap();
+        assert!(matches!(store.activate_community_pack("community-fixture","community-fixture-pack","1.0.0",&verified_v1.payload_sha256,111,"0.1.0"),Err(TrustStoreError::KnowledgePackNotReviewed)));
+        store.review_community_pack("community-fixture","community-fixture-pack","1.0.0",&verified_v1.payload_sha256,KnowledgeReviewDecision::Approved,Some("Reviewed fixture"),Some("local reviewer"),112).unwrap();
+        store.activate_community_pack("community-fixture","community-fixture-pack","1.0.0",&verified_v1.payload_sha256,113,"0.1.0").unwrap();
+
+        let (signed_v2,payload_v2)=make_signed("1.1.0",2);
+        let verified_v2=store.verify_and_store_community_pack(&signed_v2,&payload_v2,114,"0.1.0").unwrap();
+        store.review_community_pack("community-fixture","community-fixture-pack","1.1.0",&verified_v2.payload_sha256,KnowledgeReviewDecision::Approved,None,None,115).unwrap();
+        store.activate_community_pack("community-fixture","community-fixture-pack","1.1.0",&verified_v2.payload_sha256,116,"0.1.0").unwrap();
+        store.rollback_community_pack("community-fixture","community-fixture-pack",117,"0.1.0").unwrap();
+        let active=store.active_community_packs(118,"0.1.0").unwrap();
+        assert_eq!(active.len(),1);
+        assert_eq!(active[0].pack_version,"1.0.0");
+        assert_eq!(active[0].source.trust,TrustLevel::CommunityReviewed);
+
+        store.set_community_source_enabled("community-fixture",false,119).unwrap();
+        assert!(store.active_community_packs(120,"0.1.0").unwrap().is_empty());
+        store.set_community_source_enabled("community-fixture",true,121).unwrap();
+        assert!(store.active_community_packs(122,"0.1.0").unwrap().is_empty());
+    }
+
+
 }
