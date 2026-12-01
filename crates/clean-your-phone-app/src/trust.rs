@@ -81,8 +81,11 @@ impl HumanConfirmationChallenge {
         Ok(Self { challenge_id: id, principal_id: principal.principal_id.clone(), plan_digest_sha256: digest, device_id: device, created_at_unix_ms: created, expires_at_unix_ms: expires })
     }
     pub fn challenge_id(&self) -> &str { &self.challenge_id }
+    pub fn principal_id(&self) -> &str { &self.principal_id }
     pub fn plan_digest_sha256(&self) -> &str { &self.plan_digest_sha256 }
     pub fn device_id(&self) -> &DeviceId { &self.device_id }
+    pub fn created_at_unix_ms(&self) -> u64 { self.created_at_unix_ms }
+    pub fn expires_at_unix_ms(&self) -> u64 { self.expires_at_unix_ms }
 }
 
 /// Opaque receipt minted only after a trusted UI/OS adapter observes a human confirmation action.
