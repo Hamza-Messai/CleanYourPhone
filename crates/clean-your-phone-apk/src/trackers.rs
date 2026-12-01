@@ -174,7 +174,7 @@ fn normalize_component_name(name: &str, package_name: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ApkComponent, ApkMetadata};
+    use crate::ApkMetadata;
 
     fn metadata(package_name: &str) -> ApkMetadata {
         ApkMetadata {
@@ -217,7 +217,7 @@ mod tests {
         let inventory = ApkComponentInventory {
             components: vec![
                 component(".ads.AdActivity", "activity"),
-                component("ads.AdActivity", "activity"),
+                component("AdActivity", "activity"),
             ],
         };
         let result = analyze_trackers(&metadata("com.google.android.gms"), &inventory);
