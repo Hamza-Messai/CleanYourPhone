@@ -878,7 +878,7 @@ mod tests {
     }
 
     #[test]
-    fn migrates_schema_two_to_five_without_changing_trust_keys() {
+    fn migrates_schema_two_to_six_without_changing_trust_keys() {
         let mut db = Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE trust_meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -903,7 +903,7 @@ mod tests {
     }
 
     #[test]
-    fn migrates_schema_four_to_five_without_replacing_roots() {
+    fn migrates_schema_four_to_six_without_replacing_roots() {
         let mut db = Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE trust_meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -933,7 +933,7 @@ mod tests {
     }
 
     #[test]
-    fn migrates_schema_three_snapshot_state_to_clock_tracking() {
+    fn migrates_schema_three_to_six_and_preserves_clock_tracking() {
         let mut db = Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE trust_meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
