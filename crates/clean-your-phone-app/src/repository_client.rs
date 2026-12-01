@@ -463,9 +463,10 @@ mod tests {
     fn root_rotation_document_requires_a_bounded_nonempty_strict_array() {
         assert!(matches!(parse_root_rotation_document(b"[]"), Err(RepositoryClientError::InvalidRootRotationDocument)));
         assert!(parse_root_rotation_document(b"not-json").is_err());
-        let too_many = format!("[{}]", vec![r#"{"old_root_key_id":"x","sequence":1,"effective_sequence":2,"new_root":{},"signature_hex":""}"#; MAX_ROOT_ROTATION_STATEMENTS + 1].join(","));
+        let valid = r#"{"old_root_key_id":"root-old","sequence":1,"effective_sequence":2,"new_root":{"key_id":"root-new","public_key_hex":"0000000000000000000000000000000000000000000000000000000000000000","role":"root","valid_from_sequence":2,"revoked_at_sequence":null},"signature_hex":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"}"#;
+        let too_many = format!("[{}]", vec![valid; MAX_ROOT_ROTATION_STATEMENTS + 1].join(","));
         assert!(matches!(parse_root_rotation_document(too_many.as_bytes()), Err(RepositoryClientError::InvalidRootRotationDocument)));
-        let unknown_field = br#"[{"old_root_key_id":"x","sequence":1,"effective_sequence":2,"new_root":{},"signature_hex":"","unexpected":true}]"#;
+        let unknown_field = br#"[{"old_root_key_id":"root-old","sequence":1,"effective_sequence":2,"new_root":{"key_id":"root-new","public_key_hex":"0000000000000000000000000000000000000000000000000000000000000000","role":"root","valid_from_sequence":2,"revoked_at_sequence":null},"signature_hex":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","unexpected":true}]"#;
         assert!(parse_root_rotation_document(unknown_field).is_err());
     }
 
