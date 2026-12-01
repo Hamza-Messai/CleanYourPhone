@@ -1,12 +1,13 @@
 # Implementation Status
 
-Updated: 2026-12-01 (explicit CLI and MCP production repository refresh entrypoints added)
+Updated: 2026-12-01 (per-user trust storage, root-loss policy, and opt-in MCP startup refresh added)
 
 ### Repository refresh host integration (Gate A partial)
-- The shared application crate now exposes an explicit production refresh entrypoint using the compiled pinned root and caller-selected SQLite path.
-- CLI exposes `repository-refresh`; MCP exposes `refresh_repository_metadata`, enabled only with operator-configured trust database and HTTPS repository URL environment variables.
-- Neither host performs network refresh at startup. Ordinary inspection commands remain offline. Root rotations are applied before revocations and the signed repository index; failures stop subsequent stages. No knowledge pack is activated.
-- Still incomplete: automatic startup/resume integration, per-user platform data-directory selection and ACL enforcement, OS key-store integration, authenticated backup, tamper-evident audit, and lost-root recovery.
+- The shared application crate exposes a production refresh entrypoint using the pinned root and SQLite trust state. The default database path is per-user and platform-specific; Unix parent/file permissions are restricted to 0700/0600 and symlink database targets are rejected. Windows uses APPDATA and inherited ACLs without verification.
+- CLI exposes the explicit `repository-refresh` command. MCP exposes `refresh_repository_metadata`; startup refresh is opt-in via `CLEANYOURPHONE_REFRESH_ON_STARTUP=1` and fails closed before serving if configured refresh fails. Normal startup and inspection remain offline.
+- Root rotations are applied before revocations and the signed index. No knowledge pack is activated.
+- Lost-root policy is documented: no unsigned reset or remote root replacement; recovery requires a separately reviewed application release with a newly pinned root. Automated recovery is not implemented.
+- Still incomplete: OS key-store integration, authenticated backup, tamper-evident audit, Windows ACL verification, durable approvals/sessions, and any OS resume scheduler.
 
 ## Active phase
 
