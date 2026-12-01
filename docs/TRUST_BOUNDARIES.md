@@ -1,6 +1,6 @@
 # Trusted authentication and human confirmation boundary
 
-This document defines future integration contracts. It does not claim that CleanYourPhone currently authenticates users or captures human approval.
+This document defines trusted integration contracts. CleanYourPhone does not yet authenticate users or capture human approval. PR #76 adds a GPUI desktop shell and read-only renderer for the immutable confirmation view, but does not connect a trusted confirmation provider.
 
 ## Separate concepts
 
@@ -17,7 +17,7 @@ The receipt must be revalidated against the same principal, plan digest, device,
 
 ## What is deliberately absent
 
-- No password, passkey, OS-account, or external identity provider implementation; no native host authenticator or trusted app-owned confirmation window yet.
+- No password, passkey, OS-account, or external identity provider implementation; no native host authenticator or integrated trusted confirmation workflow yet. The GPUI review component is presentation-only and cannot issue a receipt.
 - No default/mock provider that could be mistaken for real authentication.
 - No CLI/MCP method that accepts an agent-supplied boolean or string as proof of human confirmation.
 - No persistent approval/session storage, production credential store, key-management service, or device executor.
@@ -27,7 +27,7 @@ Provider adapters that mint opaque evidence must live inside the trusted applica
 
 ## Next integration requirements
 
-PR #71 (merged) hardens evidence with cryptographically random nonce binding. PR #73 (merged) adds an immutable exact-plan presentation contract and explicit cancellation; it does not implement a trusted UI. PR #74 adds host-platform reporting and default providers that reject both trust steps. PR #75 documents platform requirements and splits implementation into a desktop shell/exact-plan UI (#76), native authentication (#77), and trusted confirmation wiring (#78). Windows desktop verification requires a real owning HWND; macOS uses LocalAuthentication; Linux support depends on a registered supported desktop authentication agent. The remaining Gate B work is actual tested platform-native verification and a real app-owned confirmation surface, with close/cancel handling and fail-closed unsupported-host behavior.
+PR #71 (merged) hardens evidence with cryptographically random nonce binding. PR #73 (merged) adds an immutable exact-plan presentation contract and explicit cancellation; it does not implement a trusted UI. PR #74 adds host-platform reporting and default providers that reject both trust steps. PR #75 documents platform requirements and splits implementation into a desktop shell/exact-plan UI (#76), native authentication (#77), and trusted confirmation wiring (#78). PR #76 adds an independently packaged GPUI Kit v0.12.0 desktop shell and a read-only renderer consuming `TrustedConfirmationView`; it does not provide Confirm/Cancel decisions, instantiate `HumanConfirmationProvider`, authenticate the operator, or execute any operation. Windows desktop verification requires a real owning HWND; macOS uses LocalAuthentication; Linux support depends on a registered supported desktop authentication agent. The remaining Gate B work is actual tested platform-native verification and a real app-owned confirmation surface, with close/cancel handling and fail-closed unsupported-host behavior.
 
 1. Build the confirmation presentation from the exact approved plan, including selected device, every proposed package operation, rationale, and preconditions; show that approval alone does not execute it.
 2. Select and threat-model the supported local authentication mechanism(s).

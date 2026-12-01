@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated: 2026-12-01 (PR #70, #71, #73, and #74 merged; PR #75 documents the native host trust integration plan)
+Updated: 2026-12-01 (PR #70, #71, #73, #74, and #75 merged; PR #76 proposes the GPUI desktop shell)
 
 ### Repository refresh host integration (Gate A partial)
 - The shared application crate exposes a production refresh entrypoint using the pinned root and SQLite trust state. The default database path is per-user and platform-specific; the app-managed Unix trust directory/file are restricted to 0700/0600 and symlink database targets/direct parent directories are rejected. Custom Unix database files are mode 0600 without changing their parent directory. Windows uses APPDATA and inherited ACLs without verification.
@@ -17,7 +17,8 @@ Updated: 2026-12-01 (PR #70, #71, #73, and #74 merged; PR #75 documents the nati
 - PR #73 adds an immutable `TrustedConfirmationView` bound to the plan digest and selected device; it carries the exact plan items, proposed operations, rationale, and preconditions to the confirmation provider. A cancellation decision exits before creating an approval record.
 - PR #74 adds compile-time host identification, an explicit capability report, and a default provider that rejects authentication and confirmation until reviewed native adapters are installed. Host detection is informational and never proves user identity.
 - PR #75 documents the platform integration contract: Windows desktop UserConsentVerifier interop requires an owning HWND; macOS uses LocalAuthentication policy evaluation; Linux requires a supported interactive desktop/authentication-agent path. It also defines exact-plan UI requirements and splits implementation into desktop shell (#76), native authentication (#77), and trusted confirmation wiring (#78).
-- **Still not implemented:** production Windows/macOS/Linux authentication adapters, an actual trusted app-owned confirmation window, window-close integration, durable challenge consumption across restart, and authenticated reviewer identity. PR #75 is specification only; it does not add a desktop shell or claim Gate B completion. Test providers remain test-only. The fail-closed provider is not a mock success path. Gate B is incomplete; no approval workflow or mutation path is enabled.
+- PR #76 adds an independent `clean-your-phone-desktop` crate using exact-pinned GPUI Kit `=0.12.0`, a minimal native desktop window, and a reusable read-only `ConfirmationReview` renderer that consumes the immutable `TrustedConfirmationView`. It displays the selected device, plan digest, executable status, and every operation's action, classification, risk, confidence, rationale, preconditions, policy decision, and evidence references. The shared application crate remains GUI-independent. The startup shell does not create a plan or connect a provider; the review component has no Confirm action and cannot mint trust evidence.
+- **Still not implemented:** production Windows/macOS/Linux authentication adapters, wiring the review component into `HumanConfirmationProvider`/`TrustedApprovalCoordinator`, deliberate confirm/cancel decisions, window-close/Escape cancellation delivery, durable challenge consumption across restart, and authenticated reviewer identity. PR #76 is a presentation foundation only; it does not claim a completed trusted confirmation workflow or Gate B. Test providers remain test-only. The fail-closed provider is not a mock success path. Gate B is incomplete; no approval workflow or mutation path is enabled.
 
 ## Active phase
 

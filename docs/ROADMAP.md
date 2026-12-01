@@ -58,7 +58,7 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Define nonce-bound authentication and exact-plan confirmation contracts.
 - [x] Add a fail-closed host capability report and default provider.
 - [x] Specify Windows desktop verification, macOS LocalAuthentication, Linux desktop-agent constraints, and app-owned confirmation UI requirements.
-- [ ] Build the cross-platform desktop shell and exact-plan review surface (planned PR #76).
+- [ ] Build and validate the cross-platform desktop shell and exact-plan review surface (PR #76 adds the initial GPUI Kit shell and read-only renderer; merge and host validation remain pending).
 - [ ] Implement and test native host authentication adapters (planned PR #77).
 - [ ] Wire the trusted confirmation surface to the nonce-bound coordinator and complete Gate B acceptance evidence (planned PR #78).
 

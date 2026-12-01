@@ -1,7 +1,7 @@
 # Host Trust Integration Specification
 
-**Status:** Architecture contract; no production authenticator or trusted confirmation UI is implemented.
-**Baseline:** `main` after merged PR #74.
+**Status:** Architecture contract; PR #76 adds a GPUI desktop shell and a read-only exact-plan review component, but no production authenticator or trusted confirmation provider is implemented.
+**Baseline:** `main` after merged PR #75.
 **Scope:** Define the native host integrations and desktop prerequisites required to complete Gate B without weakening the fail-closed boundary.
 
 ## 1. Security model
@@ -89,18 +89,41 @@ A production adapter must:
 
 The confirmation adapter separately receives the app-created exact-plan view, authenticated principal, and nonce-bound confirmation challenge. It can mint a receipt only after the app-owned UI returns an explicit deliberate confirmation.
 
-## 5. Implementation sequence
+## 5. Desktop UI framework decision and PR #76 boundary
+
+The desktop presentation layer uses **GPUI Kit v0.12.0**, pinned exactly in the independent
+`clean-your-phone-desktop` crate. It is the selected cross-platform Rust desktop UI framework
+for Windows, macOS, and Linux. The application uses the single `gpui-kit` dependency and does
+not add a direct GPUI snapshot dependency, `gpui-shell`, or a JavaScript extension runtime.
+
+PR #76 adds the initial native window shell and a reusable `ConfirmationReview` view that
+accepts the application-created immutable `TrustedConfirmationView`. It displays the selected
+device, full plan digest, executable status, every proposed package operation, rationale,
+risk/classification, preconditions, policy decision, and evidence references. The view has no
+Confirm action, cannot mint a receipt, and is not connected to `TrustedApprovalCoordinator`,
+native authentication, ADB, or any mutation path. The startup window is an empty desktop shell;
+trusted application wiring is deliberately deferred to PR #78.
+
+The desktop crate depends on `clean-your-phone-app` for the immutable presentation contract.
+The shared application crate remains GUI-independent. Workspace `unsafe_code = "forbid"`
+remains unchanged; this PR does not access native window handles or call platform FFI.
+
+See [GPUI Desktop](GPUI_DESKTOP.md) for pinned dependency, toolchain, platform build prerequisites,
+and current UI limitations. Arabic RTL and mixed-direction rendering remain validation tasks;
+GPUI Kit's localization support is not treated as proof of complete RTL behavior.
+
+## 6. Implementation sequence
 
 | Step | Planned PR | Deliverable | Completion evidence |
 |---|---:|---|---|
 | Platform integration specification | #75 | This document, platform capability requirements, UI threat boundaries, dependency decisions | Reviewed platform matrix and no unsupported fallback |
-| Desktop shell and trusted review surface | #76 | Minimal cross-platform interactive app shell and exact-plan confirmation window; no execution wiring | UI lifecycle, close/cancel, spoofing, accessibility, and plan-drift tests |
+| Desktop shell and trusted review surface | #76 | GPUI Kit v0.12.0 shell and read-only exact-plan review component; no provider or execution wiring | Cross-platform build evidence, exact-view rendering, UI lifecycle, close/cancel, accessibility, and plan-drift tests |
 | Native host authentication adapters | #77 | Windows, macOS, and supported Linux desktop implementations behind per-host feature gates | Host-specific integration tests and capability detection; unsupported hosts reject |
 | Native confirmation integration and Gate B wiring | #78 | Connect app-owned surface, native auth evidence, coordinator, and one-time challenge handling | End-to-end host tests prove nonce/plan/device binding and cancellation |
 
 After these steps, durable approvals/sessions move to PR #79; OS key store, database integrity and backup to #80; live package identity to #81; bounded mutation to #82; journal/recovery to #83; knowledge authoring to #84; remaining GUI workflows to #85; release readiness to #86. These are planning labels and may shift as PRs are reviewed.
 
-## 6. Explicit non-goals
+## 7. Explicit non-goals
 
 - No password/PIN/biometric collection or storage.
 - No terminal, `sudo`, `osascript`, PowerShell credential prompt, shell helper, or arbitrary subprocess as an authentication substitute.
@@ -109,7 +132,7 @@ After these steps, durable approvals/sessions move to PR #79; OS key store, data
 - No mutation executor, Android device interaction, or ADB write command.
 - No claim that Gate B is complete until all supported-host acceptance evidence passes.
 
-## 7. Review checklist
+## 8. Review checklist
 
 - [ ] Windows desktop interop is invoked with a verified owning HWND.
 - [ ] macOS policy and fallback behavior are explicit and user-approved.
