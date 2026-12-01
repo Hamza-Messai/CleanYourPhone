@@ -35,12 +35,13 @@ Updated: 2026-12-01
 - Shared application service with count-only audit event; CLI `permissions` command and MCP `inspect_package_permissions` tool.
 - Findings explicitly distinguish capability/permission metadata from proof of actual access or data transmission.
 - Read-only package-scoped `cmd appops get` inspection with bounded parsing, preserved unfamiliar modes, CLI `appops`, MCP `inspect_package_app_ops`, and count-only audit.
+- New `clean-your-phone-apk` crate: bounded, timeout-limited local `aapt dump badging` runner and parser for package/version, min/target SDK, requested manifest permissions, launchable activity, and native ABI metadata. CLI `apk-metadata` accepts a user-selected local APK and optional `--aapt-path`; no device access or upload.
 
 ## Explicitly not implemented
 
 - Any device-changing ADB operation or execution engine.
 - Approval-token lifecycle, plan signing/immutability, precondition revalidation during execution, batching, verification, or recovery.
-- APK manifest/components/signing/SDK analysis, device APK extraction/import, tracker signatures, Markdown/HTML reports, and broader permission rule coverage.
+- deeper APK component/signing/SDK analysis, device APK extraction/import, tracker signatures, Markdown/HTML reports, and broader permission rule coverage.
 - Knowledge repository networking, signature verification/key management, source activation/update UI, or community pack import command.
 - GUI.
 
