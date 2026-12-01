@@ -1,6 +1,6 @@
 # Remaining Work and Execution Batches
 
-**Baseline:** `main` after PR #57  
+**Baseline:** `main` after PR #59 and durable repository-cache work  
 **Status:** Approved execution plan; batches are planned, not implemented until their PRs are merged.  
 **Planning rule:** PR numbers below are indicative sequence labels, not pre-created pull requests.
 
@@ -31,7 +31,7 @@ The project is **not authorized or ready to mutate Android devices**. Production
 
 Batch scopes may be split if implementation size or security review warrants it. They may be combined only when dependency boundaries and acceptance criteria remain independently reviewable.
 
-**Batch 1 split note:** PR #59 is the first slice only: source-pinned production root material, fingerprint validation, and an explicit trust-store bootstrap entrypoint. Batch 1 remains open until durable ETag/cache binding, repository freshness/refresh scheduling, and the remaining root lifecycle requirements are implemented and reviewed. Batch 2 must not begin merely because PR #59 is merged.
+**Batch 1 split note:** PR #59 is the first slice only: source-pinned production root material, fingerprint validation, and an explicit trust-store bootstrap entrypoint. Batch 1 remains open until durable ETag/cache binding is reviewed/merged, automatic repository freshness/refresh scheduling is implemented, and remaining root lifecycle/recovery requirements are documented and reviewed. Batch 2 must not begin merely because PR #59 is merged.
 
 ## Security gates and hard dependencies
 
