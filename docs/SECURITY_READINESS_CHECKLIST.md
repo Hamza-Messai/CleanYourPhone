@@ -8,6 +8,8 @@ This document lists the decisions, material, and local checks the project owner 
 
 ## 1. Current baseline and hard boundaries
 
+Implementation update: PR #50 added Ed25519 signed-pack verification; PR #51 added the SQLite trust store; the current Gate A work adds root-signed source revocations, schema migration, and an application verification service. See `docs/SIGNED_KNOWLEDGE_REPOSITORY.md` for the current boundary and remaining work.
+
 The repository already contains:
 
 - Opaque contracts for `OperatorAuthenticator`, `HumanConfirmationProvider`, authenticated principals, confirmation challenges, and receipts.
@@ -21,7 +23,7 @@ Not implemented yet:
 
 - Production authentication and a trusted human-confirmation adapter.
 - Durable approval/session/challenge storage, protected key material, crash recovery, and retention.
-- Signed knowledge verification, pinned signing keys, key rotation, signed revocation, repository retrieval, or source activation.
+- Signed pack verification, pinned public keys, key rotation, key revocation, and durable root-signed source revocation statements now exist as foundations. Production root provisioning, signed revocation snapshot freshness, repository retrieval, and source activation remain unimplemented.
 - Per-batch package version and signing-certificate revalidation.
 - A bounded mutation executor, post-action verification, recovery journal, and rollback coordinator.
 
