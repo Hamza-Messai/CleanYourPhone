@@ -140,6 +140,41 @@ fn valid_digest(value: &str) -> bool { value.len() == 64 && value.bytes().all(|b
 mod tests {
     use super::*;
     #[test]
+    fn confirmation_challenge_cannot_outlive_authenticated_principal() {
+        let operator = LocalOperatorId::new("operator-expiry").unwrap();
+        let principal = AuthenticatedPrincipal::verified(
+            "principal-expiry".into(), operator, AuthenticationMethod::OperatingSystem, 100, 300,
+        ).unwrap();
+        let result = HumanConfirmationChallenge::new(
+            "challenge-too-long", &principal, "a".repeat(64),
+            DeviceId::new("device-expiry").unwrap(), 150, 301,
+        );
+        assert_eq!(result, Err(TrustBoundaryError::InvalidTimeWindow));
+    }
+
+    #[test]
+    fn confirmation_receipt_rejects_a_different_challenge_principal() {
+        let operator_a = LocalOperatorId::new("operator-a").unwrap();
+        let operator_b = LocalOperatorId::new("operator-b").unwrap();
+        let principal_a = AuthenticatedPrincipal::verified(
+            "principal-a".into(), operator_a, AuthenticationMethod::Passkey, 100, 900,
+        ).unwrap();
+        let principal_b = AuthenticatedPrincipal::verified(
+            "principal-b".into(), operator_b, AuthenticationMethod::Passkey, 100, 900,
+        ).unwrap();
+        let device = DeviceId::new("device-a").unwrap();
+        let digest = "c".repeat(64);
+        let challenge = HumanConfirmationChallenge::new(
+            "challenge-a", &principal_a, digest.clone(), device.clone(), 150, 600,
+        ).unwrap();
+        let receipt = HumanConfirmationReceipt::verified(&challenge, &principal_a, 200).unwrap();
+        assert_eq!(
+            receipt.validate_for(&challenge, &principal_b, &digest, &device, 250),
+            Err(TrustBoundaryError::ChallengeMismatch),
+        );
+    }
+
+    #[test]
     fn receipt_is_bound_to_principal_plan_device_and_expiry() {
         let operator = LocalOperatorId::new("operator-1").unwrap();
         let principal = AuthenticatedPrincipal::verified("principal-1".into(), operator, AuthenticationMethod::Passkey, 100, 1_000).unwrap();

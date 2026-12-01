@@ -166,8 +166,7 @@ mod tests {
     use super::*;
     use async_trait::async_trait;
     use clean_your_phone_core::{
-        DeviceId, LocalOperatorId, LocalOperatorSession, PackageName, PolicyDecision,
-        PolicyReason, RequestedOperation, RiskTier, SafetyPolicy,
+        DeviceId, LocalOperatorId, LocalOperatorSession, RequestedOperation, SafetyPolicy,
     };
     use clean_your_phone_knowledge::{PackageClassification, PackageRisk};
 
@@ -242,7 +241,6 @@ mod tests {
             }],
             is_executable: false,
         };
-        let _ = PackageName::new("com.example.app").unwrap();
         (plan, operator, session_id)
     }
 
