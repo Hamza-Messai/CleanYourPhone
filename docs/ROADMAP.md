@@ -104,8 +104,8 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - Signed releases and verifiable checksums.
 - English, Arabic RTL, and French localization tests.
 
-## Post-PR #57 execution plan
+## Post-PR #59 execution plan
 
 The ordered remaining work is tracked in [REMAINING_WORK_BATCHES.md](REMAINING_WORK_BATCHES.md). That document is the detailed batch plan and dependency map. Do not begin a mutation-capable batch before its security prerequisites are accepted.
 
-The next planned work is Batch 0 (documentation baseline), followed by trust bootstrap/repository lifecycle, explicit knowledge review/activation, production authentication, durable trust state, live package identity, and only then bounded execution and recovery.
+Batch 0 documentation baseline and the first production-root bootstrap slice are merged. Batch 1 remains active: durable ETag/cache binding for signed indexes and index-bound manifests is implemented in SQLite schema v6; automatic refresh scheduling and remaining root lifecycle/recovery requirements still need review. Do not begin Batch 2 until Batch 1 is explicitly closed. Later work remains explicit knowledge review/activation, production authentication, durable approvals, live package identity, and only then bounded execution and recovery.
