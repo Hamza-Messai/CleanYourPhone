@@ -57,3 +57,18 @@ Read relevant module specifications and tests for each task.
 Discover → Inspect → Analyze → Plan → Explain → Request approval → Revalidate → Execute small batches → Verify → Report.
 
 Package intelligence, read-only privacy/APK analysis, and non-executable plan generation are implemented. The process-local approval registry is bounded and binds each approval to the exact plan, device, local operator ID, and session ID. `PlanApprovalService` owns the session registry used for recording and validation, so callers cannot replace it per call; cloned service handles share revocation state. This remains contextual attribution, not authentication or proof of human confirmation. Opaque provider contracts and an application-layer orchestration seam now exist, but no production authentication or human-confirmation provider is implemented. A read-only preflight snapshot can recheck device/build identity and target package observations, but does not replace trusted approval validation and is not consumed by an executor. Durable approvals, device-changing execution, verification, and recovery are not implemented. Do not improvise a device-mutating workaround.
+
+## Markdown documentation synchronization (mandatory)
+
+Documentation is part of every implementation change. Before completing a PR, review and update the relevant Markdown in the same branch:
+
+- `docs/IMPLEMENTATION_STATUS.md` is the canonical implemented/not-implemented status.
+- `docs/ROADMAP.md` is the canonical forward plan and phase ordering.
+- `docs/SECURITY_READINESS_CHECKLIST.md` tracks security gates, acceptance criteria, and residual risks.
+- Update domain-specific docs when their APIs, data formats, behavior, limits, or security boundaries change.
+- Update `README.md` and `README.ar.md` when user-visible commands, setup, capabilities, supported platforms, or limitations change.
+- Update this file when repository-wide engineering or safety rules change.
+
+Never mark an interface or design foundation as a completed production capability. State exactly which checks were run and which were not. Every PR must include a **Documentation sync** section listing updated Markdown files or explaining why no update is needed. See [docs/REMAINING_WORK_BATCHES.md](docs/REMAINING_WORK_BATCHES.md) for the ordered post-PR #57 batch plan.
+
+No CI/GitHub Actions and no real-device ADB operations are to be introduced without explicit owner approval.

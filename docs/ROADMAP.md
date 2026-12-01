@@ -103,3 +103,9 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - Clippy, formatting, dependency checks, secret scanning, static analysis, and release integrity.
 - Signed releases and verifiable checksums.
 - English, Arabic RTL, and French localization tests.
+
+## Post-PR #57 execution plan
+
+The ordered remaining work is tracked in [REMAINING_WORK_BATCHES.md](REMAINING_WORK_BATCHES.md). That document is the detailed batch plan and dependency map. Do not begin a mutation-capable batch before its security prerequisites are accepted.
+
+The next planned work is Batch 0 (documentation baseline), followed by trust bootstrap/repository lifecycle, explicit knowledge review/activation, production authentication, durable trust state, live package identity, and only then bounded execution and recovery.

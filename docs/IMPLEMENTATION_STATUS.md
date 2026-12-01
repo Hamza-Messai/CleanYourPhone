@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated: 2026-12-01
+Updated: 2026-12-01 (after PR #57; documentation baseline batch in progress)
 
 ## Active phase
 
@@ -152,3 +152,10 @@ The application now provides a read-only pre-execution guard that validates the 
 ## Bounded trusted pre-execution audit
 
 The pre-execution guard now records count-only success and rejection events for preflight capture and per-batch revalidation. Events intentionally omit serials, package names, plan contents, challenge identifiers, and credentials. The shared in-memory audit log has a configurable positive capacity (10,000 by default), rejects writes when full, and never silently evicts records. Audit append failure blocks the guard from returning a successful evidence/check result. The log remains volatile and is not tamper-evident or durable. The guard also exposes an explicit constructor for selecting a bounded audit capacity; capacity exhaustion and clone-shared exhaustion are covered by source regression tests, and the existing record remains intact when a new append is rejected. Sequence-number overflow is also covered by a regression test that verifies no record is appended.
+
+
+## Post-PR #57 planning baseline
+
+The detailed remaining work and its security dependencies are maintained in [REMAINING_WORK_BATCHES.md](REMAINING_WORK_BATCHES.md). The next planned batch is documentation reconciliation. Subsequent work covers production trust bootstrap and repository lifecycle, explicit knowledge review/activation, production authentication and confirmation, durable approvals and OS-protected storage, live package identity, and finally bounded mutation with verification and recovery.
+
+The presence of a planned batch does not mean its capability exists. No device-changing ADB operation or production mutation path is implemented or authorized. Do not describe the project as execution-ready until Gates A–E and their acceptance criteria are satisfied.
