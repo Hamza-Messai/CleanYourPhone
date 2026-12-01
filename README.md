@@ -43,10 +43,11 @@ cargo run -p clean-your-phone -- devices
 cargo run -p clean-your-phone -- device-info --serial <DEVICE_SERIAL>
 cargo run -p clean-your-phone -- packages --serial <DEVICE_SERIAL>
 cargo run -p clean-your-phone -- permissions --serial <DEVICE_SERIAL> --package <PACKAGE_NAME>
+cargo run -p clean-your-phone -- appops --serial <DEVICE_SERIAL> --package <PACKAGE_NAME>
 cargo run -p clean-your-phone -- analyze --serial <DEVICE_SERIAL>
 ```
 
-Pass `--json` for machine-readable output or `--adb-path <PATH>` to select a specific ADB executable. Device information is limited to an allow-list of Android build/product properties. Package inventory uses the read-only package listing query. The `permissions` command uses `dumpsys package` for one validated package identifier and reports requested/grant state plus local capability sensitivity; it does not infer actual app access.
+Pass `--json` for machine-readable output or `--adb-path <PATH>` to select a specific ADB executable. Device information is limited to an allow-list of Android build/product properties. Package inventory uses the read-only package listing query. The `permissions` command uses `dumpsys package` for one validated package identifier and reports requested/grant state plus local capability sensitivity; it does not infer actual app access. The `appops` command uses the read-only package-scoped `cmd appops get` query and preserves reported modes, including unfamiliar values; modes are policy observations, not proof of actual access.
 
 ### MCP server
 
@@ -56,7 +57,7 @@ Run the stdio server with:
 cargo run -p clean-your-phone-mcp
 ```
 
-The server exposes `list_devices`, `inspect_device`, `list_installed_packages`, `inspect_package_permissions`, and `analyze_device_packages`. The analysis tool returns a read-only report and a non-executable proposal. Set `CLEANYOURPHONE_ADB` to use a specific ADB executable. MCP tool results provide structured JSON. Protocol messages use stdout; diagnostics must use stderr.
+The server exposes `list_devices`, `inspect_device`, `list_installed_packages`, `inspect_package_permissions`, `inspect_package_app_ops`, and `analyze_device_packages`. The analysis tool returns a read-only report and a non-executable proposal. Set `CLEANYOURPHONE_ADB` to use a specific ADB executable. MCP tool results provide structured JSON. Protocol messages use stdout; diagnostics must use stderr.
 
 ### Manual quality checks
 

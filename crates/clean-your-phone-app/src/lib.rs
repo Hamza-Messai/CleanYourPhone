@@ -12,7 +12,7 @@ use clean_your_phone_knowledge::{DeviceFacts, KnowledgePack, resolve_profiles};
 use crate::analysis::{analyze_inventory, create_cleanup_plan, DeviceAnalysisReport, AnalysisServiceError};
 
 use clean_your_phone_core::{
-    AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, PackageName, AuditEvent, AuditEventKind, AuditRecord,
+    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, PackageName, AuditEvent, AuditEventKind, AuditRecord,
     AuditSink, CleanYourPhoneError, DeviceBackend, DeviceId,
 };
 
@@ -136,6 +136,21 @@ where
     }
 
 
+    /// Reads package-scoped AppOps modes without changing them.
+    /// AppOps are operational policy observations, not proof of actual data access.
+    pub async fn inspect_package_app_ops(
+        &self,
+        device_id: &DeviceId,
+        package_name: &PackageName,
+    ) -> Result<Vec<AndroidAppOp>, CleanYourPhoneError> {
+        let operations = self.backend.inspect_package_app_ops(device_id, package_name).await?;
+        self.audit.append(AuditEvent {
+            occurred_at_unix_ms: current_unix_time_ms(),
+            kind: AuditEventKind::PackageAppOpsInspected { operation_count: operations.len() },
+        })?;
+        Ok(operations)
+    }
+
     /// Inspects requested and reported grant state for one explicitly selected package.
     /// Permission inspection is read-only; output does not prove an app actually accessed data.
     pub async fn inspect_package_permissions(
@@ -219,6 +234,16 @@ mod tests {
             })
         }
 
+        async fn inspect_package_app_ops(
+            &self,
+            device_id: &DeviceId,
+            package_name: &PackageName,
+        ) -> Result<Vec<AndroidAppOp>, CleanYourPhoneError> {
+            assert_eq!(device_id.as_str(), "test-device");
+            assert_eq!(package_name.as_str(), "com.example.app");
+            Ok(vec![AndroidAppOp { operation: "CAMERA".into(), mode: "allow".into() }])
+        }
+
         async fn inspect_package_permissions(
             &self,
             device_id: &DeviceId,
@@ -294,6 +319,18 @@ mod tests {
             audit[0].event.kind,
             AuditEventKind::PackageInventoryCompleted { package_count: 1 }
         );
+    }
+
+    #[tokio::test]
+    async fn appops_inspection_returns_modes_and_audits_only_count() {
+        let service = InspectionService::new(FakeBackend);
+        let device_id = DeviceId::new("test-device").unwrap();
+        let package_name = PackageName::new("com.example.app").unwrap();
+        let operations = service.inspect_package_app_ops(&device_id, &package_name).await.unwrap();
+        assert_eq!(operations, vec![AndroidAppOp { operation: "CAMERA".into(), mode: "allow".into() }]);
+        let audit = service.audit_log().records().unwrap();
+        assert_eq!(audit.len(), 1);
+        assert_eq!(audit[0].event.kind, AuditEventKind::PackageAppOpsInspected { operation_count: 1 });
     }
 
     #[tokio::test]

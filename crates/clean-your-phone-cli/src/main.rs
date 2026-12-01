@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use clean_your_phone_adb::AdbClient;
 use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport};
-use clean_your_phone_core::{AndroidDevice, AndroidDeviceInfo, AndroidPackage, DeviceId, PackageName};
+use clean_your_phone_core::{AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
 use serde::Serialize;
 
@@ -13,7 +13,7 @@ use serde::Serialize;
     name = "clean-your-phone",
     version,
     about = "Local-first Android debloating and privacy auditing",
-    long_about = "CleanYourPhone provides read-only host diagnostics, device discovery, device-property inspection, package inventory, permission inspection, and local package intelligence with non-executable cleanup proposals. It does not modify Android devices."
+    long_about = "CleanYourPhone provides read-only host diagnostics, device discovery, device-property inspection, package inventory, permission and AppOps inspection, and local package intelligence with non-executable cleanup proposals. It does not modify Android devices."
 )]
 struct Cli {
     /// Optional path to the official Android Debug Bridge executable.
@@ -48,6 +48,14 @@ enum Commands {
     },
     /// Inspect requested and reported grant state for one package (read-only).
     Permissions {
+        #[arg(long, value_name = "SERIAL")]
+        serial: String,
+        #[arg(long, value_name = "PACKAGE")]
+        package: String,
+    },
+    /// Inspect package-scoped AppOps modes without changing them.
+    #[command(name = "appops")]
+    AppOps {
         #[arg(long, value_name = "SERIAL")]
         serial: String,
         #[arg(long, value_name = "PACKAGE")]
@@ -143,6 +151,19 @@ async fn main() -> Result<()> {
                 print_json(&findings)?;
             } else {
                 print_permissions(&findings);
+            }
+        }
+        Commands::AppOps { serial, package } => {
+            let device_id = DeviceId::new(serial).context("invalid device serial")?;
+            let package_name = PackageName::new(package).context("invalid Android package name")?;
+            let operations = inspection
+                .inspect_package_app_ops(&device_id, &package_name)
+                .await
+                .context("could not inspect package AppOps")?;
+            if cli.json {
+                print_json(&operations)?;
+            } else {
+                print_app_ops(&operations);
             }
         }
         Commands::Analyze { serial } => {
@@ -244,6 +265,18 @@ fn print_optional(label: &str, value: Option<&str>) {
     println!("{label}: {}", value.unwrap_or("unknown"));
 }
 
+
+fn print_app_ops(operations: &[AndroidAppOp]) {
+    if operations.is_empty() {
+        println!("No package-specific AppOps entries were reported.");
+        return;
+    }
+    println!("{:<36} MODE", "APP OPERATION");
+    for operation in operations {
+        println!("{:<36} {}", truncate(&operation.operation, 36), operation.mode);
+    }
+    println!("\nAppOps modes describe Android policy state, not proof of actual app access.");
+}
 
 fn print_permissions(findings: &[clean_your_phone_app::privacy::PermissionFinding]) {
     if findings.is_empty() {

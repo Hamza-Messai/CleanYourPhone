@@ -32,7 +32,7 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Read-only package permission inspection using bounded `dumpsys package` output.
 - [x] Requested/grant-state parser with unknown-state preservation.
 - [x] Local sensitivity/domain labels and CLI/MCP access.
-- [ ] Supported AppOps inspection.
+- [x] Read-only package-scoped AppOps inspection with unknown-mode preservation and CLI/MCP access.
 - APK manifest, components, signing information, and SDK indicator analysis.
 - Device APK extraction and user-provided APK/split import.
 - Local tracker/ad/analytics signatures.

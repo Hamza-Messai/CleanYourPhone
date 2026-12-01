@@ -31,15 +31,18 @@
 cargo run -p clean-your-phone -- analyze --serial <DEVICE_SERIAL>
 ```
 
-خادم MCP يوفر أداة `analyze_device_packages` للنتيجة نفسها عبر خدمات التطبيق المشتركة. المعرفة المضمنة أولية ومحافظة؛ الحزم المجهولة أو المتعارضة لا تصبح مرشحة للتنظيف.
+خادم MCP يوفر أدوات `inspect_package_permissions` و`inspect_package_app_ops` و`analyze_device_packages` للنتيجة نفسها عبر خدمات التطبيق المشتركة. المعرفة المضمنة أولية ومحافظة؛ الحزم المجهولة أو المتعارضة لا تصبح مرشحة للتنظيف.
 
 يمكن فحص صلاحيات حزمة محددة بأمر قراءة فقط:
 
 ```sh
 cargo run -p clean-your-phone -- permissions --serial <DEVICE_SERIAL> --package <PACKAGE_NAME>
+cargo run -p clean-your-phone -- appops --serial <DEVICE_SERIAL> --package <PACKAGE_NAME>
 ```
 
 يعرض الصلاحيات المطلوبة وحالة المنح التي أبلغ عنها Android مع تصنيف محلي للحساسية. وجود الصلاحية أو منحها لا يثبت أن التطبيق استخدمها أو أرسل بيانات.
+
+يمكن قراءة أوضاع AppOps الخاصة بالحزمة بالأمر `appops`، وهو استعلام قراءة فقط يحافظ على قيم Android غير المعروفة دون تفسيرها كدليل على استخدام فعلي. أوضاع AppOps تصف سياسة النظام ولا تثبت الوصول إلى البيانات.
 
 ## الأمان
 

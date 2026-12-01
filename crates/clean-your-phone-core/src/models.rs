@@ -102,6 +102,14 @@ pub struct AndroidPermission {
     pub granted: Option<bool>,
 }
 
+/// Read-only operation mode reported by Android's AppOps service.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct AndroidAppOp {
+    pub operation: String,
+    /// Android-reported mode, preserved as text so new platform values remain visible.
+    pub mode: String,
+}
+
 /// State reported by the ADB devices listing.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
