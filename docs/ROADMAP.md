@@ -61,7 +61,7 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Add trusted application orchestration for authentication, exact-plan confirmation, and approval recording without a default provider.
 - A real local authentication provider and trusted human-confirmation UI/OS boundary (the orchestration seam exists; production adapters do not).
 - Durable approval/session storage with crash consistency, retention, and recovery policy.
-- Approval records bound to live device state and revalidated execution preconditions.
+- [x] Add a read-only preflight snapshot bound to trusted approval, exact plan, selected device/build identity, and target package observations; reject drift on revalidation.\n- Approval records bound to live device state and revalidated execution preconditions, including package version/signature state where observable.
 - Reversible disable/enable where supported.
 - Approved permission changes where supported.
 - Explicitly approved uninstall-for-user.
