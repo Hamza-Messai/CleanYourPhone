@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated: 2026-12-01 (production root pinning in progress)
+Updated: 2026-12-01 (durable repository cache in progress)
 
 ## Active phase
 
@@ -13,7 +13,7 @@ Updated: 2026-12-01 (production root pinning in progress)
 - Pinned public-key registry with root/release roles, sequence validity, root-authorized release-key addition, and root-authorized key revocation.
 - Pack identity/version binding, expiry, minimum-client-version checks, 16 MiB payload limit, and rollback comparison when a trusted high-water mark is supplied.
 - Signature validity remains separate from editorial review and source activation; verified packs remain unverified for policy trust and are not persisted or activated.
-- The first production Ed25519 root public key is now compiled into the knowledge trust bundle with an independently recomputed SHA-256 fingerprint check. `SqliteTrustStore::open_production` provides an explicit bootstrap entrypoint for new databases; existing databases retain their persisted roots and are never silently overwritten. This is a pinned source-level bootstrap, not a root-bundle update channel. Automatic refresh scheduling, durable ETag/cache coordination, OS key-store/ACL integration, authenticated backup, tamper-evident audit, and explicit reviewed-pack activation remain incomplete. Durable per-source anti-rollback, key/source revocation, signed revocation snapshot freshness, and root-signed repository-index discovery with persisted index anti-rollback are implemented. Explicit reviewed-pack activation remains separate and unimplemented. Gate A remains incomplete.
+- The first production Ed25519 root public key is now compiled into the knowledge trust bundle with an independently recomputed SHA-256 fingerprint check. `SqliteTrustStore::open_production` provides an explicit bootstrap entrypoint for new databases; existing databases retain their persisted roots and are never silently overwritten. This is a pinned source-level bootstrap, not a root-bundle update channel. Durable ETag/cache coordination for signed indexes and index-bound manifests is now implemented in SQLite schema v6. Automatic refresh scheduling, OS key-store/ACL integration, authenticated backup, tamper-evident audit, and explicit reviewed-pack activation remain incomplete. Durable per-source anti-rollback, key/source revocation, signed revocation snapshot freshness, and root-signed repository-index discovery with persisted index anti-rollback are implemented. Explicit reviewed-pack activation remains separate and unimplemented. Gate A remains incomplete.
 
 
 
@@ -24,7 +24,7 @@ Updated: 2026-12-01 (production root pinning in progress)
 - Enforces a maximum 24-hour snapshot validity interval, rejects local clock rollback relative to the persisted last-checkpoint, and requires a fresh verified snapshot before accepting any new signed knowledge pack.
 - Schema v1 through v4 databases migrate forward without replacing configured public roots.
 - The shared application service exposes snapshot application and freshness checks.
-- The bounded HTTPS transport fetches a root-signed discovery index, verifies it against persisted root keys, and atomically persists its anti-rollback checkpoint. Index entries bind exact manifest response digests and pack identity/version/sequence; the client checks these before returning release-signed manifests. Still missing: automatic refresh scheduling, OS-specific data-directory permissions/key-store integration, authenticated backup and tamper-evident audit, durable ETag/cache coordination, automatic refresh scheduling, and explicit reviewed-pack activation.
+- The bounded HTTPS transport fetches a root-signed discovery index, verifies it against persisted root keys, and atomically persists its anti-rollback checkpoint. Index entries bind exact manifest response digests and pack identity/version/sequence; the client checks these before returning release-signed manifests. Still missing: automatic refresh scheduling, OS-specific data-directory permissions/key-store integration, authenticated backup, tamper-evident audit, and explicit reviewed-pack activation.
 
 ### Phase 1 — Core Foundation
 - Rust workspace with core, application, ADB, CLI, and MCP crates.
