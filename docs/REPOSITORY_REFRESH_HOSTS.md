@@ -49,4 +49,4 @@ Every explicit refresh applies root rotations first, then refreshes signed revoc
 - No knowledge payload is activated and no Android device command is executed.
 - CLI refresh remains an explicit command. MCP startup refresh is opt-in and fail-closed; there is no background daemon or OS resume scheduler.
 - Unix default storage permissions are restricted; Windows relies on inherited APPDATA ACLs without validation. OS key-store integration, authenticated backup, tamper-evident audit, and automated lost-root recovery remain outstanding. See `docs/ROOT_RECOVERY_POLICY.md`.
-- The refresh API does not create parent directories or claim to enforce platform-specific ACLs.
+- The shared runtime creates/prepares the configured database parent and restricts Unix permissions. It does not verify Windows ACLs or protect a custom path's ancestors against every possible filesystem race.
