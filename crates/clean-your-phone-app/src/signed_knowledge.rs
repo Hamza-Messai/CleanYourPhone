@@ -144,7 +144,7 @@ pub fn read_staged_payload(item:&StagedKnowledgePayload)->Result<Vec<u8>,Reposit
 }
 fn verify_file(path:&Path,expected:&str)->Result<(),RepositoryCacheError>{let m=fs::symlink_metadata(path)?;
  if m.file_type().is_symlink()||!m.is_file()||m.len()==0||m.len()>MAX_KNOWLEDGE_PAYLOAD_BYTES as u64{return Err(RepositoryCacheError::CorruptEntry)}
- if digest_hex(&fs::read(path)?)!=expected{return Err(RepositoryCacheError::CorruptEntry)}Ok(())}
+ let mut file=File::open(path)?;let mut bytes=Vec::with_capacity(m.len() as usize);(&mut file).take((MAX_KNOWLEDGE_PAYLOAD_BYTES+1)as u64).read_to_end(&mut bytes)?;if bytes.len()>MAX_KNOWLEDGE_PAYLOAD_BYTES||digest_hex(&bytes)!=expected{return Err(RepositoryCacheError::CorruptEntry)}Ok(())}
 #[cfg(test)]mod tests{use super::*;fn root()->PathBuf{let n=TEMP_SEQUENCE.fetch_add(1,Ordering::Relaxed);std::env::temp_dir().join(format!("clean-phone-cache-{}-{n}",std::process::id()))}
  #[test]fn stages_and_reads(){let r=root();let p=b"payload";let d=digest_hex(p);let s=stage_payload(&r,p,&d).unwrap();assert_eq!(read_staged_payload(&s).unwrap(),p);fs::remove_dir_all(r).unwrap();}
  #[test]fn rejects_invalid_digest_size_and_mismatch(){let r=root();assert!(matches!(stage_payload(&r,b"x",&"A".repeat(64)),Err(RepositoryCacheError::InvalidDigest)));assert!(matches!(stage_payload(&r,b"x",&"0".repeat(64)),Err(RepositoryCacheError::DigestMismatch)));assert!(matches!(stage_payload(&r,&vec![b'x';MAX_KNOWLEDGE_PAYLOAD_BYTES+1],&"0".repeat(64)),Err(RepositoryCacheError::PayloadSize)));assert!(!r.exists());}
