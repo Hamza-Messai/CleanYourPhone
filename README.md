@@ -28,7 +28,8 @@ CleanYourPhone helps users inspect Android devices, understand installed package
 
 - **clean-your-phone-core:** validated device/package models, read-only backend contracts, risk tiers, and centralized safety decisions.
 - **clean-your-phone-app:** shared inspection, package intelligence, permission privacy findings, deterministic analysis, dependency signals, and non-executable cleanup plans.
-- **clean-your-phone-apk:** bounded local `aapt dump badging` execution and manifest metadata parsing; no APK upload or device interaction.\n- **clean-your-phone-knowledge:** versioned data-only package intelligence, device profiles, compatibility scopes, provenance, confidence, risk, and a conservative bundled baseline.
+- **clean-your-phone-apk:** bounded local `aapt dump badging` execution and manifest metadata parsing; no APK upload or device interaction.
+- **clean-your-phone-knowledge:** versioned data-only package intelligence, device profiles, compatibility scopes, provenance, confidence, risk, and a conservative bundled baseline.
 - **clean-your-phone-adb:** bounded, read-only adapter for official ADB, device build-property queries, package inventory, and package permission diagnostics.
 - **clean-your-phone:** CLI host diagnostics, device listing, device-property inspection, package inventory, and permission inspection.
 - **clean-your-phone-mcp:** stdio MCP server exposing read-only device, property, and package inspection tools.
