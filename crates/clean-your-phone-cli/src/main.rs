@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use clean_your_phone_adb::AdbClient;
-use clean_your_phone_apk::{AaptClient, AaptComponentClient, ApkComponentInventory, ApkFeature, ApkMetadata, ApkSignatureReport, ApkSignerClient, ApkSdkAnalysis, analyze_sdk_compatibility};
+use clean_your_phone_apk::{AaptClient, AaptComponentClient, ApkComponentInventory, ApkFeature, ApkMetadata, ApkSignatureReport, ApkSignerClient, ApkSdkAnalysis, TrackerAnalysis, analyze_sdk_compatibility, analyze_trackers};
 use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport};
 use clean_your_phone_core::{AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
@@ -84,6 +84,15 @@ enum Commands {
     ApkSdkAnalysis {
         #[arg(long, value_name = "APK")]
         apk: PathBuf,
+        #[arg(long, value_name = "PATH")]
+        aapt_path: Option<PathBuf>,
+    },
+    /// Match a local APK manifest against the bundled tracker/advertising SDK signatures.
+    ApkTrackers {
+        /// Path to a user-selected local APK file.
+        #[arg(long, value_name = "APK")]
+        apk: PathBuf,
+        /// Optional path to the Android SDK Build Tools aapt executable.
         #[arg(long, value_name = "PATH")]
         aapt_path: Option<PathBuf>,
     },
@@ -235,6 +244,22 @@ async fn main() -> Result<()> {
             let metadata = aapt.inspect(&apk).await.context("could not inspect local APK SDK metadata with aapt")?;
             let analysis = analyze_sdk_compatibility(&metadata);
             if cli.json { print_json(&analysis)?; } else { print_apk_sdk_analysis(&analysis); }
+        }
+        Commands::ApkTrackers { apk, aapt_path } => {
+            let mut aapt = AaptClient::new();
+            if let Some(path) = aapt_path.as_ref() {
+                aapt = aapt.with_executable(path);
+            }
+            let metadata = aapt.inspect(&apk).await
+                .context("could not inspect local APK metadata for tracker analysis")?;
+            let mut components = AaptComponentClient::new();
+            if let Some(path) = aapt_path {
+                components = components.with_executable(path);
+            }
+            let inventory = components.inspect(&apk).await
+                .context("could not inspect local APK components for tracker analysis")?;
+            let analysis = analyze_trackers(&metadata, &inventory);
+            if cli.json { print_json(&analysis)?; } else { print_apk_tracker_analysis(&analysis); }
         }
         Commands::ApkSignature { apk, apksigner_path } => {
             let mut signer = ApkSignerClient::new();
@@ -411,6 +436,26 @@ fn print_apk_components(inventory: &ApkComponentInventory) {
         println!("  Has intent filter: {}", component.has_intent_filter);
     }
     println!("\nManifest declarations are not proof of runtime reachability or exploitability. Exported is reported only when explicitly declared; platform defaults are not inferred.");
+}
+
+fn print_apk_tracker_analysis(analysis: &TrackerAnalysis) {
+    println!("Tracker signature catalog: {}", analysis.catalog_version);
+    print_optional("APK package", analysis.package_name.as_deref());
+    println!("Manifest components scanned: {}", analysis.scanned_components);
+    println!("SDK indicators: {}", analysis.matches.len());
+    for item in &analysis.matches {
+        println!("\n{} — {:?} ({}% match confidence)", item.name, item.category, item.confidence);
+        println!("Signature: {}", item.signature_id);
+        for evidence in &item.evidence {
+            println!("  - {} ({})", evidence.declared_component, evidence.component_kind);
+        }
+    }
+    if analysis.matches.is_empty() {
+        println!("No bundled tracker SDK component signatures matched.");
+    }
+    println!("\nLimitations:");
+    for limitation in &analysis.limitations { println!("- {limitation}"); }
+    println!("A signature match is not proof of SDK activity, malicious behavior, or data transmission.");
 }
 
 fn print_apk_signature(report: &ApkSignatureReport) {
