@@ -9,12 +9,14 @@ description = "Shared application services for the CLI, MCP server, and future d
 async-trait.workspace = true
 clean-your-phone-core = { path = "../clean-your-phone-core" }
 clean-your-phone-knowledge = { path = "../clean-your-phone-knowledge" }
+clean-your-phone-trust-store = { path = "../clean-your-phone-trust-store" }
 serde_json.workspace = true
 sha2 = "0.10"
 thiserror.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true
+ed25519-dalek = "2.2"
 
 [lints]
 workspace = true

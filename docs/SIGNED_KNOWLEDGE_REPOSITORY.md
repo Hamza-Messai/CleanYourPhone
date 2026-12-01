@@ -1,0 +1,99 @@
+# Signed Knowledge Repository and Revocation Protocol
+
+Status: protocol specification for the offline verification foundation. This document does not claim that a network repository client or automatic activation exists.
+
+## 1. Security model
+
+A knowledge pack is an immutable byte payload plus a signed manifest. Ed25519 verification proves that a configured release key signed the manifest and that the manifest binds the exact payload digest. It does not prove the pack is safe, reviewed, complete, or eligible for a cleanup action.
+
+The trust chain is:
+
+1. An operator provisions one or more root public keys through a trusted local setup process.
+2. A root signs a release-key rotation statement to authorize a release public key.
+3. A release key signs each pack manifest.
+4. A root may sign a key-revocation statement or a source-revocation statement.
+5. The local trust store verifies signatures and persists key/source revocations and accepted per-source sequence numbers.
+6. The application performs schema validation and a separate editorial/source-policy review.
+7. Only a separately reviewed and explicitly activated pack may be supplied to analysis.
+
+No downloaded document may add or replace a trust root. A valid signature never bypasses the central safety policy.
+
+## 2. Pack transport format
+
+A repository release consists of two files:
+
+- `manifest.json`: UTF-8 JSON representation of `SignedKnowledgePack` (`manifest` plus `signature_hex`).
+- `pack.json`: exact UTF-8 JSON payload bytes whose SHA-256 digest appears in the signed manifest.
+
+The signed bytes are produced by `SignedPackManifest::signing_bytes()`, not by serializing JSON. JSON is a transport encoding only. The verifier rejects unknown fields, malformed metadata, unsupported client versions, expired manifests, digest mismatch, pack identity mismatch, invalid signatures, and non-increasing per-source sequences.
+
+The payload is limited to 16 MiB by the verifier. A repository client must apply a bounded response size before buffering a payload and must not extract archives or execute content.
+
+## 3. Key rotation and key revocation
+
+Key rotation uses `KeyRotationStatement`. The statement binds the root key ID, sequence, and new release public key. Only an active pinned root may authorize a release key. A key ID cannot be reused.
+
+Key revocation uses `KeyRevocationStatement`. The root signature binds the revoked key ID, effective sequence, issuance timestamp, and reason. The effective sequence is inclusive. The final active root cannot be revoked.
+
+Private keys are never stored in the application database. Root signing should remain offline. Release signing keys must be kept separate from root keys. Test keys are disposable and must never be shipped as production trust anchors.
+
+## 4. Source revocation
+
+`SourceRevocationStatement` is an offline, root-signed statement containing:
+
+- `root_key_id`
+- `source_id`
+- `effective_sequence` (inclusive)
+- `issued_at_unix`
+- `reason`
+- `signature_hex`
+
+The signature covers a domain-separated canonical binary representation, not JSON formatting. The trust store verifies the root signature and persists the statement digest and public statement metadata. A duplicate or replacement statement for the same source is rejected; this implementation intentionally has no un-revoke operation.
+
+When a pack is verified, its source is checked against the persisted source-revocation table. Packs at or above the effective sequence are rejected. Older sequence numbers remain subject to the normal anti-rollback high-water mark and will normally be rejected if a newer sequence was already accepted.
+
+Source revocations are additive and fail closed once received. However, an offline client cannot know about a revocation it has not downloaded. Therefore **offline signature validity is not proof of current revocation status**.
+
+## 5. Revocation freshness policy for a future repository client
+
+Before a remotely sourced pack is newly activated, the client must successfully obtain and validate a current revocation snapshot. If the snapshot cannot be refreshed, is malformed, rolls back, or is older than the configured freshness window, activation must be blocked. Cached packs may remain available for read-only inspection with an explicit stale-status warning, but must not be treated as eligible for new cleanup decisions.
+
+Recommended initial policy:
+
+- Revocation freshness window: 24 hours.
+- Persist last successful refresh time and a monotonic repository revocation-snapshot sequence.
+- Snapshot sequence must be signed by a pinned root and must strictly increase.
+- Apply all included statements transactionally; a partial snapshot must never advance the freshness checkpoint.
+- Never delete an already-applied revocation because it is absent from a later snapshot.
+- A revoked or expired release key/source remains rejected even if a later repository response omits the revocation.
+- Local clock rollback, future-dated snapshot metadata, or an unavailable trusted time source must fail closed for activation.
+
+The current code persists individual root-signed source revocations but does not yet implement a signed snapshot envelope, snapshot sequence/freshness checkpoint, HTTP downloader, ETag handling, or automatic refresh. The 24-hour value is a policy recommendation, not an implemented guarantee.
+
+## 6. Download and cache requirements
+
+A future repository client must:
+
+- Use HTTPS with normal certificate validation; no insecure fallback.
+- Accept only configured repository origins and fixed release paths.
+- Bound redirects, response bytes, timeouts, and concurrent requests.
+- Treat URLs and metadata as untrusted input; reject path traversal and archive extraction.
+- Download to a temporary file, verify digest/signature, parse and validate, then atomically move to a content-addressed cache.
+- Keep downloaded, cryptographically verified, editorially reviewed, and active states distinct.
+- Never activate on download or successful signature verification alone.
+- Avoid telemetry and never upload local device inventory or package data.
+- Expose the exact source, version, digest, signer key ID, expiry, and review state to the local operator.
+
+No network client is included in the current implementation.
+
+## 7. Local trust database
+
+The SQLite trust store persists public keys, key revocation state, source revocations, and per-source anti-rollback sequence checkpoints. Verification and sequence advancement happen in one transaction. The database contains no private key material.
+
+The application must choose a private per-user data directory and enforce host-OS file permissions. OS key-store integration, database encryption/authentication, tamper-evident audit, authenticated backup/restore, and platform-specific ACL verification are not implemented yet. Do not accept a database file supplied by an untrusted party.
+
+## 8. Activation boundary
+
+Signature verification and source revocation are necessary but insufficient for activation. Activation must remain a separate explicit operation that requires schema validity, reviewed source policy, compatibility coverage, complete dependency/service evidence where required, and the central risk policy. Community content remains inactive by default.
+
+The current application service exposes verification and durable revocation APIs. It does not add verified packs to the analysis registry, change trust labels to reviewed, or authorize any device mutation.

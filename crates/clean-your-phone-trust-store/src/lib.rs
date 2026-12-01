@@ -2,11 +2,11 @@
 //! Stores public keys and revocation digests only; no private key material or network/device I/O.
 
 use std::{path::Path, sync::Mutex};
-use clean_your_phone_knowledge::{verify_signed_pack, KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, PinnedKey, SignatureError, SignedKnowledgePack, SignedPackManifest, VerifiedKnowledgePack};
+use clean_your_phone_knowledge::{verify_signed_pack, KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, PinnedKey, SignatureError, SignedKnowledgePack, SignedPackManifest, SourceRevocationStatement, VerifiedKnowledgePack};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use thiserror::Error;
 
-const SCHEMA: i64 = 1;
+const SCHEMA: i64 = 2;
 
 #[derive(Debug, Error)]
 pub enum TrustStoreError {
@@ -16,6 +16,7 @@ pub enum TrustStoreError {
     #[error("signature verification error: {0}")] Verification(#[from] SignatureError),
     #[error("unsupported trust store schema: {0}")] UnsupportedSchema(i64),
     #[error("persisted trust state is invalid")] InvalidState,
+    #[error("knowledge source is revoked at or before this sequence")] SourceRevoked,
 }
 
 pub struct SqliteTrustStore { connection: Mutex<Connection> }
@@ -52,7 +53,23 @@ impl SqliteTrustStore {
         match version {
             Some(v) => {
                 let v = v.parse::<i64>().map_err(|_| TrustStoreError::UnsupportedSchema(-1))?;
-                if v != SCHEMA { return Err(TrustStoreError::UnsupportedSchema(v)); }
+                match v {
+                    1 => {
+                        db.execute_batch(
+                            "CREATE TABLE IF NOT EXISTS source_revocations(
+                               source_id TEXT PRIMARY KEY,
+                               effective_sequence INTEGER NOT NULL CHECK(effective_sequence > 0),
+                               root_key_id TEXT NOT NULL,
+                               issued_at INTEGER NOT NULL CHECK(issued_at > 0),
+                               reason TEXT NOT NULL,
+                               signature_hex TEXT NOT NULL,
+                               statement_digest TEXT NOT NULL);
+                             UPDATE trust_meta SET v='2' WHERE k='schema';"
+                        )?;
+                    }
+                    SCHEMA => {}
+                    other => return Err(TrustStoreError::UnsupportedSchema(other)),
+                }
             }
             None => {
                 if roots.is_empty() || roots.iter().any(|k| k.role != KeyRole::Root || k.revoked_at_sequence.is_some()) {
@@ -62,6 +79,16 @@ impl SqliteTrustStore {
                 let tx = db.transaction()?;
                 for key in &roots { insert_key(&tx, key)?; }
                 tx.execute("INSERT INTO trust_meta(k,v) VALUES('schema',?1)", [SCHEMA.to_string()])?;
+                tx.execute_batch(
+                    "CREATE TABLE source_revocations(
+                       source_id TEXT PRIMARY KEY,
+                       effective_sequence INTEGER NOT NULL CHECK(effective_sequence > 0),
+                       root_key_id TEXT NOT NULL,
+                       issued_at INTEGER NOT NULL CHECK(issued_at > 0),
+                       reason TEXT NOT NULL,
+                       signature_hex TEXT NOT NULL,
+                       statement_digest TEXT NOT NULL);"
+                )?;
                 tx.commit()?;
             }
         }
@@ -79,6 +106,13 @@ impl SqliteTrustStore {
             "SELECT sequence FROM source_sequences WHERE source_id=?1",
             [&signed.manifest.source_id], |r| r.get(0)
         ).optional()?;
+        let revoked_at: Option<i64> = tx.query_row(
+            "SELECT effective_sequence FROM source_revocations WHERE source_id=?1",
+            [&signed.manifest.source_id], |r| r.get(0)
+        ).optional()?;
+        if revoked_at.map(to_u64).transpose()?.is_some_and(|sequence| signed.manifest.sequence >= sequence) {
+            return Err(TrustStoreError::SourceRevoked);
+        }
         let verified = verify_signed_pack(signed, payload, &ring, now, client, high.map(to_u64).transpose()?)?;
         let changed = tx.execute(
             "INSERT INTO source_sequences(source_id,sequence,payload_sha256,accepted_at)
@@ -118,6 +152,41 @@ impl SqliteTrustStore {
             params![revocation.revoked_key_id, to_i64(revocation.effective_sequence)?, digest])?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Applies a root-signed source revocation. The effective sequence is inclusive and
+    /// revocations are immutable: a later statement cannot silently replace the first one.
+    pub fn apply_source_revocation(&self, statement: &SourceRevocationStatement) -> Result<(), TrustStoreError> {
+        let mut db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let tx = db.transaction()?;
+        let ring = load_keyring(&tx)?;
+        ring.verify_source_revocation(statement)?;
+        let digest = sha256(&statement.signing_bytes()?);
+        tx.execute(
+            "INSERT INTO source_revocations(source_id,effective_sequence,root_key_id,issued_at,reason,signature_hex,statement_digest)
+             VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            params![
+                statement.source_id,
+                to_i64(statement.effective_sequence)?,
+                statement.root_key_id,
+                to_i64(statement.issued_at_unix)?,
+                statement.reason,
+                statement.signature_hex,
+                digest
+            ]
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Returns the inclusive revocation sequence for a source, if one is recorded.
+    pub fn source_revocation_sequence(&self, source_id: &str) -> Result<Option<u64>, TrustStoreError> {
+        let db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        db.query_row(
+            "SELECT effective_sequence FROM source_revocations WHERE source_id=?1",
+            [source_id],
+            |row| row.get::<_, i64>(0)
+        ).optional()?.map(to_u64).transpose()
     }
 
     pub fn highest_accepted_sequence(&self, source: &str) -> Result<Option<u64>, TrustStoreError> {
@@ -238,6 +307,73 @@ mod tests {
             store.verify_and_accept(&signed, payload, 500, "0.1.0"),
             Err(TrustStoreError::Verification(SignatureError::Rollback))
         ));
+
+        let mut source_revocation = SourceRevocationStatement {
+            root_key_id: "test-root".into(),
+            source_id: "bundled-baseline".into(),
+            effective_sequence: 2,
+            issued_at_unix: 600,
+            reason: "source compromised".into(),
+            signature_hex: String::new(),
+        };
+        source_revocation.signature_hex = root_signing.sign(&source_revocation.signing_bytes().unwrap()).to_bytes()
+            .iter().map(|b| format!("{b:02x}")).collect();
+        store.apply_source_revocation(&source_revocation).unwrap();
+
+        let mut next_manifest = signed.manifest.clone();
+        next_manifest.sequence = 2;
+        let next_signature = release_signing.sign(&next_manifest.signing_bytes().unwrap());
+        let next_signed = SignedKnowledgePack {
+            manifest: next_manifest,
+            signature_hex: next_signature.to_bytes().iter().map(|b| format!("{b:02x}")).collect(),
+        };
+        assert!(matches!(
+            store.verify_and_accept(&next_signed, payload, 500, "0.1.0"),
+            Err(TrustStoreError::SourceRevoked)
+        ));
+    }
+
+    #[test]
+    fn migrates_schema_one_without_replacing_existing_root_keys() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE trust_meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
+             CREATE TABLE signing_keys(
+               key_id TEXT PRIMARY KEY, public_key_hex TEXT NOT NULL,
+               role TEXT NOT NULL, valid_from INTEGER NOT NULL, revoked_at INTEGER NULL);
+             INSERT INTO trust_meta(k,v) VALUES('schema','1');"
+        ).unwrap();
+        let key = root();
+        db.execute(
+            "INSERT INTO signing_keys(key_id,public_key_hex,role,valid_from,revoked_at) VALUES(?1,?2,'root',1,NULL)",
+            params![key.key_id, key.public_key_hex]
+        ).unwrap();
+        let store = SqliteTrustStore::initialize(db, Vec::new()).unwrap();
+        assert_eq!(store.public_keys().unwrap(), vec![key]);
+        assert!(store.source_revocation_sequence("bundled-baseline").unwrap().is_none());
+    }
+
+    #[test]
+    fn persists_only_root_authorized_source_revocations() {
+        use ed25519_dalek::{Signer, SigningKey};
+        let root_signing = SigningKey::from_bytes(&[7; 32]);
+        let store = SqliteTrustStore::open_in_memory(vec![root()]).unwrap();
+        let mut statement = SourceRevocationStatement {
+            root_key_id: "test-root".into(),
+            source_id: "bundled-baseline".into(),
+            effective_sequence: 4,
+            issued_at_unix: 500,
+            reason: "source data compromised".into(),
+            signature_hex: String::new(),
+        };
+        statement.signature_hex = root_signing.sign(&statement.signing_bytes().unwrap()).to_bytes()
+            .iter().map(|b| format!("{b:02x}")).collect();
+        store.apply_source_revocation(&statement).unwrap();
+        assert_eq!(store.source_revocation_sequence("bundled-baseline").unwrap(), Some(4));
+        assert!(store.apply_source_revocation(&statement).is_err());
+        let mut forged = statement;
+        forged.reason = "forged replacement".into();
+        assert!(store.apply_source_revocation(&forged).is_err());
     }
 
     #[test]

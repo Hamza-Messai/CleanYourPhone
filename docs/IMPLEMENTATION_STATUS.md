@@ -90,6 +90,16 @@ Updated: 2026-12-01
 - Initial root provisioning is allowed only for an empty trust database; later opens use persisted trust state and cannot silently replace it.
 - WAL and FULL synchronous mode are enabled. The caller must select a private per-user data path and enforce OS file permissions. OS key-store integration and authenticated backup/restore remain outstanding.
 
+### Signed source revocation and application verification boundary (Gate A partial)
+- Added root-signed, domain-separated source-revocation statements with explicit source ID, inclusive effective sequence, issuance timestamp, reason, and signature.
+- The SQLite trust store schema migrates from version 1 to version 2 and persists source revocations immutably; duplicate/replacement statements are rejected.
+- Signed pack acceptance checks persisted source revocation before signature acceptance and rejects packs at or above the effective sequence.
+- Added an application-layer `SignedKnowledgeService` that exposes durable pack verification, key rotation, key revocation, and source revocation. It does not activate packs or change editorial trust.
+- Signed metadata structs reject unknown JSON fields.
+- Added regression source tests for schema migration, source revocation authorization, duplicate revocation rejection, and revoked-source pack rejection.
+- Added `docs/SIGNED_KNOWLEDGE_REPOSITORY.md` describing the transport format, root/release trust chain, revocation freshness policy, downloader requirements, and activation boundary.
+- Still missing: signed revocation snapshot sequence/freshness persistence, HTTP repository client, production root provisioning, OS key-store and database integrity protection, backup/restore, and explicit reviewed-pack activation.
+
 ## Explicitly not implemented
 
 - Any device-changing ADB operation or execution engine.

@@ -47,15 +47,16 @@ This is not a production trust deployment: no production root public key is pinn
 
 ## Durable trust-state implementation status
 
-A dedicated clean-your-phone-trust-store crate persists public signing keys, root-authorized key revocations, and per-source monotonic accepted sequence numbers in SQLite. Signature verification and sequence advancement are committed atomically. Only public keys and revocation statement digests are stored; private keys are never persisted.
+A dedicated clean-your-phone-trust-store crate persists public signing keys, root-authorized key revocations, root-signed source revocations, and per-source monotonic accepted sequence numbers in SQLite. Signature verification and sequence advancement are committed atomically. Source revocations are immutable and reject packs at or above their inclusive effective sequence. The application layer exposes a signed-knowledge verification service, but does not activate verified packs or promote editorial trust. Only public keys and revocation statement digests are stored; private keys are never persisted.
 
-The crate does not yet configure OS-specific file ACLs, integrate an OS credential/key store, authenticate backups, provide tamper-evident database history, fetch freshness/revocation feeds, or activate packs. Keep the database in a private per-user data directory and never accept a database supplied by an untrusted party.
+The trust store schema migrates from version 1 to version 2. Signed metadata rejects unknown fields. The repository protocol and recommended 24-hour revocation freshness policy are documented in `docs/SIGNED_KNOWLEDGE_REPOSITORY.md`; the freshness snapshot, network downloader, OS-specific file ACLs, OS credential/key store, authenticated backup/restore, tamper-evident database history, and explicit pack activation are not implemented. Keep the database in a private per-user data directory and never accept a database supplied by an untrusted party.
 
 ## Current implementation boundary
 
 - The bundled baseline contains 32 exact Google Pixel model/codename profiles based on the AOSP reference, constrained to the project's Android API 30+ analysis floor.
 - The bundled package catalog remains intentionally small. It must not be expanded with speculative OEM/system-package classifications or guessed dependency/service edges.
-- The current parser validates schema and normalizes provenance; it does not verify cryptographic signatures.
-- No pinned maintainer keyring, key rotation, signed revocation feed, repository client, or source activation service is implemented yet.
+- The parser validates schema and normalizes provenance; cryptographic verification is provided separately by the signed knowledge verifier and durable trust store.
+- Pinned public roots, delegated release-key rotation, key revocation, and root-signed source revocation statements are implemented as verification/storage primitives. Production root provisioning and revocation snapshot freshness are not yet implemented.
+- No network repository client or automatic source activation service is implemented. Read `docs/SIGNED_KNOWLEDGE_REPOSITORY.md` for the protocol and remaining gates.
 - No package catalog from F-Droid is currently imported or treated as system-package knowledge.
 - All external source content remains advisory evidence. The central Rust safety policy remains the sole authority for action eligibility.
