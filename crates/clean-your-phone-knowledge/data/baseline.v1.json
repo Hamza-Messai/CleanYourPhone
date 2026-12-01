@@ -27,7 +27,8 @@
         "source_id": "bundled-baseline",
         "record_id": "profile.google-pixel-generic",
         "source_version": "1.0.0",
-        "validation": "schema_valid",
+          "trust": "bundled_baseline",
+          "validation": "schema_valid",
         "observed_at_unix_ms": null,
         "note": "Generic codename profile; exact device-specific coverage requires reviewed evidence."
       }
@@ -55,6 +56,7 @@
           "source_id": "bundled-baseline",
           "record_id": "package.com.android.settings",
           "source_version": "1.0.0",
+          "trust": "bundled_baseline",
           "validation": "schema_valid",
           "observed_at_unix_ms": null,
           "note": "Conservative bundled baseline; validate against device-specific source packs."
@@ -82,6 +84,7 @@
           "source_id": "bundled-baseline",
           "record_id": "package.com.android.systemui",
           "source_version": "1.0.0",
+          "trust": "bundled_baseline",
           "validation": "schema_valid",
           "observed_at_unix_ms": null,
           "note": "Conservative bundled baseline; validate against device-specific source packs."

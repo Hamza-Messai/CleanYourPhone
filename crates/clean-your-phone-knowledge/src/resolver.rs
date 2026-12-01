@@ -1,6 +1,7 @@
-use crate::{DeviceProfile, KnowledgeError, KnowledgePack, PackageClassification, PackageKnowledge, PackageRisk, TrustLevel};
+use crate::{DeviceProfile, KnowledgeError, KnowledgePack, PackageKnowledge, TrustLevel, EvidenceReference};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct DeviceFacts {
     pub api_level: Option<u32>,
     pub manufacturer: Option<String>,
@@ -21,21 +22,23 @@ impl DeviceFacts {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "status", content = "records")]
 pub enum PackageResolutionState {
     Unknown,
     Resolved(PackageKnowledge),
     Conflict(Vec<PackageKnowledge>),
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct PackageResolution {
     pub package_name: String,
     pub state: PackageResolutionState,
     pub applicable_record_count: usize,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "status")]
 pub enum ProfileResolution {
     NoMatch,
     Matched { profile: DeviceProfile, score: u16 },
@@ -62,7 +65,25 @@ pub fn resolve_package(
         }
         for record in &pack.packages {
             if record.package_name == package_name && facts.compatibility_matches(&record.compatibility) {
-                records.push((pack.source.trust.clone(), pack.source.source_id.clone(), record.clone()));
+                let mut normalized = record.clone();
+                for evidence in &mut normalized.evidence {
+                    evidence.source_id = pack.source.source_id.clone();
+                    evidence.source_version = pack.source.version.clone();
+                    evidence.trust = pack.source.trust.clone();
+                    evidence.validation = pack.source.validation.clone();
+                }
+                if normalized.evidence.is_empty() {
+                    normalized.evidence.push(EvidenceReference {
+                        source_id: pack.source.source_id.clone(),
+                        record_id: format!("package.{}", record.package_name),
+                        source_version: pack.source.version.clone(),
+                        trust: pack.source.trust.clone(),
+                        validation: pack.source.validation.clone(),
+                        observed_at_unix_ms: pack.source.updated_at_unix_ms,
+                        note: Some("Provenance attached by the pack resolver.".to_owned()),
+                    });
+                }
+                records.push((pack.source.trust.clone(), pack.source.source_id.clone(), normalized));
             }
         }
     }
@@ -153,7 +174,7 @@ fn trust_rank(trust: &TrustLevel) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{bundled_baseline, CompatibilityScope, EvidenceReference, KnowledgeSource, SourceKind, ValidationStatus};
+    use crate::{bundled_baseline, EvidenceReference, SourceKind, TrustLevel, ValidationStatus};
 
     fn facts() -> DeviceFacts {
         DeviceFacts { api_level: Some(34), manufacturer: Some("Google".into()), model: Some("Pixel 8".into()), product: Some("husky".into()), device_codename: Some("husky".into()), build_fingerprint: None }
@@ -175,7 +196,7 @@ mod tests {
         conflicting.classification = PackageClassification::Optional;
         conflicting.risk = PackageRisk::Low;
         conflicting.rationale = "Contradictory test record".into();
-        conflicting.evidence = vec![EvidenceReference { source_id: "test-source".into(), record_id: "test.record".into(), source_version: "1".into(), validation: ValidationStatus::SchemaValid, observed_at_unix_ms: None, note: None }];
+        conflicting.evidence = vec![EvidenceReference { source_id: "test-source".into(), record_id: "test.record".into(), source_version: "1".into(), trust: TrustLevel::CommunityReviewed, validation: ValidationStatus::SchemaValid, observed_at_unix_ms: None, note: None }];
         base.packages.push(conflicting);
         // Duplicate package records are invalid within one pack, so place the conflict in a
         // separate independently validated source pack.
@@ -184,7 +205,7 @@ mod tests {
         second.source.source_id = "test-source".into();
         second.source.kind = SourceKind::CommunityRepository;
         second.source.trust = TrustLevel::CommunityReviewed;
-        second.packages = vec![base.packages[1].clone()];
+        second.packages = vec![base.packages[2].clone()];
         let result = resolve_package("com.android.settings", &[bundled_baseline().unwrap(), second], &facts()).unwrap();
         assert!(matches!(result.state, PackageResolutionState::Conflict(records) if records.len() == 2));
     }

@@ -70,6 +70,8 @@ pub struct KnowledgeSource {
     pub homepage: Option<String>,
 }
 
+impl Default for TrustLevel { fn default() -> Self { Self::Unverified } }
+
 impl KnowledgeSource {
     pub fn validate(&self) -> Result<(), KnowledgeError> {
         if !valid_slug(&self.source_id) {
@@ -151,6 +153,8 @@ pub struct EvidenceReference {
     pub source_id: String,
     pub record_id: String,
     pub source_version: String,
+    #[serde(default)]
+    pub trust: TrustLevel,
     pub validation: ValidationStatus,
     pub observed_at_unix_ms: Option<u64>,
     pub note: Option<String>,
