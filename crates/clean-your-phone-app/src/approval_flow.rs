@@ -12,8 +12,8 @@ use crate::{
     approval::{ApprovalError, PlanApprovalRecord, PlanApprovalService, plan_digest},
     trust::{
         AuthenticatedPrincipal, AuthenticationChallenge, HumanConfirmationChallenge,
-        HumanConfirmationProvider, HumanConfirmationReceipt, OperatorAuthenticator,
-        TrustBoundaryError,
+        HumanConfirmationDecision, HumanConfirmationProvider, HumanConfirmationReceipt,
+        OperatorAuthenticator, TrustedConfirmationView, TrustBoundaryError,
     },
 };
 
@@ -28,6 +28,8 @@ pub enum TrustedApprovalFlowError {
     PrincipalMismatch,
     #[error("authentication result is outside the issued authentication challenge")]
     AuthenticationChallengeMismatch,
+    #[error("human confirmation was cancelled")]
+    UserCancelled,
 }
 
 /// A completed trusted approval and the opaque evidence needed to revalidate it.
@@ -116,7 +118,14 @@ where
             now_unix_ms,
             confirmation_expires_at_unix_ms,
         )?;
-        let receipt = self.confirmer.confirm(&challenge, &principal).await?;
+        let view = TrustedConfirmationView::for_plan(plan, &challenge)?;
+        let decision = self.confirmer.confirm(&view, &challenge, &principal).await?;
+        let receipt = match decision {
+            HumanConfirmationDecision::Confirmed(receipt) => receipt,
+            HumanConfirmationDecision::Cancelled => {
+                return Err(TrustedApprovalFlowError::UserCancelled);
+            }
+        };
         let confirmed_at_unix_ms = receipt.confirmed_at_unix_ms();
         receipt.validate_for(
             &challenge,
@@ -203,14 +212,21 @@ mod tests {
     impl HumanConfirmationProvider for TestConfirmer {
         async fn confirm(
             &self,
+            view: &TrustedConfirmationView,
             challenge: &HumanConfirmationChallenge,
             principal: &AuthenticatedPrincipal,
-        ) -> Result<HumanConfirmationReceipt, TrustBoundaryError> {
-            HumanConfirmationReceipt::verified(
+        ) -> Result<HumanConfirmationDecision, TrustBoundaryError> {
+            if view.device_id() != challenge.device_id()
+                || view.plan_digest_sha256() != challenge.plan_digest_sha256()
+                || view.items().is_empty()
+            {
+                return Err(TrustBoundaryError::ConfirmationViewMismatch);
+            }
+            Ok(HumanConfirmationDecision::Confirmed(HumanConfirmationReceipt::verified(
                 challenge,
                 principal,
                 challenge.created_at_unix_ms() + 1,
-            )
+            )?))
         }
     }
 
