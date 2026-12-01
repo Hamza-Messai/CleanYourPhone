@@ -40,7 +40,7 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Initial SDK compatibility observations from minSdk/targetSdk declarations, including API 30 project-baseline comparison and legacy permission/background behavior notes.
 - Device APK extraction and user-provided APK/split import.
 - [x] Initial tracker/ad/analytics SDK component signatures with a versioned, conservative exact-match catalog and evidence output.
-- [x] Consolidated local APK audit report in Markdown and JSON.
+- [x] Consolidated local APK audit report in Markdown, JSON, and self-contained HTML.
 **Exit:** locally analyzed, source-attributed privacy findings with qualified limitations.
 
 ## Phase 4 — Safe Execution and Recovery (active)
