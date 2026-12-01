@@ -50,6 +50,7 @@
         "fingerprint_prefixes": []
       },
       "dependencies": [],
+      "dependency_analysis_complete": false,
       "provided_services": [],
       "required_services": [],
       "evidence": [

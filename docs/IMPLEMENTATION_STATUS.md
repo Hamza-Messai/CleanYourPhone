@@ -22,7 +22,7 @@ Updated: 2026-12-01
 - Imported pack parser downgrades self-declared trust/signature claims to unverified/schema-valid; only the bundled baseline receives bundled trust in code.
 - Deterministic exact profile matching with explicit ambiguity.
 - Package resolution that excludes incompatible records, skips invalid/revoked sources, preserves contradictory classification/risk records, and binds evidence provenance to the actual pack source.
-- Read-only package analysis with conservative candidate rules, system/unknown-origin exclusion, dependency and service-consumer protection.
+- Read-only package analysis with conservative candidate rules, system/unknown-origin exclusion, dependency and service-consumer protection; proposals require complete reviewed dependency coverage for the entire selected inventory.
 - Non-executable cleanup proposal generation with exact targets, evidence, risk/confidence, preconditions, and approval-required policy decisions.
 - Shared application analysis workflow used by CLI and MCP.
 - CLI `analyze --serial` and MCP `analyze_device_packages`.

@@ -171,6 +171,9 @@ pub struct PackageKnowledge {
     pub compatibility: CompatibilityScope,
     #[serde(default)]
     pub dependencies: Vec<String>,
+    /// True only when dependency metadata for this package has been reviewed as complete.
+    #[serde(default)]
+    pub dependency_analysis_complete: bool,
     #[serde(default)]
     pub provided_services: Vec<String>,
     #[serde(default)]
