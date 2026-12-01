@@ -3,7 +3,7 @@ use std::{env, path::PathBuf};
 use anyhow::Result;
 use clean_your_phone_adb::AdbClient;
 use clean_your_phone_app::InspectionService;
-use clean_your_phone_core::DeviceId;
+use clean_your_phone_core::{DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
 use rmcp::{
     ErrorData as McpError, ServiceExt,
@@ -28,15 +28,27 @@ struct PackagePermissionArgs {
     package: String,
 }
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct PackageApkExtractionArgs {
+    /// Exact serial returned by list_devices.
+    serial: String,
+    /// Validated Android application package identifier.
+    package: String,
+    /// Host directory under which a new package-specific directory will be created.
+    destination: String,
+}
+
 #[derive(Clone)]
 struct CleanYourPhoneMcp {
+    adb: AdbClient,
     inspection: InspectionService<AdbClient>,
 }
 
 impl CleanYourPhoneMcp {
     fn new(adb: AdbClient) -> Self {
         Self {
-            inspection: InspectionService::new(adb),
+            inspection: InspectionService::new(adb.clone()),
+            adb,
         }
     }
 }
@@ -124,6 +136,25 @@ impl CleanYourPhoneMcp {
             Ok(findings) => Ok(json_tool_result(&findings)),
             Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "Package permission inspection failed: {error}"
+            ))])),
+        }
+    }
+
+    #[tool(
+        description = "Read-only extraction of all APK splits for one explicitly selected Android package into a newly created host directory. Uses validated pm path results and bounded streaming reads; never writes to the Android device. Requires an explicit host destination."
+    )]
+    async fn extract_package_apks(
+        &self,
+        Parameters(args): Parameters<PackageApkExtractionArgs>,
+    ) -> Result<CallToolResult, McpError> {
+        let device_id = DeviceId::new(args.serial)
+            .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
+        let package_name = PackageName::new(args.package)
+            .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
+        match self.adb.extract_package_apks(&device_id, &package_name, PathBuf::from(args.destination)).await {
+            Ok(report) => Ok(json_tool_result(&report)),
+            Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                "Package APK extraction failed: {error}"
             ))])),
         }
     }

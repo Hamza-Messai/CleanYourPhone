@@ -11,7 +11,7 @@ Updated: 2026-12-01
 ### Phase 1 — Core Foundation
 - Rust workspace with core, application, ADB, CLI, and MCP crates.
 - Validated domain models, central risk policy, read-only ports, and count-only in-memory audit.
-- Bounded read-only ADB adapter, device discovery, allow-listed build properties, and package inventory.
+- Bounded read-only ADB adapter, device discovery, allow-listed build properties, package inventory, and streamed package APK extraction with strict path/size/count limits.
 - CLI diagnostics, device listing, device info, package inventory.
 - stdio MCP read-only discovery and inspection tools.
 
@@ -41,6 +41,7 @@ Updated: 2026-12-01
 - Local SDK compatibility analysis from numeric minSdk/targetSdk declarations, with best-effort Android release mapping and conservative API 30 baseline, legacy runtime-permission, and background-execution observations. Unknown and preview values remain unknown; no vulnerability score is inferred. CLI `apk-sdk-analysis` supports human and JSON output.
 - Bounded local `aapt dump xmltree APK AndroidManifest.xml` component inventory with a 30-second timeout, 8 MiB output cap, and 1 GiB input limit. Parses activity, activity-alias, service, receiver, and provider declarations; explicit exported/enabled flags, permission, and intent-filter presence. Unspecified values remain unknown. CLI `apk-components` supports human and JSON output.
 - Tracker/ad/analytics SDK detection using catalog v1.2.0 with exact manifest component names for Google Mobile Ads, Meta Audience Network, Unity Ads, AppLovin, Firebase Measurement, AppsFlyer, Adjust, Chartboost, Liftoff Monetize (Vungle), ironSource, Pangle, and InMobi. Results retain component evidence, category, and match confidence; broad namespace/permission heuristics are excluded. CLI `apk-trackers` supports human and JSON output. This is partial static coverage, not proof of SDK execution or data transmission.
+- Read-only device APK extraction for one explicitly selected serial/package via CLI `apk-extract` and MCP `extract_package_apks`; `pm path` output is restricted to known Android APK roots and remote files are streamed through `exec-out cat` into a newly created host package directory. Per-file 1 GiB, aggregate 4 GiB, and 256-file limits apply; partial host outputs are cleaned up on transfer failure. The device is not modified.
 - Unified local APK input inventory and manifest analysis for a single `.apk`, an `.apks` archive, or a recursive split-APK directory via `apk-import-inspect` and `apk-import-analyze`. Directory discovery is deterministic and bounded (16 levels, 16,384 visited entries, 4,096 APKs, 1 GiB per APK, 4 GiB total); symbolic links are rejected. Standalone and directory APKs are inspected in place; APK Set entries reuse the existing bounded one-at-a-time temporary extraction path. Package/version identity mismatches are surfaced against Base (or Standalone) metadata. No APK code execution, device access, or network.
 - Consolidated `apk-report` command gathers local metadata, requested permissions with the existing permission sensitivity/domain rules, features, signature verification, component inventory, explicit exported-component exposure observations, SDK compatibility observations, and tracker indicators into Markdown, JSON, or a self-contained offline HTML document. HTML output escapes untrusted APK-derived values and includes responsive, print-friendly styling without external assets or scripts. Component findings preserve unknown exported state and distinguish component-level permission declarations; application-level permission inheritance and runtime reachability are not evaluated. APK-only permission grant state remains unknown; the report does not infer runtime access. Reports can be saved to a user-selected local path and intentionally omit the source APK path.
 
@@ -59,7 +60,7 @@ Updated: 2026-12-01
 - Durable/authenticated approval identity, persisted approval history, plan-signing keys, and precondition revalidation during execution.
 - Approval registry capacity management across process restarts; current limits apply only to one in-memory service instance.
 - Reversible disable/enable, approved permission changes, uninstall-for-user, bounded batching, verification, snapshots, or recovery.
-- Read-only device APK extraction/import, broader reviewed tracker/ad/analytics signature coverage, and complete permission-rule coverage.
+- Broader reviewed tracker/ad/analytics signature coverage and complete permission-rule coverage.
 - Knowledge repository networking, signature verification/key management, source activation/update UI, or community pack import command.
 - GUI.
 

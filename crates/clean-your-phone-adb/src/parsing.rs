@@ -245,6 +245,45 @@ pub fn parse_package_permissions(input: &str) -> Result<Vec<AndroidPermission>, 
     }).collect())
 }
 
+
+/// Parses and validates the output of `pm path <package>`.
+/// Only absolute APK paths from known Android package locations are accepted.
+pub fn parse_package_apk_paths(input: &str) -> Result<Vec<String>, CleanYourPhoneError> {
+    let mut paths = Vec::new();
+    for line in input.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        let Some(path) = line.strip_prefix("package:") else { continue; };
+        if !is_safe_remote_apk_path(path) {
+            return Err(CleanYourPhoneError::InvalidAdbOutput(
+                format!("package manager returned an unsupported APK path: {path}"),
+            ));
+        }
+        paths.push(path.to_owned());
+    }
+    paths.sort();
+    paths.dedup();
+    Ok(paths)
+}
+
+fn is_safe_remote_apk_path(path: &str) -> bool {
+    let allowed_root = [
+        "/data/app/", "/system/app/", "/system/priv-app/",
+        "/system_ext/app/", "/system_ext/priv-app/",
+        "/product/app/", "/product/priv-app/",
+        "/vendor/app/", "/vendor/priv-app/",
+        "/odm/app/", "/odm/priv-app/", "/mnt/expand/", "/apex/",
+    ].iter().any(|prefix| path.starts_with(prefix));
+    allowed_root
+        && path.ends_with(".apk")
+        && path.len() <= 4096
+        && path.is_ascii()
+        && path.split('/').all(|segment| {
+            segment.is_empty() || (segment != "." && segment != ".."
+                && segment.bytes().all(|byte| byte.is_ascii_alphanumeric()
+                    || matches!(byte, b'.' | b'_' | b'-' | b'~' | b'+' | b'@')))
+        })
+        && !path.contains("//")
+}
+
 fn is_valid_permission_name(value: &str) -> bool {
     value.len() <= 255
         && value.split('.').count() >= 2
@@ -285,6 +324,31 @@ fn is_system_path(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    fn parses_and_sorts_package_apk_paths() {
+        let input = concat!(
+            "package:/data/app/~~token/org.example.app/base.apk\n",
+            "package:/data/app/~~token/org.example.app/split_config.en.apk\n",
+        );
+        let paths = parse_package_apk_paths(input).unwrap();
+        assert_eq!(paths.len(), 2);
+        assert!(paths[0].ends_with("base.apk"));
+        assert!(paths[1].ends_with("split_config.en.apk"));
+    }
+
+    #[test]
+    fn rejects_unsafe_or_unexpected_remote_apk_paths() {
+        for path in [
+            "package:/data/app/../../data/local/tmp/evil.apk",
+            "package:/data/app/org.example/app.apk;rm",
+            "package:relative/base.apk",
+            "package:/data/app/org.example/base.apk/../evil.apk",
+        ] {
+            assert!(parse_package_apk_paths(path).is_err(), "accepted {path}");
+        }
+    }
 
     #[test]
     fn parses_appops_modes_and_preserves_unknown_values_without_metadata() {
