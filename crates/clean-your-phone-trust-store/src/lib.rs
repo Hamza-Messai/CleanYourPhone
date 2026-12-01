@@ -884,18 +884,26 @@ impl SqliteTrustStore {
             || reviewer_label.is_some_and(|value|value.trim().is_empty()||value.len()>128||value.chars().any(char::is_control)) {
             return Err(TrustStoreError::InvalidKnowledgeReview);
         }
-        let db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
-        let changed=db.execute(
+        let mut db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
+        let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed=tx.execute(
             "UPDATE knowledge_pack_versions SET review_status=?1,review_notes=?2,reviewer_label=?3,reviewed_at=?4
              WHERE source_id=?5 AND pack_id=?6 AND pack_version=?7 AND payload_sha256=?8",
             params![decision.as_str(),notes,reviewer_label,to_i64(now_unix)?,source_id,pack_id,pack_version,payload_sha256]
         )?;
         if changed!=1{return Err(TrustStoreError::KnowledgePackNotFound);}
         if decision!=KnowledgeReviewDecision::Approved {
-            db.execute("DELETE FROM knowledge_pack_active WHERE source_id=?1 AND pack_id=?2 AND pack_version=?3 AND payload_sha256=?4",
-                params![source_id,pack_id,pack_version,payload_sha256])?;
+            let active:Option<(String,String)>=tx.query_row(
+                "SELECT pack_version,payload_sha256 FROM knowledge_pack_active WHERE source_id=?1 AND pack_id=?2 AND pack_version=?3 AND payload_sha256=?4",
+                params![source_id,pack_id,pack_version,payload_sha256],|row|Ok((row.get(0)?,row.get(1)?))
+            ).optional()?;
+            if let Some((active_version,active_digest))=active {
+                tx.execute("INSERT INTO knowledge_pack_activation_history(source_id,pack_id,pack_version,payload_sha256,action,occurred_at) VALUES(?1,?2,?3,?4,'deactivate',?5)",
+                    params![source_id,pack_id,active_version,active_digest,to_i64(now_unix)?])?;
+                tx.execute("DELETE FROM knowledge_pack_active WHERE source_id=?1 AND pack_id=?2",params![source_id,pack_id])?;
+            }
         }
-        Ok(())
+        tx.commit()?;Ok(())
     }
 
     /// Activates only a verified, unexpired, explicitly approved community pack.
@@ -964,11 +972,7 @@ impl SqliteTrustStore {
              ORDER BY h.id DESC",params![source_id,pack_id],|row|Ok((row.get(0)?,row.get(1)?))
         ).optional()?.filter(|candidate|current.as_ref()!=Some(candidate));
         let (version,digest)=candidate.ok_or(TrustStoreError::KnowledgePackNotFound)?;
-        if let Some((old_version,old_digest))=current{
-            self.deactivate_community_pack(source_id,pack_id,now_unix)?;
-            // deactivation is committed separately; activation below is still fail-closed.
-            let _=(old_version,old_digest);
-        }
+        // Activation replaces the current pointer and records its prior version atomically.
         self.activate_community_pack(source_id,pack_id,&version,&digest,now_unix,client_version)?;
         let db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
         db.execute("UPDATE knowledge_pack_activation_history SET action='rollback' WHERE id=(SELECT MAX(id) FROM knowledge_pack_activation_history WHERE source_id=?1 AND pack_id=?2 AND pack_version=?3 AND payload_sha256=?4 AND action='activate')",params![source_id,pack_id,version,digest])?;
