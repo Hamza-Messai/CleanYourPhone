@@ -469,3 +469,4 @@ pub mod repository_client;
 
 pub mod repository_refresh;
 pub mod repository_runtime;
+pub mod repository_storage;
