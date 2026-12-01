@@ -323,6 +323,7 @@ async fn main() -> Result<()> {
                     "Local APK metadata and manifest declarations only.",
                     "No APK code execution, device connection, ADB command, network access, or upload.",
                     "Permission declarations are not runtime grant state or proof of data access.",
+                    "Permission sensitivity rules are conservative and non-exhaustive; unknown permissions remain unclassified.",
                     "Signature verification does not establish publisher trust.",
                     "Tracker signatures are partial indicators, not proof of SDK activity or data transmission.",
                 ],
