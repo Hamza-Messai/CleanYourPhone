@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use clean_your_phone_knowledge::{
-    KeyRevocationStatement, KeyRotationStatement, KnowledgePack, SignedKnowledgePack,
+    KeyRevocationStatement, KeyRotationStatement, SignedKnowledgePack,
     SourceRevocationStatement, VerifiedKnowledgePack,
 };
 use clean_your_phone_trust_store::{SqliteTrustStore, TrustStoreError};
@@ -46,12 +46,6 @@ impl SignedKnowledgeService {
     /// Applies an offline root-authorized source revocation statement.
     pub fn apply_source_revocation(&self, statement: &SourceRevocationStatement) -> Result<(), TrustStoreError> {
         self.store.apply_source_revocation(statement)
-    }
-
-    /// Exposes the parsed pack only after a successful durable verification step.
-    /// This method does not insert the pack into any active analysis registry.
-    pub fn verified_pack(&self, verified: VerifiedKnowledgePack) -> KnowledgePack {
-        verified.pack
     }
 
     pub fn accepted_sequence(&self, source_id: &str) -> Result<Option<u64>, TrustStoreError> {
