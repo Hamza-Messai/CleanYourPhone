@@ -20,12 +20,26 @@ pub struct ApkMetadata {
     pub requested_permissions: Vec<String>,
     /// Native ABI names reported by aapt, if present.
     pub native_code: Vec<String>,
+    /// Declared, optional, and permission-implied hardware/software features.
+    pub features: Vec<ApkFeature>,
+}
+
+/// A feature declaration reported by `aapt dump badging`.
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+pub struct ApkFeature {
+    pub name: Option<String>,
+    pub gl_es_version: Option<String>,
+    /// None for implied declarations whose required state is not explicit in badging output.
+    pub required: Option<bool>,
+    /// One of: explicit, explicit_optional, or implied.
+    pub source: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ApkParseError {
     MissingPackageRecord,
     InvalidPackageName(String),
+    TooManyFeatures,
 }
 
 impl fmt::Display for ApkParseError {
@@ -33,6 +47,7 @@ impl fmt::Display for ApkParseError {
         match self {
             Self::MissingPackageRecord => formatter.write_str("aapt output did not contain a package record"),
             Self::InvalidPackageName(value) => write!(formatter, "aapt returned an invalid package identifier: {value}"),
+            Self::TooManyFeatures => formatter.write_str("aapt reported more than 4096 feature declarations"),
         }
     }
 }
@@ -45,6 +60,7 @@ pub fn parse_badging(input: &str) -> Result<ApkMetadata, ApkParseError> {
     let mut metadata = ApkMetadata::default();
     let mut permissions = BTreeSet::new();
     let mut native_code = BTreeSet::new();
+    let mut features = BTreeSet::new();
 
     for line in input.lines().map(str::trim).filter(|line| !line.is_empty()) {
         if line.starts_with("package:") {
@@ -72,6 +88,39 @@ pub fn parse_badging(input: &str) -> Result<ApkMetadata, ApkParseError> {
                     permissions.insert(name.clone());
                 }
             }
+        } else if line.starts_with("uses-feature:")
+            || line.starts_with("uses-feature-not-required:")
+            || line.starts_with("uses-implied-feature:")
+            || line.starts_with("uses-implied-feature-not-required:")
+            || line.starts_with("uses-gl-es:")
+        {
+            let source = if line.starts_with("uses-feature-not-required:") {
+                "explicit_optional"
+            } else if line.starts_with("uses-implied-feature") {
+                "implied"
+            } else {
+                "explicit"
+            };
+            let fields = parse_quoted_fields(line);
+            let name = fields.get("name").filter(|value| {
+                !value.is_empty()
+                    && value.len() <= 256
+                    && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+            }).cloned();
+            let gl_es_version = fields.get("glEsVersion").filter(|value| {
+                !value.is_empty() && value.len() <= 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'x')
+            }).cloned();
+            if name.is_some() || gl_es_version.is_some() {
+                let required = match source {
+                    "explicit" => Some(true),
+                    "explicit_optional" => Some(false),
+                    _ => None,
+                };
+                features.insert(ApkFeature { name, gl_es_version, required, source: source.to_owned() });
+                if features.len() > 4096 {
+                    return Err(ApkParseError::TooManyFeatures);
+                }
+            }
         } else if let Some(value) = line.strip_prefix("native-code:") {
             for abi in value.split('\'').filter(|part| !part.is_empty()) {
                 if abi.len() <= 64 && abi.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-') {
@@ -86,6 +135,7 @@ pub fn parse_badging(input: &str) -> Result<ApkMetadata, ApkParseError> {
     }
     metadata.requested_permissions = permissions.into_iter().collect();
     metadata.native_code = native_code.into_iter().collect();
+    metadata.features = features.into_iter().collect();
     Ok(metadata)
 }
 
@@ -143,6 +193,10 @@ mod tests {
             "uses-permission: name='android.permission.CAMERA'\n",
             "uses-permission-sdk-23: name='android.permission.RECORD_AUDIO'\n",
             "native-code: 'arm64-v8a' 'armeabi-v7a'\n",
+            "uses-feature: name='android.hardware.camera'\n",
+            "uses-feature-not-required: name='android.hardware.camera.autofocus'\n",
+            "uses-implied-feature: name='android.hardware.location.gps' reason='permission'\n",
+            "uses-gl-es: glEsVersion='0x00030000'\n",
         );
         let metadata = parse_badging(input).unwrap();
         assert_eq!(metadata.package_name.as_deref(), Some("org.example.app"));
@@ -150,6 +204,21 @@ mod tests {
         assert_eq!(metadata.target_sdk.as_deref(), Some("35"));
         assert_eq!(metadata.requested_permissions.len(), 2);
         assert_eq!(metadata.native_code, vec!["armeabi-v7a", "arm64-v8a"]);
+        assert_eq!(metadata.features.len(), 4);
+        assert_eq!(metadata.features[0].required, Some(true));
+        assert_eq!(metadata.features[1].required, Some(false));
+        assert!(metadata.features.iter().any(|feature| feature.gl_es_version.as_deref() == Some("0x00030000")));
+        assert!(metadata.features.iter().any(|feature| feature.source == "implied" && feature.required.is_none()));
+    }
+
+    #[test]
+    fn ignores_malformed_feature_records_without_inventing_values() {
+        let parsed = parse_badging(concat!(
+            "package: name='org.example.app'\n",
+            "uses-feature: name='bad feature name'\n",
+            "uses-feature: unknown='value'\n",
+        )).unwrap();
+        assert!(parsed.features.is_empty());
     }
 
     #[test]
