@@ -530,6 +530,38 @@ mod tests {
     }
 
     #[test]
+    fn root_signed_repository_index_validates_order_paths_freshness_and_rollback() {
+        let (_, _, keys, root) = fixture();
+        let mut index = SignedKnowledgeRepositoryIndex {
+            root_key_id: "root-1".into(),
+            sequence: 7,
+            issued_at_unix: 100,
+            expires_at_unix: 900,
+            entries: vec![RepositoryIndexEntry {
+                source_id: "community".into(),
+                pack_id: "android-core".into(),
+                pack_version: "1.2.3".into(),
+                pack_sequence: 4,
+                manifest_path: "manifests/android-core-1.2.3.json".into(),
+                manifest_sha256: "a".repeat(64),
+            }],
+            signature_hex: String::new(),
+        };
+        index.signature_hex = hex(&root.sign(&index.signing_bytes().unwrap()).to_bytes());
+        assert!(index.verify(&keys, 500, Some(6)).is_ok());
+        assert_eq!(index.verify(&keys, 500, Some(7)).unwrap_err(), SignatureError::InvalidRepositoryIndex);
+        assert_eq!(index.verify(&keys, 900, None).unwrap_err(), SignatureError::InvalidRepositoryIndex);
+
+        let mut traversal = index.clone();
+        traversal.entries[0].manifest_path = "../outside.json".into();
+        assert_eq!(traversal.signing_bytes().unwrap_err(), SignatureError::InvalidRepositoryIndex);
+
+        let mut duplicate = index.clone();
+        duplicate.entries.push(duplicate.entries[0].clone());
+        assert_eq!(duplicate.signing_bytes().unwrap_err(), SignatureError::InvalidRepositoryIndex);
+    }
+
+    #[test]
     fn verifies_exact_payload_without_promoting_editorial_trust() {
         let (bytes,signed,keys,_)=fixture();
         let result=verify_signed_pack(&signed,&bytes,&keys,500,"0.1.0",None).unwrap();
