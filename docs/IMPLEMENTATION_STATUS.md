@@ -41,19 +41,25 @@ Updated: 2026-12-01
 - Local SDK compatibility analysis from numeric minSdk/targetSdk declarations, with best-effort Android release mapping and conservative API 30 baseline, legacy runtime-permission, and background-execution observations. Unknown and preview values remain unknown; no vulnerability score is inferred. CLI `apk-sdk-analysis` supports human and JSON output.
 - Bounded local `aapt dump xmltree APK AndroidManifest.xml` component inventory with a 30-second timeout, 8 MiB output cap, and 1 GiB input limit. Parses activity, activity-alias, service, receiver, and provider declarations; explicit exported/enabled flags, permission, and intent-filter presence. Unspecified values remain unknown. CLI `apk-components` supports human and JSON output.
 - Tracker/ad/analytics SDK detection using a versioned catalog of exact manifest component names for Google Mobile Ads, Meta Audience Network, Unity Ads, AppLovin, Firebase Measurement, AppsFlyer, Adjust, Chartboost, and Liftoff Monetize (Vungle). Results retain component evidence, category, and match confidence; broad namespace/permission heuristics are excluded. CLI `apk-trackers` supports human and JSON output. This is partial static coverage, not proof of SDK execution or data transmission.
-- Consolidated `apk-report` command gathers local metadata, requested permissions with the existing permission sensitivity/domain rules, feature declarations, signature verification, component inventory, explicit exported-component exposure observations, SDK compatibility observations, and tracker indicators into Markdown or JSON. Component findings preserve unknown exported state and distinguish component-level permission declarations; application-level permission inheritance and runtime reachability are not evaluated. APK-only permission grant state remains unknown; the report does not infer runtime access. Reports can be saved to a user-selected local path and intentionally omit the source APK path.
+- Consolidated `apk-report` command gathers local metadata, requested permissions with the existing permission sensitivity/domain rules, features, signature verification, component inventory, explicit exported-component exposure observations, SDK compatibility observations, and tracker indicators into Markdown or JSON. Component findings preserve unknown exported state and distinguish component-level permission declarations; application-level permission inheritance and runtime reachability are not evaluated. APK-only permission grant state remains unknown; the report does not infer runtime access. Reports can be saved to a user-selected local path and intentionally omit the source APK path.
+
+### Phase 4 — Safe Execution and Recovery (foundation only)
+- Process-local approval records bound to the SHA-256 digest of the complete serialized cleanup plan and its explicitly selected device.
+- Approval expiry, explicit invalidation, duplicate-ID rejection, and validation against plan edits/device mismatch.
+- Approval recording is not an executable authorization token; plans remain non-executable and no device-changing backend or executor is present.
 
 ## Explicitly not implemented
 
 - Any device-changing ADB operation or execution engine.
-- Approval-token lifecycle, plan signing/immutability, precondition revalidation during execution, batching, verification, or recovery.
+- Durable/authenticated approval identity, persisted approval history, plan-signing keys, and precondition revalidation during execution.
+- Reversible disable/enable, approved permission changes, uninstall-for-user, bounded batching, verification, snapshots, or recovery.
 - Device APK extraction/import, broader reviewed tracker/ad/analytics signature coverage, HTML reporting, and complete permission-rule coverage.
 - Knowledge repository networking, signature verification/key management, source activation/update UI, or community pack import command.
 - GUI.
 
 ## Verification
 
-- No Rust/Cargo toolchain was available in the authoring environment; `cargo fmt`, Clippy, and tests were not run.
+- Rust/Cargo tooling was unavailable in the authoring environment; `cargo fmt`, Clippy, and tests were not run.
 - No GitHub Actions/CI workflow was added or run.
 - No ADB command was run and no Android device was connected or accessed.
-- The implementation has been reviewed statically only; maintainers must run the documented offline Cargo checks before merge.
+- The implementation was reviewed statically only; maintainers must run the documented offline Cargo checks before merge.

@@ -367,3 +367,4 @@ mod tests {
 
 pub mod analysis;
 pub mod privacy;
+pub mod approval;

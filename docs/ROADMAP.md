@@ -39,12 +39,13 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Local APK component inventory (activities, aliases, services, receivers, providers, explicit exported/enabled flags, permissions, and intent-filter presence) via bounded `aapt dump xmltree`.
 - [x] Initial SDK compatibility observations from minSdk/targetSdk declarations, including API 30 project-baseline comparison and legacy permission/background behavior notes.
 - Device APK extraction and user-provided APK/split import.
-- [x] Initial local tracker/ad/analytics SDK component signatures with a versioned, conservative exact-match catalog and evidence output.
+- [x] Initial tracker/ad/analytics SDK component signatures with a versioned, conservative exact-match catalog and evidence output.
 - [x] Consolidated local APK audit report in Markdown and JSON.
 **Exit:** locally analyzed, source-attributed privacy findings with qualified limitations.
 
 ## Phase 4 — Safe Execution and Recovery
-- Approval records bound to immutable plans and device state.
+- [x] Process-local approval records bound to immutable plan digests and device identity, with expiry, invalidation, and validation.
+- Durable/authenticated approval records bound to plans and device state.
 - Reversible disable/enable where supported.
 - Approved permission changes where supported.
 - Explicitly approved uninstall-for-user.
@@ -71,6 +72,6 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - Unit, integration, property, and contract tests.
 - Android emulator and real-device coverage.
 - Windows, Linux, and macOS CI.
-- Clippy, formatting, dependency checks, secret scanning, and static analysis.
+- Clippy, formatting, dependency checks, secret scanning, static analysis, and release integrity.
 - Signed releases and verifiable checksums.
 - English, Arabic RTL, and French localization tests.

@@ -54,6 +54,8 @@ Approval is invalidated if device identity, package version/state, or relevant p
 
 MCP elicitation may be used when supported. Clients without it must use a CLI approval fallback. Tool invocation itself is not approval.
 
+Current implementation foundation: the application library stores process-local approval records bound to the SHA-256 digest of the complete serialized plan and its device identity. Records support expiry, explicit invalidation, duplicate-ID rejection, and exact-plan validation. This is not durable identity-authenticated approval, does not capture a trusted user identity, and does not authorize execution. Plans remain non-executable.
+
 ## 6. Execution safeguards
 
 - Construct structured arguments; never concatenate untrusted text into shell commands.
