@@ -87,3 +87,6 @@ A backup is not a full device image and does not replace the manufacturer's back
 Treat ADB output, package metadata, APK contents, filenames, imported lists, and remote repositories as untrusted. Validate schemas, sizes, and paths; reject traversal; never execute data-pack contents.
 
 Record device/session identity, scan evidence, source versions, plan digest, approval, operation start/end, outcome, verification, and recovery availability. Never log ADB pairing secrets, private keys, or unrelated personal data.
+
+
+The application now defines opaque authenticated-principal and human-confirmation receipt types and binds the public approval-recording path to both. The confirmation challenge includes the exact plan digest and selected device; its receipt is checked against the same principal, plan, device, and validity window. A challenge identifier can authorize only one approval record within the bounded process-local service, including across cloned handles. Local-context-only approval methods are crate-private. These are trust-boundary contracts, not a working authentication or human-confirmation provider: no public client can mint the opaque evidence, and no execution path consumes the records yet.

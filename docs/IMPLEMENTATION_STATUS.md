@@ -4,7 +4,7 @@ Updated: 2026-12-01
 
 ## Active phase
 
-**Phase 4 — Safe Execution and Recovery (session-bound approval foundation only; no execution path)**
+**Phase 4 — Safe Execution and Recovery (trusted-evidence approval foundation; no provider or execution path)**
 
 ## Implemented source areas
 
@@ -55,7 +55,11 @@ Updated: 2026-12-01
 - Approval rejects malformed or duplicate package targets, confidence values above 100, and classifications/risks outside the conservative plan-candidate set.
 - Approval timestamps earlier than the cleanup plan creation timestamp are rejected; an approval at the exact creation timestamp remains valid.
 - Cleanup plan identifiers are validated with the same bounded ASCII identifier policy as approval IDs; malformed, whitespace, path-like, control-character, and oversized values are rejected.
-- Approval recording is not an executable authorization token; plans remain non-executable and no device-changing backend or executor is present.
+- Added opaque authenticated-principal and human-confirmation evidence contracts; no provider implementation is present, and local operator/session context remains non-authenticating.
+- The public approval path now requires principal, exact-plan/device challenge, and opaque confirmation receipt; local-context-only approve/validate methods are crate-private.
+- Trusted approval records retain principal/challenge/confirmation timestamps, and confirmation challenge IDs are single-use within the bounded process-local service shared by clones.
+- Trusted approval validation rechecks the same principal, challenge, receipt, plan digest, device, local session, and time window.
+- Approval records remain process-local and non-executable; no device-changing backend or executor is present.
 
 ### Phase 4 — Local operator and session context foundation
 - Added a bounded process-local session lifecycle service with explicit registration, owner-scoped validation and revocation, duplicate-ID rejection, and clone-shared capacity enforcement. Expired/revoked records are not silently evicted.
@@ -68,7 +72,7 @@ Updated: 2026-12-01
 ## Explicitly not implemented
 
 - Any device-changing ADB operation or execution engine.
-- Authenticated approval identity, persisted approval/session history, plan-signing keys, and precondition revalidation during execution.
+- Real authentication and human-confirmation provider implementations; persisted approval/session history, plan-signing keys, and precondition revalidation during execution.
 - Approval registry capacity management across process restarts; current limits apply only to one in-memory service instance.
 - Reversible disable/enable, approved permission changes, uninstall-for-user, bounded batching, verification, snapshots, or recovery.
 - Broader reviewed tracker/ad/analytics signature coverage and complete permission-rule coverage.

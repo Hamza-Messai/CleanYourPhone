@@ -55,7 +55,10 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Keep the approval service bound to one shared session registry so callers cannot substitute an alternate registry to bypass revocation.
 - [x] Reject approval timestamps that predate cleanup plan creation.
 - [x] Validate cleanup plan identifiers before recording approval.
-- A real local authentication provider and trusted human-confirmation boundary.
+- [x] Define opaque authenticated-principal and human-confirmation evidence contracts.
+- [x] Bind public approval recording/validation to principal, exact plan digest, device, receipt, and active local session.
+- [x] Enforce process-local single-use confirmation challenge IDs across cloned approval-service handles.
+- A real local authentication provider and trusted human-confirmation UI/OS boundary.
 - Durable approval/session storage with crash consistency, retention, and recovery policy.
 - Approval records bound to live device state and revalidated execution preconditions.
 - Reversible disable/enable where supported.
