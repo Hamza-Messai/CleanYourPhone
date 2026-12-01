@@ -287,9 +287,7 @@ impl KnowledgeRepositoryClient {
         if statements.is_empty() || statements.len() > MAX_ROOT_ROTATION_STATEMENTS {
             return Err(RepositoryClientError::InvalidRootRotationDocument);
         }
-        service.apply_root_rotations(&statements)
-            .map_err(RepositoryClientError::Trust)
-            .map_err(Into::into)
+        service.apply_root_rotations(&statements).map_err(RepositoryClientError::Trust)
     }
 
     /// Fetch exact payload bytes and stage them only after checking the signed descriptor digest.
