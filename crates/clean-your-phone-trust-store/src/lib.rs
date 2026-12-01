@@ -135,7 +135,8 @@ impl SqliteTrustStore {
             snapshot_state.ok_or(TrustStoreError::MissingSnapshot)?;
         let snapshot_issued = to_u64(snapshot_issued)?;
         let snapshot_expires = to_u64(snapshot_expires)?;
-        if now < snapshot_issued || now >= snapshot_expires || now - snapshot_issued > 86_400 {
+        if snapshot_expires <= snapshot_issued || snapshot_expires - snapshot_issued > 86_400
+            || now < snapshot_issued || now >= snapshot_expires || now - snapshot_issued > 86_400 {
             return Err(TrustStoreError::StaleSnapshot);
         }
         let _snapshot_sequence = to_u64(snapshot_sequence)?;
@@ -227,11 +228,15 @@ impl SqliteTrustStore {
         let tx = db.transaction()?;
         let ring = load_keyring(&tx)?;
         ring.verify_source_revocation_snapshot(snapshot, now_unix)?;
-        let previous: Option<i64> = tx.query_row(
-            "SELECT sequence FROM revocation_snapshot_state WHERE singleton=1",
-            [], |row| row.get(0)
+        let previous: Option<(i64, i64)> = tx.query_row(
+            "SELECT sequence,issued_at FROM revocation_snapshot_state WHERE singleton=1",
+            [], |row| Ok((row.get(0)?, row.get(1)?))
         ).optional()?;
-        if previous.map(to_u64).transpose()?.is_some_and(|sequence| snapshot.sequence <= sequence) {
+        if previous.map(|(sequence, issued)| {
+            to_u64(sequence).map(|sequence_rollback| {
+                sequence_rollback || to_u64(issued).map(|issued| snapshot.issued_at_unix <= issued).unwrap_or(true)
+            }).unwrap_or(true)
+        }).unwrap_or(false) {
             return Err(TrustStoreError::SnapshotRollback);
         }
         for statement in &snapshot.statements {
@@ -288,7 +293,9 @@ impl SqliteTrustStore {
             issued_at_unix: to_u64(issued)?,
             expires_at_unix: to_u64(expires)?,
         };
-        if now_unix < status.issued_at_unix || now_unix >= status.expires_at_unix
+        if status.expires_at_unix <= status.issued_at_unix
+            || status.expires_at_unix - status.issued_at_unix > 86_400
+            || now_unix < status.issued_at_unix || now_unix >= status.expires_at_unix
             || now_unix - status.issued_at_unix > 86_400 {
             return Err(TrustStoreError::StaleSnapshot);
         }
