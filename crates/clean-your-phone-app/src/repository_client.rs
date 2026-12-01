@@ -146,6 +146,8 @@ impl KnowledgeRepositoryClient {
                         &origin,relative_path,validator,&bytes,&sha256_hex(&binding),index.sequence,
                         index.expires_at_unix,now_unix,
                     )?;
+                } else {
+                    service.clear_repository_response_cache(&origin,relative_path)?;
                 }
                 Ok(ConditionalRepositoryIndexFetch::Modified { index, etag })
             }
@@ -199,6 +201,8 @@ impl KnowledgeRepositoryClient {
                         &origin,&entry.manifest_path,validator,&bytes,&entry.manifest_sha256,
                         entry.pack_sequence,manifest.manifest.expires_at_unix,now_unix,
                     )?;
+                } else {
+                    service.clear_repository_response_cache(&origin,&entry.manifest_path)?;
                 }
                 Ok(ConditionalIndexedManifestFetch::Modified { manifest, etag })
             }
