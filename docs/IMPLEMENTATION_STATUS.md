@@ -84,6 +84,12 @@ Updated: 2026-12-01
 - Knowledge pack validation now rejects malformed pack IDs/versions, blank/control-containing or oversized metadata, invalid evidence source/record/version identifiers, duplicate/self-dependencies, and duplicate or invalid compatibility/service values. Imported evidence cannot preserve self-asserted source IDs, trust labels, or signature states through `parse_pack`.
 - Package resolution validates the requested package identifier and no longer uses self-asserted trust labels to rank consistent records; classification/risk conflicts remain explicit.
 
+### Durable knowledge trust store foundation (Gate A partial)
+- SQLite-backed local storage for public root/release keys, root-authorized revocations, and per-source accepted sequence checkpoints.
+- Signature verification and source high-water advancement are committed in one transaction, preventing replay after a successful acceptance.
+- Initial root provisioning is allowed only for an empty trust database; later opens use persisted trust state and cannot silently replace it.
+- WAL and FULL synchronous mode are enabled. The caller must select a private per-user data path and enforce OS file permissions. OS key-store integration and authenticated backup/restore remain outstanding.
+
 ## Explicitly not implemented
 
 - Any device-changing ADB operation or execution engine.
