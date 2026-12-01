@@ -172,6 +172,7 @@ pub enum AaptError {
     ToolNotFound(String),
     TimedOut,
     OutputLimitExceeded,
+    InputTooLarge { actual_bytes: u64, limit_bytes: u64 },
     Failed(String),
     Parse(ApkParseError),
 }
@@ -183,6 +184,7 @@ impl fmt::Display for AaptError {
             Self::ToolNotFound(path) => write!(formatter, "aapt executable not found: {path}"),
             Self::TimedOut => formatter.write_str("aapt metadata inspection timed out"),
             Self::OutputLimitExceeded => formatter.write_str("aapt output exceeded the configured size limit"),
+            Self::InputTooLarge { actual_bytes, limit_bytes } => write!(formatter, "APK input size {actual_bytes} bytes exceeds the {limit_bytes} byte limit"),
             Self::Failed(stderr) => write!(formatter, "aapt failed: {stderr}"),
             Self::Parse(error) => write!(formatter, "could not parse aapt badging output: {error}"),
         }
@@ -202,6 +204,7 @@ pub struct AaptClient {
     executable: std::path::PathBuf,
     timeout: std::time::Duration,
     output_limit: usize,
+    max_apk_bytes: u64,
 }
 
 impl Default for AaptClient {
@@ -214,6 +217,7 @@ impl AaptClient {
             executable: std::path::PathBuf::from("aapt"),
             timeout: std::time::Duration::from_secs(30),
             output_limit: 4 * 1024 * 1024,
+            max_apk_bytes: 1024 * 1024 * 1024,
         }
     }
 
@@ -232,13 +236,23 @@ impl AaptClient {
         self
     }
 
+    /// Sets the maximum accepted APK file size (default: 1 GiB).
+    pub fn with_max_apk_bytes(mut self, bytes: u64) -> Self {
+        self.max_apk_bytes = bytes;
+        self
+    }
+
     pub async fn inspect(&self, apk_path: impl AsRef<std::path::Path>) -> Result<ApkMetadata, AaptError> {
         use std::process::Stdio;
         use tokio::{io::{AsyncRead, AsyncReadExt}, process::Command, time::timeout};
 
         let path = std::fs::canonicalize(apk_path).map_err(AaptError::Io)?;
-        if !path.is_file() {
+        let file_metadata = std::fs::metadata(&path).map_err(AaptError::Io)?;
+        if !file_metadata.is_file() {
             return Err(AaptError::Failed("input path is not a regular file".to_owned()));
+        }
+        if file_metadata.len() > self.max_apk_bytes {
+            return Err(AaptError::InputTooLarge { actual_bytes: file_metadata.len(), limit_bytes: self.max_apk_bytes });
         }
 
         let mut command = Command::new(&self.executable);
