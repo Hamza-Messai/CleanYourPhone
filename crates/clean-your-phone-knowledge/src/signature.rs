@@ -161,7 +161,8 @@ impl Keyring {
         statement.new_root.public_key().map_err(|_| SignatureError::InvalidRootRotation)?;
         let old_root = self.keys.get(&statement.old_root_key_id).ok_or(SignatureError::InvalidRootRotation)?;
         if old_root.role != KeyRole::Root || !old_root.valid_for(statement.sequence)
-            || statement.effective_sequence <= old_root.valid_from_sequence {
+            || statement.effective_sequence <= old_root.valid_from_sequence
+            || statement.new_root.public_key_hex == old_root.public_key_hex {
             return Err(SignatureError::InvalidRootRotation);
         }
         let message = statement.signing_bytes()?;
@@ -709,6 +710,11 @@ mod tests {
         bad_overlap.effective_sequence = 2;
         bad_overlap.new_root.valid_from_sequence = 2;
         assert_eq!(bad_overlap.signing_bytes().unwrap_err(), SignatureError::InvalidRootRotation);
+        let mut same_key = statement;
+        same_key.new_root.public_key_hex = old_root.verifying_key().to_bytes().iter()
+            .map(|byte| format!("{byte:02x}")).collect();
+        same_key.signature_hex = hex(&old_root.sign(&same_key.signing_bytes().unwrap()).to_bytes());
+        assert_eq!(keys.apply_root_rotation(&same_key).unwrap_err(), SignatureError::InvalidRootRotation);
     }
 
     #[test]
