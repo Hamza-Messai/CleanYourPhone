@@ -17,7 +17,6 @@ pub struct ApkComponent {
     pub permission: Option<String>,
     pub has_intent_filter: bool,
 }
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 /// Explicit application-level manifest security declarations. Missing values remain unknown.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ApkApplicationConfig {
