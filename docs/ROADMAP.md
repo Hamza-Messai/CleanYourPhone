@@ -58,9 +58,11 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Define nonce-bound authentication and exact-plan confirmation contracts.
 - [x] Add a fail-closed host capability report and default provider.
 - [x] Specify Windows desktop verification, macOS LocalAuthentication, Linux desktop-agent constraints, and app-owned confirmation UI requirements.
-- [ ] Build and validate the cross-platform desktop shell and exact-plan review surface (PR #76 adds the initial GPUI Kit shell and read-only renderer; merge and host validation remain pending).
-- [ ] Implement and test native host authentication adapters (planned PR #77).
-- [ ] Wire the trusted confirmation surface to the nonce-bound coordinator and complete Gate B acceptance evidence (planned PR #78).
+- [x] Add the cross-platform GPUI Kit desktop shell and read-only exact-plan review surface (PR #76 merged; cross-platform visual, accessibility, and RTL validation remain outstanding).
+- [ ] Complete workspace formatting and commit the resolved dependency lockfile (PR #77).
+- [ ] Resolve build and strict Clippy findings from the first local Windows validation run (PR #78; rerun full local validation before merge).
+- [ ] Implement and test native host authentication adapters (planned PR #79).
+- [ ] Wire the trusted confirmation surface to the nonce-bound coordinator and complete Gate B acceptance evidence (planned PR #80).
 
 Gate B remains incomplete. The CLI/MCP paths remain unable to mint identity or confirmation evidence. See [Host Trust Integration](HOST_TRUST_INTEGRATION.md).
 

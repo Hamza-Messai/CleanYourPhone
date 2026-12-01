@@ -1,6 +1,6 @@
 # Host Trust Integration Specification
 
-**Status:** Architecture contract; PR #76 adds a GPUI desktop shell and a read-only exact-plan review component, but no production authenticator or trusted confirmation provider is implemented.
+**Status:** PR #76 is merged and adds a GPUI desktop shell plus a read-only exact-plan review component. PRs #77–#78 are workspace formatting, lockfile, and build/Clippy maintenance; no production authenticator or trusted confirmation provider is implemented.
 **Baseline:** `main` after merged PR #75.
 **Scope:** Define the native host integrations and desktop prerequisites required to complete Gate B without weakening the fail-closed boundary.
 
@@ -102,7 +102,7 @@ device, full plan digest, executable status, every proposed package operation, r
 risk/classification, preconditions, policy decision, and evidence references. The view has no
 Confirm action, cannot mint a receipt, and is not connected to `TrustedApprovalCoordinator`,
 native authentication, ADB, or any mutation path. The startup window is an empty desktop shell;
-trusted application wiring is deliberately deferred to PR #78.
+trusted application wiring is deliberately deferred to PR #80.
 
 The desktop crate depends on `clean-your-phone-app` for the immutable presentation contract.
 The shared application crate remains GUI-independent. Workspace `unsafe_code = "forbid"`
@@ -118,10 +118,12 @@ GPUI Kit's localization support is not treated as proof of complete RTL behavior
 |---|---:|---|---|
 | Platform integration specification | #75 | This document, platform capability requirements, UI threat boundaries, dependency decisions | Reviewed platform matrix and no unsupported fallback |
 | Desktop shell and trusted review surface | #76 | GPUI Kit v0.12.0 shell and read-only exact-plan review component; no provider or execution wiring | Cross-platform build evidence, exact-view rendering, UI lifecycle, close/cancel, accessibility, and plan-drift tests |
-| Native host authentication adapters | #77 | Windows, macOS, and supported Linux desktop implementations behind per-host feature gates | Host-specific integration tests and capability detection; unsupported hosts reject |
-| Native confirmation integration and Gate B wiring | #78 | Connect app-owned surface, native auth evidence, coordinator, and one-time challenge handling | End-to-end host tests prove nonce/plan/device binding and cancellation |
+| Workspace formatting and dependency lockfile | #77 | Apply workspace rustfmt and commit the resolved Cargo.lock after GPUI integration | Formatting check passes and the lockfile is retained |
+| Build and Clippy corrections | #78 | Fix the compile and strict-lint diagnostics reported by the first local Windows validation run | Desktop/workspace checks, tests, and Clippy rerun successfully |
+| Native host authentication adapters | #79 | Windows, macOS, and supported Linux desktop implementations behind per-host feature gates | Host-specific integration tests and capability detection; unsupported hosts reject |
+| Native confirmation integration and Gate B wiring | #80 | Connect app-owned surface, native auth evidence, coordinator, and one-time challenge handling | End-to-end host tests prove nonce/plan/device binding and cancellation |
 
-After these steps, durable approvals/sessions move to PR #79; OS key store, database integrity and backup to #80; live package identity to #81; bounded mutation to #82; journal/recovery to #83; knowledge authoring to #84; remaining GUI workflows to #85; release readiness to #86. These are planning labels and may shift as PRs are reviewed.
+After these steps, durable approvals/sessions move to PR #81; OS key store, database integrity and backup to #82; live package identity to #83; bounded mutation to #84; journal/recovery to #85; knowledge authoring to #86; remaining GUI workflows to #87; release readiness to #88. These are planning labels and may shift as PRs are reviewed.
 
 ## 7. Explicit non-goals
 
