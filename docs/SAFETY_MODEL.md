@@ -98,3 +98,8 @@ The application layer now offers an orchestration seam that orders authenticatio
 ## Read-only preflight implementation boundary
 
 The application now has an opaque, process-local preflight snapshot tied to an approved plan and device. It checks that the selected device is uniquely present and in the ready state, compares device-list identity and allow-listed build properties, and records the exact package-manager observations for every target package. A later read-only revalidation rejects changes in those observations. This snapshot is not a bearer capability or proof of authorization: callers must separately validate the trusted approval, principal, receipt, and session. Package version/signature state is not yet observed, ADB inspection is not atomic with a future operation, and no executor consumes this evidence. A future executor must revalidate immediately before each small batch.
+
+
+## 10. Pre-execution audit behavior
+
+The trusted pre-execution guard records count-only capture and revalidation outcomes. These events deliberately omit device serials, package identifiers, plan contents, challenge identifiers, and credential material. The process-local audit log is bounded (10,000 records by default, configurable to a positive capacity), clone-shared, append-only, and never silently evicts entries. When full, it rejects new events; the guard fails closed rather than returning successful evidence without recording its corresponding event. This is not durable or tamper-evident audit storage and does not survive process termination.

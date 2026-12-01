@@ -4,7 +4,7 @@
 //! authorize mutations by itself, or make a point-in-time ADB observation atomic with a
 //! subsequent device operation.
 
-use clean_your_phone_core::{DeviceBackend, DeviceId, LocalOperator, SessionId};
+use clean_your_phone_core::{AuditEvent, AuditEventKind, AuditSink, CleanYourPhoneError, DeviceBackend, DeviceId, LocalOperator, SessionId};
 use thiserror::Error;
 
 use crate::{
@@ -27,6 +27,8 @@ pub enum PreExecutionGuardError {
     StaleEvidence,
     #[error("maximum preflight evidence age must be greater than zero")]
     InvalidMaximumAge,
+    #[error("could not append pre-execution audit event: {0}")]
+    AuditFailure(String),
 }
 
 /// Opaque process-local evidence. It is not serializable and is not a mutation capability.
@@ -60,10 +62,11 @@ pub struct PreExecutionCheck {
 ///
 /// The default evidence lifetime is 30 seconds. Callers may choose a shorter positive lifetime.
 /// Every batch must call check_before_batch again; successful earlier checks must not be reused.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct PreExecutionGuard {
     preflight: DevicePreflightService,
     maximum_evidence_age_ms: u64,
+    audit: super::InMemoryAuditLog,
 }
 
 impl Default for PreExecutionGuard {
@@ -71,11 +74,23 @@ impl Default for PreExecutionGuard {
         Self {
             preflight: DevicePreflightService,
             maximum_evidence_age_ms: DEFAULT_MAX_EVIDENCE_AGE_MS,
+            audit: super::InMemoryAuditLog::default(),
         }
     }
 }
 
 impl PreExecutionGuard {
+    /// Returns a clone-shared, bounded, privacy-preserving audit log for guard outcomes.
+    pub fn audit_log(&self) -> super::InMemoryAuditLog {
+        self.audit.clone()
+    }
+
+    fn append_audit(&self, occurred_at_unix_ms: u64, kind: AuditEventKind) -> Result<(), PreExecutionGuardError> {
+        self.audit.append(AuditEvent { occurred_at_unix_ms, kind })
+            .map(|_| ())
+            .map_err(|error: CleanYourPhoneError| PreExecutionGuardError::AuditFailure(error.to_string()))
+    }
+
     pub fn new(maximum_evidence_age_ms: u64) -> Result<Self, PreExecutionGuardError> {
         if maximum_evidence_age_ms == 0 {
             return Err(PreExecutionGuardError::InvalidMaximumAge);
@@ -83,6 +98,7 @@ impl PreExecutionGuard {
         Ok(Self {
             preflight: DevicePreflightService,
             maximum_evidence_age_ms,
+            audit: super::InMemoryAuditLog::default(),
         })
     }
 
@@ -103,11 +119,26 @@ impl PreExecutionGuard {
         C: crate::trust::HumanConfirmationProvider,
         B: DeviceBackend,
     {
-        let approval = coordinator.validate(
-            grant, plan, selected_device, now_unix_ms, operator, session_id,
-        )?;
-        let preflight = self.preflight.capture(backend, plan, &approval, now_unix_ms).await?;
-        Ok(PreExecutionEvidence { grant: grant.clone(), preflight })
+        let result = async {
+            let approval = coordinator.validate(
+                grant, plan, selected_device, now_unix_ms, operator, session_id,
+            )?;
+            let preflight = self.preflight.capture(backend, plan, &approval, now_unix_ms).await?;
+            Ok::<_, PreExecutionGuardError>(PreExecutionEvidence { grant: grant.clone(), preflight })
+        }.await;
+
+        match result {
+            Ok(evidence) => {
+                self.append_audit(now_unix_ms, AuditEventKind::PreflightCaptured {
+                    target_package_count: evidence.target_package_count(),
+                })?;
+                Ok(evidence)
+            }
+            Err(error) => {
+                self.append_audit(now_unix_ms, AuditEventKind::PreflightRejected)?;
+                Err(error)
+            }
+        }
     }
 
     /// Revalidates approval/session/receipt first, then re-reads the device and target packages.
@@ -130,23 +161,38 @@ impl PreExecutionGuard {
         C: crate::trust::HumanConfirmationProvider,
         B: DeviceBackend,
     {
-        let approval: PlanApprovalRecord = coordinator.validate(
-            &evidence.grant, plan, selected_device, now_unix_ms, operator, session_id,
-        )?;
-        ensure_fresh(
-            evidence.preflight.observed_at_unix_ms(),
-            now_unix_ms,
-            self.maximum_evidence_age_ms,
-        )?;
-        self.preflight.revalidate(
-            backend, &evidence.preflight, plan, &approval, now_unix_ms,
-        ).await?;
+        let result = async {
+            let approval: PlanApprovalRecord = coordinator.validate(
+                &evidence.grant, plan, selected_device, now_unix_ms, operator, session_id,
+            )?;
+            ensure_fresh(
+                evidence.preflight.observed_at_unix_ms(),
+                now_unix_ms,
+                self.maximum_evidence_age_ms,
+            )?;
+            self.preflight.revalidate(
+                backend, &evidence.preflight, plan, &approval, now_unix_ms,
+            ).await?;
 
-        Ok(PreExecutionCheck {
-            checked_at_unix_ms: now_unix_ms,
-            observed_at_unix_ms: evidence.preflight.observed_at_unix_ms(),
-            target_package_count: evidence.preflight.observed_package_count(),
-        })
+            Ok::<_, PreExecutionGuardError>(PreExecutionCheck {
+                checked_at_unix_ms: now_unix_ms,
+                observed_at_unix_ms: evidence.preflight.observed_at_unix_ms(),
+                target_package_count: evidence.preflight.observed_package_count(),
+            })
+        }.await;
+
+        match result {
+            Ok(check) => {
+                self.append_audit(now_unix_ms, AuditEventKind::PreExecutionCheckPassed {
+                    target_package_count: check.target_package_count,
+                })?;
+                Ok(check)
+            }
+            Err(error) => {
+                self.append_audit(now_unix_ms, AuditEventKind::PreExecutionCheckRejected)?;
+                Err(error)
+            }
+        }
     }
 }
 
@@ -195,6 +241,21 @@ mod tests {
             Err(PreExecutionGuardError::Preflight(
                 DevicePreflightError::ClockBeforeObservation,
             )),
+        );
+    }
+
+    #[test]
+    fn guard_audit_log_records_only_count_or_outcome_events() {
+        let guard = PreExecutionGuard::default();
+        guard.append_audit(500, AuditEventKind::PreflightCaptured {
+            target_package_count: 2,
+        }).unwrap();
+        let records = guard.audit_log().records().unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].event.occurred_at_unix_ms, 500);
+        assert_eq!(
+            records[0].event.kind,
+            AuditEventKind::PreflightCaptured { target_package_count: 2 },
         );
     }
 }

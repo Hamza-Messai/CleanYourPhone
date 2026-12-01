@@ -101,3 +101,8 @@ Added an application-layer preflight service that checks a trusted approval reco
 ## Trusted pre-execution gate
 
 The application now provides a read-only pre-execution guard that validates the opaque trusted approval grant (including principal, human-confirmation receipt, plan, device, and active session) before capturing device preflight evidence. Before each future bounded batch, the guard repeats trusted approval validation and re-reads the selected device/build identity and target package observations. Evidence has a configurable positive maximum age (30 seconds by default); stale evidence, clock rollback, approval/session expiry or revocation, and observed state drift fail closed. The guard returns a timestamped check result, not an authorization token. No executor consumes it, and the time-of-check/time-of-use gap remains.
+
+
+## Bounded trusted pre-execution audit
+
+The pre-execution guard now records count-only success and rejection events for preflight capture and per-batch revalidation. Events intentionally omit serials, package names, plan contents, challenge identifiers, and credentials. The shared in-memory audit log has a configurable positive capacity (10,000 by default), rejects writes when full, and never silently evicts records. Audit append failure blocks the guard from returning a successful evidence/check result. The log remains volatile and is not tamper-evident or durable.

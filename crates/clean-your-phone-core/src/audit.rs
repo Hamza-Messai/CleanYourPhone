@@ -14,6 +14,10 @@ pub enum AuditEventKind {
     PackageInventoryCompleted { package_count: usize },
     PackagePermissionsInspected { permission_count: usize },
     PackageAppOpsInspected { operation_count: usize },
+    PreflightCaptured { target_package_count: usize },
+    PreflightRejected,
+    PreExecutionCheckPassed { target_package_count: usize },
+    PreExecutionCheckRejected,
 }
 
 /// A timestamped event before the audit sink assigns its local sequence.
