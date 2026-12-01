@@ -134,6 +134,7 @@ pub fn parse_apk_set_zip(bytes: &[u8]) -> Result<ApkSetInventory, ApkSetError> {
         let comment_len = u16_at(h,32).unwrap_or_default() as usize;
         let start_disk = u16_at(h,34).unwrap_or_default();
         let attrs = u32_at(h,38).unwrap_or_default();
+        let local_offset = u32_at(h,42).unwrap_or_default() as usize;
         let variable_end = header_end.checked_add(name_len).and_then(|v|v.checked_add(extra_len)).and_then(|v|v.checked_add(comment_len))
             .ok_or(ApkSetError::InvalidZip("entry bounds overflow"))?;
         let variable = bytes.get(header_end..variable_end).ok_or(ApkSetError::InvalidZip("truncated central entry"))?;
@@ -142,9 +143,29 @@ pub fn parse_apk_set_zip(bytes: &[u8]) -> Result<ApkSetInventory, ApkSetError> {
         if start_disk != 0 { return Err(ApkSetError::MultiDiskUnsupported); }
         if !seen.insert(name.clone()) { return Err(ApkSetError::DuplicateEntry(name)); }
         if !name.to_ascii_lowercase().ends_with(".apk") { continue; }
+        if compressed == u32::MAX as u64 || uncompressed == u32::MAX as u64 || local_offset == u32::MAX as usize {
+            return Err(ApkSetError::Zip64Unsupported);
+        }
         if flags & 1 != 0 { return Err(ApkSetError::EncryptedEntry(name)); }
         if method != 0 && method != 8 { return Err(ApkSetError::UnsupportedCompression { path:name, method }); }
         if uncompressed > MAX_APK { return Err(ApkSetError::EntryTooLarge(name)); }
+        let local_header_end = local_offset.checked_add(30).ok_or(ApkSetError::InvalidZip("local header overflow"))?;
+        let local_header = bytes.get(local_offset..local_header_end).ok_or(ApkSetError::InvalidZip("local header outside archive"))?;
+        if u32_at(local_header,0) != Some(0x0403_4b50) {
+            return Err(ApkSetError::InvalidZip("invalid local file header signature"));
+        }
+        let local_name_len = u16_at(local_header,26).unwrap_or_default() as usize;
+        let local_extra_len = u16_at(local_header,28).unwrap_or_default() as usize;
+        let local_name_end = local_header_end.checked_add(local_name_len).ok_or(ApkSetError::InvalidZip("local name bounds overflow"))?;
+        let local_variable_end = local_name_end.checked_add(local_extra_len).ok_or(ApkSetError::InvalidZip("local extra bounds overflow"))?;
+        let local_name = bytes.get(local_header_end..local_name_end).ok_or(ApkSetError::InvalidZip("truncated local entry name"))?;
+        if local_name != name.as_bytes() {
+            return Err(ApkSetError::InvalidZip("local and central entry names differ"));
+        }
+        let data_end = local_variable_end.checked_add(compressed as usize).ok_or(ApkSetError::InvalidZip("entry data bounds overflow"))?;
+        if data_end > cd_offset {
+            return Err(ApkSetError::InvalidZip("APK payload overlaps the central directory"));
+        }
         total = total.checked_add(uncompressed).ok_or(ApkSetError::TotalExpandedSizeTooLarge)?;
         if total > MAX_TOTAL { return Err(ApkSetError::TotalExpandedSizeTooLarge); }
         let file_type = ((attrs >> 16) as u16) & 0o170000;
@@ -189,6 +210,12 @@ mod tests {
     #[test] fn rejects_traversal_and_duplicate_paths() {
         assert!(matches!(parse_apk_set_zip(&zip(&["../outside.apk"])),Err(ApkSetError::InvalidEntryPath(_))));
         assert!(matches!(parse_apk_set_zip(&zip(&["splits/base.apk","splits/base.apk"])),Err(ApkSetError::DuplicateEntry(_))));
+    }
+    #[test] fn rejects_apk_entries_with_invalid_local_header() {
+        let mut bytes=zip(&["splits/base.apk"]);
+        let local_signature=bytes.windows(4).position(|v|v==[0x50,0x4b,0x03,0x04]).unwrap();
+        bytes[local_signature]=0;
+        assert!(matches!(parse_apk_set_zip(&bytes),Err(ApkSetError::InvalidZip(_))));
     }
     #[test] fn rejects_archives_without_apk_entries() {
         assert_eq!(parse_apk_set_zip(&zip(&["toc.pb"])),Err(ApkSetError::NoApkEntries));
