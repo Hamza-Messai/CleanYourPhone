@@ -1,6 +1,6 @@
 # Remaining Work and Execution Batches
 
-**Baseline:** `main` after PR #61; deterministic repository refresh coordination is in progress  
+**Baseline:** `main` after PR #62; durable repository refresh retry/backoff is in progress  
 **Status:** Approved execution plan; batches are planned, not implemented until their PRs are merged.  
 **Planning rule:** PR numbers below are indicative sequence labels, not pre-created pull requests.
 
@@ -17,21 +17,21 @@ The project is **not authorized or ready to mutate Android devices**. Production
 | Batch | Planned PR | Scope | Completion gate |
 |---|---:|---|---|
 | 0. Documentation baseline | #58 | Reconcile roadmap/status/security docs; publish this plan; enforce Markdown synchronization | All status claims agree with merged code and docs policy is present |
-| 1. Trust bootstrap and repository lifecycle | #59–#62 | Safe public-root provisioning, pinned fingerprints, key lifecycle, repository freshness policy, durable ETag/cache binding, refresh scheduling | Root trust and repository cache/revalidation tests pass; no automatic activation |
-| 2. Knowledge review and activation | #63 | Explicit review workflow, source/pack lifecycle, activation/deactivation, rollback to prior reviewed version, community-source boundaries | Only independently verified and explicitly reviewed packs can become active |
-| 3. Production authentication and trusted confirmation | #64 | Native host authentication, app-owned confirmation surface, nonce-bound challenges, single-use consumption, cancellation/failure handling | Gate B acceptance criteria pass on supported hosts |
-| 4. Durable approvals and sessions | #65 | SQLite sessions/approvals/challenge consumption, transactional invalidation, crash-safe state transitions | Restart/replay/concurrency tests pass; agent input cannot mint trust |
-| 5. OS key store, database integrity and backup | #66 | Windows DPAPI/Credential Manager, macOS Keychain, Linux Secret Service; protected paths/ACLs; keyed audit chain; authenticated backup/restore and retention | Gate C acceptance criteria pass on each supported host; fail closed if key store unavailable |
-| 6. Live package identity and revalidation | #67 | Installed version/version code, APK paths, signer digest, enabled state, user identity; fresh per-batch revalidation | Gate D acceptance criteria pass using fake backend and emulator fixtures |
-| 7. Typed bounded mutation adapter | #68 | Separate mutation adapter; narrowly allow-listed disable/enable for one eligible user package; strict target, timeout, cancellation and batch bounds | Gate E preconditions pass; no arbitrary shell or unattended execution |
-| 8. Execution journal, verification and recovery | #69 | Durable intent/outcome journal, before/after observations, post-action verification, supported inverse operations, crash recovery | Failure-injection and recovery acceptance tests pass; ambiguous state stops for review |
+| 1. Trust bootstrap and repository lifecycle | #59–#63 | Safe public-root provisioning, pinned fingerprints, key lifecycle, repository freshness policy, durable ETag/cache binding, refresh scheduling | Root trust and repository cache/revalidation tests pass; no automatic activation |
+| 2. Knowledge review and activation | #64 | Explicit review workflow, source/pack lifecycle, activation/deactivation, rollback to prior reviewed version, community-source boundaries | Only independently verified and explicitly reviewed packs can become active |
+| 3. Production authentication and trusted confirmation | #65 | Native host authentication, app-owned confirmation surface, nonce-bound challenges, single-use consumption, cancellation/failure handling | Gate B acceptance criteria pass on supported hosts |
+| 4. Durable approvals and sessions | #66 | SQLite sessions/approvals/challenge consumption, transactional invalidation, crash-safe state transitions | Restart/replay/concurrency tests pass; agent input cannot mint trust |
+| 5. OS key store, database integrity and backup | #67 | Windows DPAPI/Credential Manager, macOS Keychain, Linux Secret Service; protected paths/ACLs; keyed audit chain; authenticated backup/restore and retention | Gate C acceptance criteria pass on each supported host; fail closed if key store unavailable |
+| 6. Live package identity and revalidation | #68 | Installed version/version code, APK paths, signer digest, enabled state, user identity; fresh per-batch revalidation | Gate D acceptance criteria pass using fake backend and emulator fixtures |
+| 7. Typed bounded mutation adapter | #69 | Separate mutation adapter; narrowly allow-listed disable/enable for one eligible user package; strict target, timeout, cancellation and batch bounds | Gate E preconditions pass; no arbitrary shell or unattended execution |
+| 8. Execution journal, verification and recovery | #70 | Durable intent/outcome journal, before/after observations, post-action verification, supported inverse operations, crash recovery | Failure-injection and recovery acceptance tests pass; ambiguous state stops for review |
 | 9. Knowledge authoring and community tooling | #70 | Local pack validation/build/sign tools, source registry, review metadata, OEM/ROM evidence expansion and contributor workflow | Data-only community packs remain unable to execute commands or override policy |
-| 10. GUI foundation and shared workflows | #71 | Cross-platform GUI shell, device dashboard, scan/report/plan views, trusted confirmation integration, operation history | GUI uses the same Rust application/security services; no parallel policy implementation |
-| 11. Release readiness | #72 | Cross-platform tests, fuzz/property tests, emulator matrix, packaging, signing, checksums, changelog, user/developer docs and threat-model review | Release checklist complete; owner explicitly authorizes release |
+| 10. GUI foundation and shared workflows | #72 | Cross-platform GUI shell, device dashboard, scan/report/plan views, trusted confirmation integration, operation history | GUI uses the same Rust application/security services; no parallel policy implementation |
+| 11. Release readiness | #73 | Cross-platform tests, fuzz/property tests, emulator matrix, packaging, signing, checksums, changelog, user/developer docs and threat-model review | Release checklist complete; owner explicitly authorizes release |
 
 Batch scopes may be split if implementation size or security review warrants it. They may be combined only when dependency boundaries and acceptance criteria remain independently reviewable.
 
-**Batch 1 split note:** PR #59 is the first slice only: source-pinned production root material, fingerprint validation, and an explicit trust-store bootstrap entrypoint. PR #60 implements the durable conditional-response cache. PR #61 hardens production bootstrap against legacy or substituted trust databases. Batch 1 remains open until automatic repository freshness/refresh scheduling and the remaining root lifecycle/recovery requirements are implemented and reviewed. Batch 2 must not begin merely because PR #59 is merged.
+**Batch 1 split note:** PR #59 pins production root material and adds the explicit trust-store bootstrap entrypoint; PR #60 adds durable conditional-response cache binding; PR #61 hardens production bootstrap against legacy or substituted trust databases; PR #62 adds deterministic signed-metadata refresh coordination; PR #63 adds durable, fail-closed retry/backoff state. Batch 1 remains open until host startup/resume integration and the remaining root lifecycle/recovery requirements are implemented and reviewed. Batch 2 must not begin merely because the refresh coordinator or retry state exists.
 
 ## Security gates and hard dependencies
 
