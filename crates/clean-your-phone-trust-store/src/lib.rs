@@ -386,12 +386,22 @@ mod tests {
         let root_signing = SigningKey::from_bytes(&[7; 32]);
         let release_signing = SigningKey::from_bytes(&[8; 32]);
         let store = SqliteTrustStore::open_in_memory(vec![root()]).unwrap();
+        let mut statement = SourceRevocationStatement {
+            root_key_id: "test-root".into(),
+            source_id: "revoked-source".into(),
+            effective_sequence: 3,
+            issued_at_unix: 350,
+            reason: "source compromised".into(),
+            signature_hex: String::new(),
+        };
+        statement.signature_hex = signing.sign(&statement.signing_bytes().unwrap()).to_bytes()
+            .iter().map(|b| format!("{b:02x}")).collect();
         let mut snapshot = SignedSourceRevocationSnapshot {
             root_key_id: "test-root".into(),
             sequence: 1,
             issued_at_unix: 400,
             expires_at_unix: 86_800,
-            statements: Vec::new(),
+            statements: vec![statement],
             signature_hex: String::new(),
         };
         snapshot.signature_hex = root_signing.sign(&snapshot.signing_bytes().unwrap()).to_bytes()
@@ -528,6 +538,7 @@ mod tests {
             .iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(store.apply_source_revocation_snapshot(&snapshot, 500).unwrap().sequence, 1);
         assert_eq!(store.require_fresh_revocation_snapshot(500).unwrap().sequence, 1);
+        assert_eq!(store.source_revocation_sequence("revoked-source").unwrap(), Some(3));
         assert!(matches!(store.apply_source_revocation_snapshot(&snapshot, 500), Err(TrustStoreError::SnapshotRollback)));
 
         let mut older_timestamp = snapshot.clone();
