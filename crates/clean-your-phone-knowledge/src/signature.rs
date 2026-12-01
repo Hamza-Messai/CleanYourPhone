@@ -4,7 +4,7 @@
 //! establishes byte provenance only; it is not a safety verdict or mutation authorization.
 
 use std::collections::BTreeMap;
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -71,7 +71,7 @@ impl PinnedKey {
 }
 
 /// A keyring is supplied by trusted application wiring, never by imported pack data.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Keyring { keys: BTreeMap<String, PinnedKey> }
 
 impl Keyring {
@@ -97,7 +97,7 @@ impl Keyring {
             return Err(SignatureError::InvalidEncoding);
         }
         let bytes: [u8; 64] = decode_hex(signature_hex)?.try_into().map_err(|_| SignatureError::InvalidEncoding)?;
-        key.public_key()?.verify(message, &Signature::from_bytes(&bytes)).map_err(|_| SignatureError::InvalidSignature)
+        key.public_key()?.verify_strict(message, &Signature::from_bytes(&bytes)).map_err(|_| SignatureError::InvalidSignature)
     }
 
     /// Adds a release key only when authorized by a currently valid pinned root.
@@ -351,6 +351,40 @@ mod tests {
         let revoked=rotated.apply_revocation(&revoke).unwrap();
         assert!(!revoked.keys().find(|k|k.key_id=="release-1").unwrap().valid_for(3));
     }
+    #[test]
+    fn revoked_release_key_cannot_verify_at_or_after_effective_sequence() {
+        let (_, _, keys, root) = fixture();
+        let mut revoke = KeyRevocationStatement {
+            root_key_id: "root-1".into(),
+            revoked_key_id: "release-1".into(),
+            effective_sequence: 3,
+            issued_at_unix: 200,
+            reason: "compromised key".into(),
+            signature_hex: String::new(),
+        };
+        revoke.signature_hex = hex(&root.sign(&revoke.signing_bytes().unwrap()).to_bytes());
+        let updated = keys.apply_revocation(&revoke).unwrap();
+        let release = sk(22);
+        let message = b"test after revocation";
+        let signature = hex(&release.sign(message).to_bytes());
+        assert_eq!(updated.verify("release-1", KeyRole::Release, 3, message, &signature).unwrap_err(), SignatureError::KeyNotValid);
+    }
+
+    #[test]
+    fn refuses_to_revoke_the_only_trusted_root() {
+        let (_, _, keys, root) = fixture();
+        let mut revoke = KeyRevocationStatement {
+            root_key_id: "root-1".into(),
+            revoked_key_id: "root-1".into(),
+            effective_sequence: 3,
+            issued_at_unix: 200,
+            reason: "rotation".into(),
+            signature_hex: String::new(),
+        };
+        revoke.signature_hex = hex(&root.sign(&revoke.signing_bytes().unwrap()).to_bytes());
+        assert_eq!(keys.apply_revocation(&revoke).unwrap_err(), SignatureError::LastRootKey);
+    }
+
     #[test]
     fn requires_root_and_rejects_duplicate_key_ids() {
         let release=sk(22); let rec=record("release-1",KeyRole::Release,&release,1);
