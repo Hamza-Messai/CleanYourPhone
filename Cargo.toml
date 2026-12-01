@@ -6,6 +6,7 @@ members = [
   "crates/clean-your-phone-adb",
   "crates/clean-your-phone-cli",
   "crates/clean-your-phone-mcp",
+  "crates/clean-your-phone-knowledge",
 ]
 [workspace.package]
 edition = "2024"

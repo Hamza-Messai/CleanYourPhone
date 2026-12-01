@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "pack_id": "clean-your-phone-baseline",
+  "pack_version": "1.0.0",
+  "source": {
+    "source_id": "bundled-baseline",
+    "display_name": "CleanYourPhone bundled baseline",
+    "kind": "bundled",
+    "trust": "bundled_baseline",
+    "version": "1.0.0",
+    "validation": "schema_valid",
+    "updated_at_unix_ms": null,
+    "homepage": null
+  },
+  "profiles": [
+    {
+      "profile_id": "google-pixel-generic",
+      "display_name": "Google Pixel family (generic profile)",
+      "manufacturer": "Google",
+      "model_aliases": [],
+      "product_names": [],
+      "device_codenames": ["husky", "shiba", "akita", "tokay", "caiman", "komodo"],
+      "min_api": 30,
+      "max_api": null,
+      "fingerprint_prefixes": [],
+      "source": {
+        "source_id": "bundled-baseline",
+        "record_id": "profile.google-pixel-generic",
+        "source_version": "1.0.0",
+          "trust": "bundled_baseline",
+          "validation": "schema_valid",
+        "observed_at_unix_ms": null,
+        "note": "Generic codename profile; exact device-specific coverage requires reviewed evidence."
+      }
+    }
+  ],
+  "packages": [
+    {
+      "package_name": "com.android.settings",
+      "label": "Android Settings",
+      "classification": "essential",
+      "rationale": "Core user-facing system settings package. Classification is informational and does not imply that any action is supported.",
+      "confidence": 95,
+      "risk": "critical",
+      "compatibility": {
+        "min_api": 30,
+        "max_api": null,
+        "manufacturers": [],
+        "device_codenames": [],
+        "fingerprint_prefixes": []
+      },
+      "dependencies": [],
+      "dependency_analysis_complete": false,
+      "provided_services": [],
+      "required_services": [],
+      "evidence": [
+        {
+          "source_id": "bundled-baseline",
+          "record_id": "package.com.android.settings",
+          "source_version": "1.0.0",
+          "trust": "bundled_baseline",
+          "validation": "schema_valid",
+          "observed_at_unix_ms": null,
+          "note": "Conservative bundled baseline; validate against device-specific source packs."
+        }
+      ]
+    },
+    {
+      "package_name": "com.android.systemui",
+      "label": "System UI",
+      "classification": "essential",
+      "rationale": "Provides core system user-interface functions. Treat as essential across the supported baseline.",
+      "confidence": 98,
+      "risk": "critical",
+      "compatibility": {
+        "min_api": 30,
+        "max_api": null,
+        "manufacturers": [],
+        "device_codenames": [],
+        "fingerprint_prefixes": []
+      },
+      "dependencies": [],
+      "provided_services": [],
+      "evidence": [
+        {
+          "source_id": "bundled-baseline",
+          "record_id": "package.com.android.systemui",
+          "source_version": "1.0.0",
+          "trust": "bundled_baseline",
+          "validation": "schema_valid",
+          "observed_at_unix_ms": null,
+          "note": "Conservative bundled baseline; validate against device-specific source packs."
+        }
+      ]
+    }
+  ]
+}

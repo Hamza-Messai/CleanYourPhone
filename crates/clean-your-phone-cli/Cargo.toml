@@ -16,6 +16,7 @@ clap.workspace = true
 clean-your-phone-adb = { path = "../clean-your-phone-adb" }
 clean-your-phone-app = { path = "../clean-your-phone-app" }
 clean-your-phone-core = { path = "../clean-your-phone-core" }
+clean-your-phone-knowledge = { path = "../clean-your-phone-knowledge" }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

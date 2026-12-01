@@ -1,0 +1,359 @@
+//! Versioned, data-only device and package knowledge.
+//!
+ //! Knowledge records are evidence, never commands or policy overrides. The crate has no
+ //! process, filesystem, network, ADB, or mutation interface.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use thiserror::Error;
+
+pub const KNOWLEDGE_SCHEMA_VERSION: u32 = 1;
+
+#[derive(Debug, Error)]
+pub enum KnowledgeError {
+    #[error("unsupported knowledge schema version {0}")]
+    UnsupportedSchema(u32),
+    #[error("invalid package name: {0}")]
+    InvalidPackageName(String),
+    #[error("invalid confidence value: {0}; expected 0..=100")]
+    InvalidConfidence(u8),
+    #[error("knowledge pack contains duplicate package record: {0}")]
+    DuplicatePackage(String),
+    #[error("invalid API compatibility range")]
+    InvalidApiRange,
+    #[error("invalid profile identifier: {0}")]
+    InvalidProfileId(String),
+    #[error("invalid source identifier: {0}")]
+    InvalidSourceId(String),
+    #[error("knowledge JSON is invalid: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceKind {
+    Bundled,
+    OfficialRepository,
+    CommunityRepository,
+    ExternalImport,
+    UserCreated,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrustLevel {
+    BundledBaseline,
+    OfficialReviewed,
+    CommunityReviewed,
+    Unverified,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ValidationStatus {
+    SchemaValid,
+    SignatureValid,
+    SignatureMissing,
+    SignatureInvalid,
+    Revoked,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct KnowledgeSource {
+    pub source_id: String,
+    pub display_name: String,
+    pub kind: SourceKind,
+    pub trust: TrustLevel,
+    pub version: String,
+    pub validation: ValidationStatus,
+    pub updated_at_unix_ms: Option<u64>,
+    pub homepage: Option<String>,
+}
+
+impl Default for TrustLevel { fn default() -> Self { Self::Unverified } }
+
+impl KnowledgeSource {
+    pub fn validate(&self) -> Result<(), KnowledgeError> {
+        if !valid_slug(&self.source_id) {
+            return Err(KnowledgeError::InvalidSourceId(self.source_id.clone()));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PackageClassification {
+    Essential,
+    Recommended,
+    Optional,
+    Bloatware,
+    TrackingAnalytics,
+    CarrierOem,
+    Unknown,
+    Dangerous,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PackageRisk {
+    Informational,
+    Low,
+    Medium,
+    High,
+    Critical,
+    Unknown,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CompatibilityScope {
+    pub min_api: Option<u32>,
+    pub max_api: Option<u32>,
+    /// Exact normalized manufacturer identifiers; empty means no manufacturer restriction.
+    #[serde(default)]
+    pub manufacturers: Vec<String>,
+    /// Exact Android device codenames; empty means no device restriction.
+    #[serde(default)]
+    pub device_codenames: Vec<String>,
+    /// Optional ROM/build fingerprint prefixes, not executable match expressions.
+    #[serde(default)]
+    pub fingerprint_prefixes: Vec<String>,
+}
+
+impl CompatibilityScope {
+    pub fn validate(&self) -> Result<(), KnowledgeError> {
+        if matches!((self.min_api, self.max_api), (Some(min), Some(max)) if min > max) {
+            return Err(KnowledgeError::InvalidApiRange);
+        }
+        Ok(())
+    }
+
+    pub fn matches(&self, api: Option<u32>, manufacturer: Option<&str>, device: Option<&str>, fingerprint: Option<&str>) -> bool {
+        if let Some(min) = self.min_api {
+            if api.is_none_or(|value| value < min) { return false; }
+        }
+        if let Some(max) = self.max_api {
+            if api.is_none_or(|value| value > max) { return false; }
+        }
+        if !self.manufacturers.is_empty() && !manufacturer.is_some_and(|value| self.manufacturers.iter().any(|candidate| candidate.eq_ignore_ascii_case(value))) {
+            return false;
+        }
+        if !self.device_codenames.is_empty() && !device.is_some_and(|value| self.device_codenames.iter().any(|candidate| candidate.eq_ignore_ascii_case(value))) {
+            return false;
+        }
+        if !self.fingerprint_prefixes.is_empty() && !fingerprint.is_some_and(|value| self.fingerprint_prefixes.iter().any(|prefix| value.starts_with(prefix))) {
+            return false;
+        }
+        true
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct EvidenceReference {
+    pub source_id: String,
+    pub record_id: String,
+    pub source_version: String,
+    #[serde(default)]
+    pub trust: TrustLevel,
+    pub validation: ValidationStatus,
+    pub observed_at_unix_ms: Option<u64>,
+    pub note: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct PackageKnowledge {
+    pub package_name: String,
+    pub label: Option<String>,
+    pub classification: PackageClassification,
+    pub rationale: String,
+    pub confidence: u8,
+    pub risk: PackageRisk,
+    pub compatibility: CompatibilityScope,
+    #[serde(default)]
+    pub dependencies: Vec<String>,
+    /// True only when dependency metadata for this package has been reviewed as complete.
+    #[serde(default)]
+    pub dependency_analysis_complete: bool,
+    #[serde(default)]
+    pub provided_services: Vec<String>,
+    #[serde(default)]
+    pub required_services: Vec<String>,
+    #[serde(default)]
+    pub evidence: Vec<EvidenceReference>,
+}
+
+impl PackageKnowledge {
+    pub fn validate(&self) -> Result<(), KnowledgeError> {
+        validate_package_name(&self.package_name)?;
+        if self.confidence > 100 {
+            return Err(KnowledgeError::InvalidConfidence(self.confidence));
+        }
+        self.compatibility.validate()?;
+        for dependency in &self.dependencies {
+            validate_package_name(dependency)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct DeviceProfile {
+    pub profile_id: String,
+    pub display_name: String,
+    pub manufacturer: String,
+    #[serde(default)]
+    pub model_aliases: Vec<String>,
+    #[serde(default)]
+    pub product_names: Vec<String>,
+    #[serde(default)]
+    pub device_codenames: Vec<String>,
+    pub min_api: Option<u32>,
+    pub max_api: Option<u32>,
+    #[serde(default)]
+    pub fingerprint_prefixes: Vec<String>,
+    pub source: EvidenceReference,
+}
+
+impl DeviceProfile {
+    pub fn validate(&self) -> Result<(), KnowledgeError> {
+        if !valid_slug(&self.profile_id) {
+            return Err(KnowledgeError::InvalidProfileId(self.profile_id.clone()));
+        }
+        if matches!((self.min_api, self.max_api), (Some(min), Some(max)) if min > max) {
+            return Err(KnowledgeError::InvalidApiRange);
+        }
+        Ok(())
+    }
+
+    /// Exact, deterministic match. Returns a specificity score; no fuzzy model inference.
+    pub fn match_score(&self, manufacturer: Option<&str>, model: Option<&str>, product: Option<&str>, device: Option<&str>, api: Option<u32>, fingerprint: Option<&str>) -> Option<u16> {
+        if !manufacturer.is_some_and(|value| value.eq_ignore_ascii_case(&self.manufacturer)) {
+            return None;
+        }
+        if self.min_api.is_some_and(|min| api.is_none_or(|value| value < min)) || self.max_api.is_some_and(|max| api.is_none_or(|value| value > max)) {
+            return None;
+        }
+        let mut score = 10u16;
+        if model.is_some_and(|value| self.model_aliases.iter().any(|alias| alias.eq_ignore_ascii_case(value))) { score += 20; }
+        if product.is_some_and(|value| self.product_names.iter().any(|item| item.eq_ignore_ascii_case(value))) { score += 15; }
+        if device.is_some_and(|value| self.device_codenames.iter().any(|item| item.eq_ignore_ascii_case(value))) { score += 30; }
+        if fingerprint.is_some_and(|value| self.fingerprint_prefixes.iter().any(|prefix| value.starts_with(prefix))) { score += 40; }
+        if self.model_aliases.is_empty() && self.product_names.is_empty() && self.device_codenames.is_empty() && self.fingerprint_prefixes.is_empty() { return None; }
+        Some(score)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct KnowledgePack {
+    pub schema_version: u32,
+    pub pack_id: String,
+    pub pack_version: String,
+    pub source: KnowledgeSource,
+    #[serde(default)]
+    pub profiles: Vec<DeviceProfile>,
+    #[serde(default)]
+    pub packages: Vec<PackageKnowledge>,
+}
+
+impl KnowledgePack {
+    pub fn validate(&self) -> Result<(), KnowledgeError> {
+        if self.schema_version != KNOWLEDGE_SCHEMA_VERSION {
+            return Err(KnowledgeError::UnsupportedSchema(self.schema_version));
+        }
+        self.source.validate()?;
+        let mut package_names = BTreeSet::new();
+        for package in &self.packages {
+            package.validate()?;
+            if !package_names.insert(package.package_name.clone()) {
+                return Err(KnowledgeError::DuplicatePackage(package.package_name.clone()));
+            }
+        }
+        for profile in &self.profiles {
+            profile.validate()?;
+        }
+        Ok(())
+    }
+}
+
+pub fn parse_pack(json: &str) -> Result<KnowledgePack, KnowledgeError> {
+    let mut pack: KnowledgePack = serde_json::from_str(json)?;
+    pack.validate()?;
+    // Imported pack metadata is untrusted input. Trust/signature state is assigned only by
+    // a future source registry after independent verification.
+    pack.source.trust = TrustLevel::Unverified;
+    pack.source.validation = ValidationStatus::SchemaValid;
+    Ok(pack)
+}
+
+/// Bundled, conservative baseline. Its trust is assigned by the application, not pack JSON.
+pub fn bundled_baseline() -> Result<KnowledgePack, KnowledgeError> {
+    let mut pack = parse_pack(include_str!("../data/baseline.v1.json"))?;
+    pack.source.kind = SourceKind::Bundled;
+    pack.source.trust = TrustLevel::BundledBaseline;
+    pack.source.validation = ValidationStatus::SchemaValid;
+    Ok(pack)
+}
+
+fn validate_package_name(value: &str) -> Result<(), KnowledgeError> {
+    let valid = !value.is_empty()
+        && value.len() <= 255
+        && value.split('.').count() >= 2
+        && value.split('.').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
+    if valid { Ok(()) } else { Err(KnowledgeError::InvalidPackageName(value.to_owned())) }
+}
+
+fn valid_slug(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 96 && value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn baseline_is_valid_and_data_only() {
+        let pack = bundled_baseline().unwrap();
+        assert_eq!(pack.schema_version, 1);
+        assert!(pack.packages.iter().all(|record| record.evidence.iter().all(|e| !e.note.as_deref().unwrap_or_default().contains("adb "))));
+    }
+
+    #[test]
+    fn imported_pack_cannot_self_assert_official_trust_or_signature() {
+        let mut value: serde_json::Value = serde_json::from_str(include_str!("../data/baseline.v1.json")).unwrap();
+        value["source"]["trust"] = serde_json::Value::String("official_reviewed".into());
+        value["source"]["validation"] = serde_json::Value::String("signature_valid".into());
+        let imported = parse_pack(&value.to_string()).unwrap();
+        assert_eq!(imported.source.trust, TrustLevel::Unverified);
+        assert_eq!(imported.source.validation, ValidationStatus::SchemaValid);
+    }
+
+    #[test]
+    fn rejects_invalid_package_and_duplicate_records() {
+        let mut pack = bundled_baseline().unwrap();
+        pack.packages[0].package_name = "not a package".into();
+        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidPackageName(_))));
+        let mut pack = bundled_baseline().unwrap();
+        pack.packages.push(pack.packages[0].clone());
+        assert!(matches!(pack.validate(), Err(KnowledgeError::DuplicatePackage(_))));
+    }
+
+    #[test]
+    fn compatibility_is_conservative_when_required_facts_are_unknown() {
+        let scope = CompatibilityScope { min_api: Some(30), max_api: None, manufacturers: vec![], device_codenames: vec![], fingerprint_prefixes: vec![] };
+        assert!(!scope.matches(None, None, None, None));
+        assert!(scope.matches(Some(34), None, None, None));
+    }
+
+    #[test]
+    fn profile_matching_is_exact_and_deterministic() {
+        let pack = bundled_baseline().unwrap();
+        let profile = &pack.profiles[0];
+        assert!(profile.match_score(Some("Google"), Some("Pixel 8"), Some("husky"), Some("husky"), Some(34), None).is_some());
+        assert!(profile.match_score(Some("Google"), Some("Pixel 8"), None, None, Some(34), None).is_none());
+        assert!(profile.match_score(Some("Xiaomi"), Some("Pixel 8"), Some("husky"), Some("husky"), Some(34), None).is_none());
+    }
+}
+
+
+pub mod resolver;
+pub use resolver::{DeviceFacts, PackageResolution, PackageResolutionState, ProfileResolution, resolve_package, resolve_profiles};

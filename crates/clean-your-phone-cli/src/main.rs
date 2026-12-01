@@ -3,8 +3,9 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use clean_your_phone_adb::AdbClient;
-use clean_your_phone_app::InspectionService;
+use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport};
 use clean_your_phone_core::{AndroidDevice, AndroidDeviceInfo, AndroidPackage, DeviceId};
+use clean_your_phone_knowledge::bundled_baseline;
 use serde::Serialize;
 
 #[derive(Debug, Parser)]
@@ -12,7 +13,7 @@ use serde::Serialize;
     name = "clean-your-phone",
     version,
     about = "Local-first Android debloating and privacy auditing",
-    long_about = "CleanYourPhone is currently in its read-only foundation phase. This CLI only provides host diagnostics, device discovery, device-property inspection, and package inventory. It does not modify Android devices."
+    long_about = "CleanYourPhone provides read-only host diagnostics, device discovery, device-property inspection, package inventory, and local package intelligence with non-executable cleanup proposals. It does not modify Android devices."
 )]
 struct Cli {
     /// Optional path to the official Android Debug Bridge executable.
@@ -41,6 +42,12 @@ enum Commands {
     },
     /// List installed packages for one explicitly selected device (read-only).
     Packages {
+        /// Exact serial shown by the devices command.
+        #[arg(long, value_name = "SERIAL")]
+        serial: String,
+    },
+    /// Run local package intelligence and create a non-executable cleanup proposal.
+    Analyze {
         /// Exact serial shown by the devices command.
         #[arg(long, value_name = "SERIAL")]
         serial: String,
@@ -118,9 +125,57 @@ async fn main() -> Result<()> {
                 print_packages(&packages);
             }
         }
+        Commands::Analyze { serial } => {
+            let device_id = DeviceId::new(serial).context("invalid device serial")?;
+            let pack = bundled_baseline().context("could not load bundled knowledge baseline")?;
+            let report = inspection
+                .analyze_device(&device_id, &[pack], format!("scan-{}", current_unix_ms()))
+                .await
+                .context("could not analyze selected Android device")?;
+            if cli.json {
+                print_json(&report)?;
+            } else {
+                print_analysis(&report);
+            }
+        }
     }
 
     Ok(())
+}
+
+fn current_unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .try_into()
+        .unwrap_or(u64::MAX)
+}
+
+fn print_analysis(report: &DeviceAnalysisReport) {
+    use clean_your_phone_knowledge::ProfileResolution;
+    match &report.profile {
+        ProfileResolution::Matched { profile, score } => println!("Device profile: {} (match score {})", profile.display_name, score),
+        ProfileResolution::Ambiguous { profiles } => println!("Device profile: ambiguous ({} matching profiles)", profiles.len()),
+        ProfileResolution::NoMatch => println!("Device profile: no reviewed exact match"),
+    }
+    println!("\nPACKAGE ANALYSIS");
+    println!("{:<48} {:<20} {:<10} {:<8} PLAN", "PACKAGE", "CLASSIFICATION", "RISK", "CONF.");
+    for finding in &report.findings {
+        println!(
+            "{:<48} {:<20} {:<10} {:<8} {}",
+            truncate(&finding.package_name, 48),
+            finding.classification.as_ref().map(|v| format!("{v:?}")).unwrap_or_else(|| format!("{:?}", finding.status)),
+            finding.risk.map(|v| format!("{v:?}")).unwrap_or_else(|| "-".to_owned()),
+            finding.confidence.map(|v| format!("{v}%")).unwrap_or_else(|| "-".to_owned()),
+            if finding.plan_candidate { "proposed" } else { "-" }
+        );
+    }
+    println!("\nPROPOSED PLAN: {} item(s)", report.cleanup_plan.items.len());
+    for item in &report.cleanup_plan.items {
+        println!("- {} — {} confidence, {:?} risk; approval required", item.package_name, item.confidence, item.risk);
+    }
+    println!("Plan is non-executable. No device changes were performed.");
 }
 
 fn print_json<T: Serialize>(value: &T) -> Result<()> {
