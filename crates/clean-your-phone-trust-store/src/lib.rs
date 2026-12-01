@@ -6,7 +6,9 @@ use clean_your_phone_knowledge::{verify_signed_pack, KeyRevocationStatement, Key
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use thiserror::Error;
 
-const SCHEMA: i64 = 5;
+const SCHEMA: i64 = 6;
+const MAX_CACHED_REPOSITORY_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_CACHED_ETAG_BYTES: usize = 1024;
 
 #[derive(Debug, Error)]
 pub enum TrustStoreError {
@@ -24,6 +26,8 @@ pub enum TrustStoreError {
     #[error("local clock moved backwards relative to the last trust check")] ClockRollback,
     #[error("signed repository index sequence did not advance")] RepositoryIndexRollback,
     #[error("signed repository index is stale or expired")] StaleRepositoryIndex,
+    #[error("repository response cache metadata is invalid")] InvalidRepositoryCache,
+    #[error("cached repository response failed integrity or binding checks")] InvalidCachedRepositoryResponse,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -37,6 +41,16 @@ pub struct RevocationSnapshotStatus {
 pub struct RepositoryIndexStatus {
     pub sequence: u64,
     pub issued_at_unix: u64,
+    pub expires_at_unix: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CachedRepositoryResponse {
+    pub etag: String,
+    pub body: Vec<u8>,
+    pub body_sha256: String,
+    pub binding_sha256: String,
+    pub sequence: u64,
     pub expires_at_unix: u64,
 }
 
@@ -114,6 +128,23 @@ impl SqliteTrustStore {
                     )?;
                     version = 4;
                 }
+                if version == 5 {
+                    db.execute_batch(
+                        "CREATE TABLE IF NOT EXISTS repository_response_cache(
+                           repository_origin TEXT NOT NULL,
+                           relative_path TEXT NOT NULL,
+                           etag TEXT NOT NULL,
+                           body BLOB NOT NULL,
+                           body_sha256 TEXT NOT NULL,
+                           binding_sha256 TEXT NOT NULL,
+                           sequence INTEGER NOT NULL CHECK(sequence > 0),
+                           expires_at INTEGER NOT NULL CHECK(expires_at > 0),
+                           stored_at INTEGER NOT NULL CHECK(stored_at > 0),
+                           PRIMARY KEY(repository_origin,relative_path));
+                         UPDATE trust_meta SET v='6' WHERE k='schema';"
+                    )?;
+                    version = 6;
+                }
                 if version == 4 {
                     db.execute_batch(
                         "CREATE TABLE IF NOT EXISTS repository_index_state(
@@ -158,7 +189,13 @@ impl SqliteTrustStore {
                        index_sha256 TEXT NOT NULL,
                        issued_at INTEGER NOT NULL CHECK(issued_at > 0),
                        expires_at INTEGER NOT NULL CHECK(expires_at > issued_at),
-                       last_checked_at INTEGER NOT NULL CHECK(last_checked_at >= issued_at));"
+                       last_checked_at INTEGER NOT NULL CHECK(last_checked_at >= issued_at));
+                     CREATE TABLE repository_response_cache(
+                       repository_origin TEXT NOT NULL, relative_path TEXT NOT NULL,
+                       etag TEXT NOT NULL, body BLOB NOT NULL, body_sha256 TEXT NOT NULL,
+                       binding_sha256 TEXT NOT NULL, sequence INTEGER NOT NULL CHECK(sequence > 0),
+                       expires_at INTEGER NOT NULL CHECK(expires_at > 0), stored_at INTEGER NOT NULL CHECK(stored_at > 0),
+                       PRIMARY KEY(repository_origin,relative_path));"
                 )?;
                 tx.commit()?;
             }
@@ -216,6 +253,75 @@ impl SqliteTrustStore {
         };
         tx.commit()?;
         Ok(status)
+    }
+
+    /// Persists a bounded repository representation only after the caller has verified its
+    /// signature/index binding. The body digest is recomputed here before the transaction.
+    pub fn store_verified_repository_response(
+        &self, origin: &str, path: &str, etag: &str, body: &[u8],
+        binding_sha256: &str, sequence: u64, expires_at_unix: u64, now_unix: u64,
+    ) -> Result<(), TrustStoreError> {
+        validate_cache_metadata(origin, path, etag, binding_sha256, sequence, expires_at_unix, now_unix)?;
+        if body.is_empty() || body.len() > MAX_CACHED_REPOSITORY_RESPONSE_BYTES {
+            return Err(TrustStoreError::InvalidRepositoryCache);
+        }
+        let body_sha256 = sha256(body);
+        let db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        db.execute(
+            "INSERT INTO repository_response_cache(repository_origin,relative_path,etag,body,body_sha256,binding_sha256,sequence,expires_at,stored_at)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)
+             ON CONFLICT(repository_origin,relative_path) DO UPDATE SET etag=excluded.etag,body=excluded.body,
+               body_sha256=excluded.body_sha256,binding_sha256=excluded.binding_sha256,sequence=excluded.sequence,
+               expires_at=excluded.expires_at,stored_at=excluded.stored_at",
+            params![origin,path,etag,body,body_sha256,binding_sha256,to_i64(sequence)?,to_i64(expires_at_unix)?,to_i64(now_unix)?]
+        )?;
+        Ok(())
+    }
+
+    /// Returns a still-fresh cache entry only when its ETag, content digest, signed binding,
+    /// and sequence all match the caller's current trusted metadata.
+    pub fn load_verified_repository_response(
+        &self, origin: &str, path: &str, expected_etag: &str,
+        expected_binding_sha256: &str, expected_sequence: u64, now_unix: u64,
+    ) -> Result<CachedRepositoryResponse, TrustStoreError> {
+        validate_cache_metadata(origin,path,expected_etag,expected_binding_sha256,expected_sequence,now_unix.saturating_add(1),now_unix)?;
+        let db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let row: Option<(String,Vec<u8>,String,String,i64,i64)> = db.query_row(
+            "SELECT etag,body,body_sha256,binding_sha256,sequence,expires_at FROM repository_response_cache WHERE repository_origin=?1 AND relative_path=?2",
+            params![origin,path], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))
+        ).optional()?;
+        let (etag,body,body_sha256,binding_sha256,sequence,expires_at) = row.ok_or(TrustStoreError::InvalidCachedRepositoryResponse)?;
+        if etag != expected_etag || body.is_empty() || body.len() > MAX_CACHED_REPOSITORY_RESPONSE_BYTES
+            || sha256(&body) != body_sha256 || binding_sha256 != expected_binding_sha256
+            || to_u64(sequence)? != expected_sequence || now_unix >= to_u64(expires_at)? {
+            return Err(TrustStoreError::InvalidCachedRepositoryResponse);
+        }
+        Ok(CachedRepositoryResponse { etag,body,body_sha256,binding_sha256,sequence:to_u64(sequence)?,expires_at_unix:to_u64(expires_at)? })
+    }
+
+    /// Checks a cached index against the already persisted anti-rollback checkpoint without
+    /// advancing it. This is the only path that may authorize reuse after an HTTP 304.
+    pub fn confirm_cached_repository_index(
+        &self, index: &SignedKnowledgeRepositoryIndex, now_unix: u64,
+    ) -> Result<RepositoryIndexStatus, TrustStoreError> {
+        let db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let ring = load_keyring(&db)?;
+        let row: Option<(i64,String,i64,i64,i64)> = db.query_row(
+            "SELECT sequence,index_sha256,issued_at,expires_at,last_checked_at FROM repository_index_state WHERE singleton=1",
+            [], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))
+        ).optional()?;
+        let (sequence,digest,issued,expires,last_checked) = row.ok_or(TrustStoreError::InvalidCachedRepositoryResponse)?;
+        if now_unix < to_u64(last_checked)? { return Err(TrustStoreError::ClockRollback); }
+        if now_unix < index.issued_at_unix || now_unix >= index.expires_at_unix
+            || index.expires_at_unix <= index.issued_at_unix || index.expires_at_unix-index.issued_at_unix > 86_400 {
+            return Err(TrustStoreError::StaleRepositoryIndex);
+        }
+        index.verify(&ring,now_unix,None)?;
+        if index.sequence != to_u64(sequence)? || index.issued_at_unix != to_u64(issued)?
+            || index.expires_at_unix != to_u64(expires)? || sha256(&index.signing_bytes()?) != digest {
+            return Err(TrustStoreError::InvalidCachedRepositoryResponse);
+        }
+        Ok(RepositoryIndexStatus { sequence:index.sequence,issued_at_unix:index.issued_at_unix,expires_at_unix:index.expires_at_unix })
     }
 
     pub fn repository_index_status(&self) -> Result<Option<RepositoryIndexStatus>, TrustStoreError> {
@@ -472,6 +578,15 @@ fn read_keys(db: &Connection) -> Result<Vec<PinnedKey>, TrustStoreError> {
         })
     })?;
     rows.collect::<Result<Vec<_>,_>>().map_err(TrustStoreError::from)
+}
+
+fn validate_cache_metadata(origin:&str,path:&str,etag:&str,binding:&str,sequence:u64,expires:u64,now:u64)->Result<(),TrustStoreError>{
+    if origin.len()>2048 || !origin.starts_with("https://") || origin.bytes().any(|b|b.is_ascii_control())
+        || path.is_empty() || path.len()>1024 || path.starts_with('/') || path.split('/').any(|s|s.is_empty()||s=="."||s==".."||!s.bytes().all(|b|b.is_ascii_alphanumeric()||b"-_.".contains(&b)))
+        || etag.is_empty() || etag.len()>MAX_CACHED_ETAG_BYTES || etag.bytes().any(|b|b==b'\\r'||b==b'\\n'||b.is_ascii_control())
+        || binding.len()!=64 || !binding.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b))
+        || sequence==0 || expires<=now { return Err(TrustStoreError::InvalidRepositoryCache); }
+    Ok(())
 }
 
 fn insert_key(tx: &Transaction<'_>, key: &PinnedKey) -> Result<(), TrustStoreError> {
