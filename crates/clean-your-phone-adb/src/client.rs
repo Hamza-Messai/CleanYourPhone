@@ -6,7 +6,7 @@ use std::{
 };
 
 use clean_your_phone_core::{
-    AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, PackageName, CleanYourPhoneError, DeviceBackend, DeviceId,
+    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, PackageName, CleanYourPhoneError, DeviceBackend, DeviceId,
 };
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
@@ -161,6 +161,27 @@ impl AdbClient {
 
         crate::parse_packages(&output)
     }
+    async fn inspect_package_app_ops_inner(
+        &self,
+        device_id: &DeviceId,
+        package_name: &PackageName,
+    ) -> Result<Vec<AndroidAppOp>, CleanYourPhoneError> {
+        // Android's package-scoped appops get command is diagnostic/read-only.
+        // Keep package and serial as validated, separate process arguments.
+        let output = self
+            .run([
+                OsString::from("-s"),
+                OsString::from(device_id.as_str()),
+                OsString::from("shell"),
+                OsString::from("cmd"),
+                OsString::from("appops"),
+                OsString::from("get"),
+                OsString::from(package_name.as_str()),
+            ])
+            .await?;
+        crate::parse_package_app_ops(&output)
+    }
+
     async fn inspect_package_permissions_inner(
         &self,
         device_id: &DeviceId,
@@ -223,6 +244,14 @@ impl DeviceBackend for AdbClient {
         device_id: &DeviceId,
     ) -> Result<Vec<AndroidPackage>, CleanYourPhoneError> {
         self.list_packages_inner(device_id).await
+    }
+
+    async fn inspect_package_app_ops(
+        &self,
+        device_id: &DeviceId,
+        package_name: &PackageName,
+    ) -> Result<Vec<AndroidAppOp>, CleanYourPhoneError> {
+        self.inspect_package_app_ops_inner(device_id, package_name).await
     }
 
     async fn inspect_package_permissions(
