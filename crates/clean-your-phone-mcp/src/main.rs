@@ -217,10 +217,12 @@ impl CleanYourPhoneMcp {
             Ok(config) => config,
             Err(error) => return Ok(CallToolResult::error(vec![ContentBlock::text(error)])),
         };
-        let now_unix = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
+        let now_unix = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+            Ok(value) => value.as_secs(),
+            Err(_) => return Ok(CallToolResult::error(vec![ContentBlock::text(
+                "System clock is before the Unix epoch; repository refresh is blocked.".to_owned()
+            )])),
+        };
         match refresh_production_repository(&config, now_unix).await {
             Ok(report) => Ok(json_tool_result(&report)),
             Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
