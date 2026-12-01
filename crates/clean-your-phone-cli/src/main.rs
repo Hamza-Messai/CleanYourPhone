@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use clean_your_phone_adb::AdbClient;
+use clean_your_phone_apk::{AaptClient, ApkMetadata};
 use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport};
 use clean_your_phone_core::{AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
@@ -60,6 +61,15 @@ enum Commands {
         serial: String,
         #[arg(long, value_name = "PACKAGE")]
         package: String,
+    },
+    /// Inspect manifest-derived metadata from a local APK using Android SDK Build Tools.
+    ApkMetadata {
+        /// Path to a user-selected local APK file.
+        #[arg(long, value_name = "APK")]
+        apk: PathBuf,
+        /// Optional path to the Android SDK Build Tools aapt executable.
+        #[arg(long, value_name = "PATH")]
+        aapt_path: Option<PathBuf>,
     },
     /// Run local package intelligence and create a non-executable cleanup proposal.
     Analyze {
@@ -166,6 +176,21 @@ async fn main() -> Result<()> {
                 print_app_ops(&operations);
             }
         }
+        Commands::ApkMetadata { apk, aapt_path } => {
+            let mut aapt = AaptClient::new();
+            if let Some(path) = aapt_path {
+                aapt = aapt.with_executable(path);
+            }
+            let metadata = aapt
+                .inspect(&apk)
+                .await
+                .context("could not inspect local APK metadata with aapt")?;
+            if cli.json {
+                print_json(&metadata)?;
+            } else {
+                print_apk_metadata(&metadata);
+            }
+        }
         Commands::Analyze { serial } => {
             let device_id = DeviceId::new(serial).context("invalid device serial")?;
             let pack = bundled_baseline().context("could not load bundled knowledge baseline")?;
@@ -265,6 +290,22 @@ fn print_optional(label: &str, value: Option<&str>) {
     println!("{label}: {}", value.unwrap_or("unknown"));
 }
 
+
+fn print_apk_metadata(metadata: &ApkMetadata) {
+    print_optional("Package", metadata.package_name.as_deref());
+    print_optional("Application label", metadata.application_label.as_deref());
+    print_optional("Version code", metadata.version_code.as_deref());
+    print_optional("Version name", metadata.version_name.as_deref());
+    print_optional("Minimum SDK", metadata.min_sdk.as_deref());
+    print_optional("Target SDK", metadata.target_sdk.as_deref());
+    print_optional("Launchable activity", metadata.launchable_activity.as_deref());
+    println!("Native ABIs: {}", if metadata.native_code.is_empty() { "unknown".to_owned() } else { metadata.native_code.join(", ") });
+    println!("\\nREQUESTED MANIFEST PERMISSIONS ({})", metadata.requested_permissions.len());
+    for permission in &metadata.requested_permissions {
+        println!("- {permission}");
+    }
+    println!("\\nManifest metadata describes declarations, not runtime grant state or actual access.");
+}
 
 fn print_app_ops(operations: &[AndroidAppOp]) {
     if operations.is_empty() {
