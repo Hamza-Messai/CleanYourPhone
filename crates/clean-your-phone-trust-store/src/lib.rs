@@ -1928,4 +1928,26 @@ mod tests {
     }
 
 
+    #[test]
+    fn schema_v8_migrates_to_persistent_knowledge_lifecycle_v9() {
+        let root=root();
+        let db=Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE trust_meta(k TEXT PRIMARY KEY,v TEXT NOT NULL);
+            INSERT INTO trust_meta(k,v) VALUES('schema','8');
+            CREATE TABLE signing_keys(key_id TEXT PRIMARY KEY,public_key_hex TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN ('root','release')),valid_from INTEGER NOT NULL CHECK(valid_from>0),revoked_at INTEGER NULL);
+        ").unwrap();
+        db.execute("INSERT INTO signing_keys(key_id,public_key_hex,role,valid_from,revoked_at) VALUES(?1,?2,'root',?3,NULL)",
+            params![root.key_id,root.public_key_hex,to_i64(root.valid_from_sequence).unwrap()]).unwrap();
+        let store=SqliteTrustStore::initialize(db,vec![root]).unwrap();
+        assert!(store.knowledge_sources().unwrap().is_empty());
+        let source=KnowledgeSource{
+            source_id:"migrated-community".into(),display_name:"Migrated Community".into(),
+            kind:SourceKind::CommunityRepository,trust:TrustLevel::Unverified,version:"1.0.0".into(),
+            validation:ValidationStatus::SchemaValid,updated_at_unix_ms:None,homepage:None,
+        };
+        store.register_community_source(&source,100).unwrap();
+        assert_eq!(store.knowledge_sources().unwrap().len(),1);
+    }
+
+
 }
