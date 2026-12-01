@@ -1,7 +1,7 @@
 # Security Readiness Checklist — Authentication, Signed Knowledge, Execution and Recovery
 
 > Status: planning and owner-input document  
-> Baseline: `main` after PR #67 — pinned production root, signed repository-index anti-rollback, SQLite-backed ETag/cache binding, deterministic refresh coordination, durable fail-closed retry/backoff, and signed root-rotation lineage are present. PR #65 adds bounded HTTPS distribution of continuity-preserving root rotations; PR #66 makes exact rotation-feed replays idempotent while rejecting conflicting records; PR #67 orders coordinated refresh as root rotations, revocations, then repository index. Explicit CLI/MCP refresh entrypoints and operator-supplied repository configuration are now present. Automatic startup/resume, protected platform storage, lost-root recovery, and execution gates remain incomplete.
+> Baseline: `main` after PR #68 — pinned production root, signed repository-index anti-rollback, SQLite-backed ETag/cache binding, deterministic refresh coordination, durable fail-closed retry/backoff, and signed root-rotation lineage are present. PR #65 adds bounded HTTPS distribution of continuity-preserving root rotations; PR #66 makes exact rotation-feed replays idempotent while rejecting conflicting records; PR #67 orders coordinated refresh as root rotations, revocations, then repository index. Explicit CLI/MCP refresh entrypoints and operator-supplied repository configuration are now present. PR #69 adds protected per-user default trust storage on Unix, an opt-in fail-closed MCP startup refresh, and an adopted manual root-loss recovery policy. Windows inherited APPDATA ACLs are not verified. Automated lost-root recovery, OS key-store integration, authenticated backup, tamper-evident audit, and execution gates remain incomplete.
 > Scope: complete the security prerequisites for milestones 3–5. This document does not enable device mutation.
 
 This document lists the decisions, material, and local checks the project owner should provide before implementation continues. **Do not send passwords, private keys, recovery codes, device serial numbers, or other secrets in GitHub issues, pull requests, or ChatGPT.** Public keys and non-secret policy choices are safe to share.
@@ -368,9 +368,9 @@ Do not merge a later-stage PR merely because it compiles. Each gate requires its
 - [x] Refresh revocations before indexes; fail the refresh operation on either failure and keep activation blocked.
 - [x] Apply root rotations before revocation snapshots and the signed repository index on each coordinator invocation.
 - [x] Provide explicit CLI and MCP entrypoints with operator-supplied repository configuration; ordinary startup remains offline.
-- [ ] Decide and implement a protected per-user trust database/cache location and platform ACL policy.
-- [ ] Wire a reviewed opt-in startup/resume refresh policy for supported hosts.
+- [x] Add a per-user platform default trust database path and restrictive Unix directory/file permissions; reject symlink database targets. Windows uses APPDATA inherited ACLs, not programmatically verified.
+- [x] Add opt-in, fail-closed MCP startup refresh (CLEANYOURPHONE_REFRESH_ON_STARTUP=1); CLI remains explicit. No background or OS resume scheduler.
 - [x] Persist independent retry state and capped exponential backoff; return an explicit fail-closed deferral while a retry is not yet due.
 - [x] Define and implement continuity-preserving root rotation with an ordered signed statement log and production-open lineage replay.
 - [x] Distribute continuity-preserving signed root-rotation statements through the bounded HTTPS repository client.
-- [ ] Define a separately authenticated lost-root recovery/root-bundle channel; continuity-preserving rotation cannot recover a lost or compromised sole root.
+- [x] Adopt a manual lost-root policy: preserve old trust state and recover only through a separately reviewed application release with a newly pinned root; no unsigned reset or remote replacement. Automated recovery and a separately authenticated root-bundle channel remain unimplemented.
