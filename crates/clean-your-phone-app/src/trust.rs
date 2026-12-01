@@ -201,6 +201,8 @@ pub enum TrustBoundaryError {
     #[error("authentication or confirmation evidence has expired")] Expired,
     #[error("confirmation does not match the trusted challenge")] ChallengeMismatch,
     #[error("operating-system randomness is unavailable")] RandomnessUnavailable,
+    #[error("native host authentication is not implemented")] NativeAuthenticationUnavailable,
+    #[error("trusted app-owned confirmation surface is not implemented")] TrustedConfirmationUnavailable,
     #[error("confirmation presentation does not match the exact plan and challenge")] ConfirmationViewMismatch,
 }
 
