@@ -199,12 +199,12 @@ mod tests {
         let release_hex = release_public.iter().map(|b| format!("{b:02x}")).collect::<String>();
         let mut rotation = KeyRotationStatement {
             root_key_id: "test-root".into(),
-            sequence: 2,
+            sequence: 1,
             new_key: PinnedKey {
                 key_id: "test-release".into(),
                 public_key_hex: release_hex,
                 role: KeyRole::Release,
-                valid_from_sequence: 2,
+                valid_from_sequence: 1,
                 revoked_at_sequence: None,
             },
             signature_hex: String::new(),
@@ -233,7 +233,7 @@ mod tests {
         };
 
         store.verify_and_accept(&signed, payload, 500, "0.1.0").unwrap();
-        assert_eq!(store.highest_accepted_sequence("clean-your-phone").unwrap(), Some(1));
+        assert_eq!(store.highest_accepted_sequence("bundled-baseline").unwrap(), Some(1));
         assert!(matches!(
             store.verify_and_accept(&signed, payload, 500, "0.1.0"),
             Err(TrustStoreError::Verification(SignatureError::Rollback))
