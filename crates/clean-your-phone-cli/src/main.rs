@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use clean_your_phone_adb::AdbClient;
-use clean_your_phone_apk::{AaptClient, AaptComponentClient, ApkComponentInventory, ApkMetadata, ApkSignatureReport, ApkSignerClient};
+use clean_your_phone_apk::{AaptClient, AaptComponentClient, ApkComponentInventory, ApkMetadata, ApkSignatureReport, ApkSignerClient, ApkSdkAnalysis, analyze_sdk_compatibility};
 use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport};
 use clean_your_phone_core::{AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
@@ -77,6 +77,13 @@ enum Commands {
         #[arg(long, value_name = "APK")]
         apk: PathBuf,
         /// Optional path to the Android SDK Build Tools aapt executable.
+        #[arg(long, value_name = "PATH")]
+        aapt_path: Option<PathBuf>,
+    },
+    /// Analyze min/target SDK declarations and compatibility observations for a local APK.
+    ApkSdkAnalysis {
+        #[arg(long, value_name = "APK")]
+        apk: PathBuf,
         #[arg(long, value_name = "PATH")]
         aapt_path: Option<PathBuf>,
     },
@@ -222,6 +229,13 @@ async fn main() -> Result<()> {
                 print_apk_components(&inventory);
             }
         }
+        Commands::ApkSdkAnalysis { apk, aapt_path } => {
+            let mut aapt = AaptClient::new();
+            if let Some(path) = aapt_path { aapt = aapt.with_executable(path); }
+            let metadata = aapt.inspect(&apk).await.context("could not inspect local APK SDK metadata with aapt")?;
+            let analysis = analyze_sdk_compatibility(&metadata);
+            if cli.json { print_json(&analysis)?; } else { print_apk_sdk_analysis(&analysis); }
+        }
         Commands::ApkSignature { apk, apksigner_path } => {
             let mut signer = ApkSignerClient::new();
             if let Some(path) = apksigner_path {
@@ -334,6 +348,20 @@ fn print_optional(label: &str, value: Option<&str>) {
     println!("{label}: {}", value.unwrap_or("unknown"));
 }
 
+
+fn print_apk_sdk_analysis(analysis: &ApkSdkAnalysis) {
+    fn print_level(label: &str, level: Option<&clean_your_phone_apk::SdkLevel>) {
+        match level {
+            Some(level) => println!("{label}: API {} ({})", level.api_level, level.android_release.as_deref().unwrap_or("unknown Android release")),
+            None => println!("{label}: unknown / not numeric"),
+        }
+    }
+    print_level("Minimum SDK", analysis.min_sdk.as_ref());
+    print_level("Target SDK", analysis.target_sdk.as_ref());
+    println!("\nCOMPATIBILITY OBSERVATIONS ({})", analysis.observations.len());
+    for observation in &analysis.observations { println!("- {:?}: {}", observation.code, observation.message); }
+    println!("\nThese observations describe declared compatibility behavior, not vulnerabilities or proof of runtime behavior.");
+}
 
 fn print_apk_metadata(metadata: &ApkMetadata) {
     print_optional("Package", metadata.package_name.as_deref());
