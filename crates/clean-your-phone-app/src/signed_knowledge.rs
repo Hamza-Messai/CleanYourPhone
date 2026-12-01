@@ -39,6 +39,13 @@ impl SignedKnowledgeService {
         self.store.store_verified_repository_response(origin,path,etag,body,binding_sha256,sequence,expires_at_unix,now_unix)
     }
 
+    /// Loads a cached response by its exact ETag; callers must re-check its signed binding.
+    pub fn load_cached_repository_response(
+        &self, origin: &str, path: &str, etag: &str, now_unix: u64,
+    ) -> Result<CachedRepositoryResponse, TrustStoreError> {
+        self.store.load_cached_repository_response(origin,path,etag,now_unix)
+    }
+
     /// Loads a cached representation only when its ETag, digest, current signed binding,
     /// sequence and expiry all match.
     pub fn load_verified_repository_response(
