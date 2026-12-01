@@ -684,6 +684,7 @@ mod tests {
         let accepted = store.accept_repository_index(&index, 500).unwrap();
         assert_eq!(accepted.sequence, 1);
         assert_eq!(store.repository_index_status().unwrap(), Some(accepted));
+        assert_eq!(store.confirm_cached_repository_index(&index, 500).unwrap(), accepted);
         assert!(matches!(
             store.accept_repository_index(&index, 501),
             Err(TrustStoreError::RepositoryIndexRollback)
