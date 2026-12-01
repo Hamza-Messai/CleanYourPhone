@@ -1,5 +1,6 @@
-//! SQLite-backed persistence for signed-knowledge trust state.
-//! Stores public keys and revocation digests only; no private key material or network/device I/O.
+//! SQLite-backed persistence for signed-knowledge trust and reviewed community-pack lifecycle.
+//! Stores public keys, revocation state, exact verified data-only payloads, review decisions,
+//! and activation history. It never stores private keys or performs network/device I/O.
 
 use std::{path::Path, sync::Mutex};
 use clean_your_phone_knowledge::{verify_signed_pack, KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, KnowledgePack, KnowledgeSource, PinnedKey, RootRotationStatement, SignatureError, SignedKnowledgePack, SignedPackManifest, SignedSourceRevocationSnapshot, SignedKnowledgeRepositoryIndex, SourceKind, SourceRevocationStatement, TrustLevel, ValidationStatus, VerifiedKnowledgePack};
