@@ -27,7 +27,7 @@ Updated: 2026-12-01
 - Shared application analysis workflow used by CLI and MCP.
 - CLI `analyze --serial` and MCP `analyze_device_packages`.
 
-### Phase 3 — Privacy and APK Analysis (initial slice)
+### Phase 3 — Privacy and APK Analysis
 - Validated package identifier type to prevent unsafe remote-shell argument values.
 - Read-only `dumpsys package <package>` query through bounded ADB process execution.
 - Parser for requested permissions and install/runtime grant states; unknown grant states remain unknown.
