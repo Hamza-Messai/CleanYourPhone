@@ -123,6 +123,18 @@ impl SqliteTrustStore {
         let mut db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
         let tx = db.transaction()?;
         let ring = load_keyring(&tx)?;
+        let snapshot_state: Option<(i64, i64, i64)> = tx.query_row(
+            "SELECT sequence,issued_at,expires_at FROM revocation_snapshot_state WHERE singleton=1",
+            [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        ).optional()?;
+        let (snapshot_sequence, snapshot_issued, snapshot_expires) =
+            snapshot_state.ok_or(TrustStoreError::MissingSnapshot)?;
+        let snapshot_issued = to_u64(snapshot_issued)?;
+        let snapshot_expires = to_u64(snapshot_expires)?;
+        if now < snapshot_issued || now >= snapshot_expires || now - snapshot_issued > 86_400 {
+            return Err(TrustStoreError::StaleSnapshot);
+        }
+        let _snapshot_sequence = to_u64(snapshot_sequence)?;
         let high: Option<i64> = tx.query_row(
             "SELECT sequence FROM source_sequences WHERE source_id=?1",
             [&signed.manifest.source_id], |r| r.get(0)
@@ -364,6 +376,17 @@ mod tests {
         let root_signing = SigningKey::from_bytes(&[7; 32]);
         let release_signing = SigningKey::from_bytes(&[8; 32]);
         let store = SqliteTrustStore::open_in_memory(vec![root()]).unwrap();
+        let mut snapshot = SignedSourceRevocationSnapshot {
+            root_key_id: "test-root".into(),
+            sequence: 1,
+            issued_at_unix: 400,
+            expires_at_unix: 86_800,
+            statements: Vec::new(),
+            signature_hex: String::new(),
+        };
+        snapshot.signature_hex = root_signing.sign(&snapshot.signing_bytes().unwrap()).to_bytes()
+            .iter().map(|b| format!("{b:02x}")).collect();
+        store.apply_source_revocation_snapshot(&snapshot, 500).unwrap();
         let release_public = release_signing.verifying_key().to_bytes();
         let release_hex = release_public.iter().map(|b| format!("{b:02x}")).collect::<String>();
         let mut rotation = KeyRotationStatement {
