@@ -3,10 +3,10 @@
 
 use std::{path::Path, sync::Mutex};
 use clean_your_phone_knowledge::{verify_signed_pack, KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, PinnedKey, SignatureError, SignedKnowledgePack, SignedPackManifest, SignedSourceRevocationSnapshot, SignedKnowledgeRepositoryIndex, SourceRevocationStatement, VerifiedKnowledgePack};
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use thiserror::Error;
 
-const SCHEMA: i64 = 6;
+const SCHEMA: i64 = 7;
 const MAX_CACHED_REPOSITORY_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_CACHED_ETAG_BYTES: usize = 1024;
 
@@ -43,6 +43,28 @@ pub struct RepositoryIndexStatus {
     pub sequence: u64,
     pub issued_at_unix: u64,
     pub expires_at_unix: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RepositoryRefreshKind {
+    Revocations,
+    Index,
+}
+
+impl RepositoryRefreshKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Revocations => "revocations",
+            Self::Index => "index",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RepositoryRefreshAttempt {
+    pub consecutive_failures: u32,
+    pub last_attempt_at_unix: u64,
+    pub next_attempt_at_unix: u64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -177,6 +199,17 @@ impl SqliteTrustStore {
                     )?;
                     version = 6;
                 }
+                if version == 6 {
+                    db.execute_batch(
+                        "CREATE TABLE IF NOT EXISTS repository_refresh_state(
+                           kind TEXT PRIMARY KEY CHECK(kind IN ('revocations','index')),
+                           consecutive_failures INTEGER NOT NULL CHECK(consecutive_failures > 0),
+                           last_attempt_at INTEGER NOT NULL CHECK(last_attempt_at > 0),
+                           next_attempt_at INTEGER NOT NULL CHECK(next_attempt_at >= last_attempt_at));
+                         UPDATE trust_meta SET v='7' WHERE k='schema';"
+                    )?;
+                    version = 7;
+                }
                 if version != SCHEMA { return Err(TrustStoreError::UnsupportedSchema(version)); }
             }
             None => {
@@ -214,7 +247,12 @@ impl SqliteTrustStore {
                        etag TEXT NOT NULL, body BLOB NOT NULL, body_sha256 TEXT NOT NULL,
                        binding_sha256 TEXT NOT NULL, sequence INTEGER NOT NULL CHECK(sequence > 0),
                        expires_at INTEGER NOT NULL CHECK(expires_at > 0), stored_at INTEGER NOT NULL CHECK(stored_at > 0),
-                       PRIMARY KEY(repository_origin,relative_path));"
+                       PRIMARY KEY(repository_origin,relative_path));
+                     CREATE TABLE repository_refresh_state(
+                       kind TEXT PRIMARY KEY CHECK(kind IN ('revocations','index')),
+                       consecutive_failures INTEGER NOT NULL CHECK(consecutive_failures > 0),
+                       last_attempt_at INTEGER NOT NULL CHECK(last_attempt_at > 0),
+                       next_attempt_at INTEGER NOT NULL CHECK(next_attempt_at >= last_attempt_at));"
                 )?;
                 tx.commit()?;
             }
@@ -400,6 +438,78 @@ impl SqliteTrustStore {
             issued_at_unix: to_u64(issued)?,
             expires_at_unix: to_u64(expires)?,
         })).transpose()
+    }
+
+    /// Returns the persisted retry checkpoint for one metadata refresh stream.
+    pub fn repository_refresh_attempt(
+        &self,
+        kind: RepositoryRefreshKind,
+    ) -> Result<Option<RepositoryRefreshAttempt>, TrustStoreError> {
+        let db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let row: Option<(i64, i64, i64)> = db.query_row(
+            "SELECT consecutive_failures,last_attempt_at,next_attempt_at FROM repository_refresh_state WHERE kind=?1",
+            [kind.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ).optional()?;
+        row.map(|(failures, last, next)| {
+            let failures = u32::try_from(failures).map_err(|_| TrustStoreError::InvalidState)?;
+            Ok(RepositoryRefreshAttempt {
+                consecutive_failures: failures,
+                last_attempt_at_unix: to_u64(last)?,
+                next_attempt_at_unix: to_u64(next)?,
+            })
+        }).transpose()
+    }
+
+    /// Records a failed refresh and schedules deterministic capped exponential backoff.
+    /// The first retry is after 30 seconds; delays cap at six hours. Raw error text is not stored.
+    pub fn record_repository_refresh_failure(
+        &self,
+        kind: RepositoryRefreshKind,
+        attempted_at_unix: u64,
+    ) -> Result<RepositoryRefreshAttempt, TrustStoreError> {
+        let mut db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let previous: Option<(i64, i64)> = tx.query_row(
+            "SELECT consecutive_failures,last_attempt_at FROM repository_refresh_state WHERE kind=?1",
+            [kind.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).optional()?;
+        let previous_failures = if let Some((failures, last_attempt)) = previous {
+            if attempted_at_unix < to_u64(last_attempt)? {
+                return Err(TrustStoreError::ClockRollback);
+            }
+            u32::try_from(failures).map_err(|_| TrustStoreError::InvalidState)?
+        } else {
+            0
+        };
+        let failures = previous_failures.saturating_add(1).min(32);
+        let exponent = failures.saturating_sub(1).min(10);
+        let delay = 30_u64.saturating_mul(1_u64 << exponent).min(6 * 60 * 60);
+        let next_attempt = attempted_at_unix.checked_add(delay).ok_or(TrustStoreError::InvalidState)?;
+        tx.execute(
+            "INSERT INTO repository_refresh_state(kind,consecutive_failures,last_attempt_at,next_attempt_at)
+             VALUES(?1,?2,?3,?4)
+             ON CONFLICT(kind) DO UPDATE SET consecutive_failures=excluded.consecutive_failures,
+               last_attempt_at=excluded.last_attempt_at,next_attempt_at=excluded.next_attempt_at",
+            params![kind.as_str(), i64::from(failures), to_i64(attempted_at_unix)?, to_i64(next_attempt)?],
+        )?;
+        tx.commit()?;
+        Ok(RepositoryRefreshAttempt {
+            consecutive_failures: failures,
+            last_attempt_at_unix: attempted_at_unix,
+            next_attempt_at_unix: next_attempt,
+        })
+    }
+
+    /// Clears retry state only after a refresh has been accepted successfully.
+    pub fn clear_repository_refresh_failure(
+        &self,
+        kind: RepositoryRefreshKind,
+    ) -> Result<(), TrustStoreError> {
+        let db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        db.execute("DELETE FROM repository_refresh_state WHERE kind=?1", [kind.as_str()])?;
+        Ok(())
     }
 
     /// Verifies the exact payload and advances its source sequence in the same transaction.
