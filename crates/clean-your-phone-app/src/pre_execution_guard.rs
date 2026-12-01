@@ -92,7 +92,7 @@ impl PreExecutionGuard {
     }
 
     pub fn new(maximum_evidence_age_ms: u64) -> Result<Self, PreExecutionGuardError> {
-        Self::new_with_audit_capacity(maximum_evidence_age_ms, 10_000)
+        Self::new_with_audit_capacity(maximum_evidence_age_ms, super::DEFAULT_AUDIT_CAPACITY)
     }
 
     /// Creates a guard with an explicit bounded audit capacity for controlled deployments
