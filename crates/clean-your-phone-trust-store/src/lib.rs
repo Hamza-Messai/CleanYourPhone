@@ -1795,4 +1795,39 @@ mod tests {
         let key=root();
         assert!(SqliteTrustStore::open_in_memory(vec![key.clone(),key]).is_err());
     }
+    #[test]
+    fn community_source_registry_is_explicit_and_never_accepts_self_asserted_official_kind() {
+        let store=SqliteTrustStore::open_in_memory(vec![root()]).unwrap();
+        let source=KnowledgeSource{
+            source_id:"community-fixture".into(),display_name:"Community Fixture".into(),
+            kind:SourceKind::CommunityRepository,trust:TrustLevel::Unverified,version:"1.0.0".into(),
+            validation:ValidationStatus::SchemaValid,updated_at_unix_ms:Some(100_000),homepage:Some("https://example.org/knowledge".into()),
+        };
+        store.register_community_source(&source,100).unwrap();
+        assert_eq!(store.knowledge_sources().unwrap().len(),1);
+        store.set_community_source_enabled("community-fixture",false,101).unwrap();
+        assert!(!store.knowledge_sources().unwrap()[0].enabled);
+        store.set_community_source_enabled("community-fixture",true,102).unwrap();
+        assert!(store.knowledge_sources().unwrap()[0].enabled);
+        let mut forged_official=source;
+        forged_official.kind=SourceKind::OfficialRepository;
+        assert_eq!(store.register_community_source(&forged_official,103).unwrap_err(),TrustStoreError::UnsupportedKnowledgeSource);
+    }
+
+    #[test]
+    fn community_source_registration_is_idempotent_only_for_identical_metadata() {
+        let store=SqliteTrustStore::open_in_memory(vec![root()]).unwrap();
+        let source=KnowledgeSource{
+            source_id:"community-repeat".into(),display_name:"Community Repeat".into(),
+            kind:SourceKind::CommunityRepository,trust:TrustLevel::Unverified,version:"1.0.0".into(),
+            validation:ValidationStatus::SchemaValid,updated_at_unix_ms:None,homepage:None,
+        };
+        store.register_community_source(&source,100).unwrap();
+        store.register_community_source(&source,101).unwrap();
+        let mut changed=source;
+        changed.display_name="Impersonated Name".into();
+        assert_eq!(store.register_community_source(&changed,102).unwrap_err(),TrustStoreError::InvalidKnowledgeReview);
+    }
+
+
 }
