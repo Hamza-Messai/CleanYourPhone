@@ -199,6 +199,19 @@ mod tests {
     }
 
     #[test]
+    fn authenticated_principal_is_bound_to_the_exact_random_authentication_nonce() {
+        let operator = LocalOperatorId::new("operator-nonce").unwrap();
+        let challenge_a = AuthenticationChallenge::new("auth-nonce-a", operator.clone(), 100, 900).unwrap();
+        let challenge_b = AuthenticationChallenge::new("auth-nonce-b", operator, 100, 900).unwrap();
+        assert_ne!(challenge_a.nonce(), challenge_b.nonce());
+        let principal = AuthenticatedPrincipal::verified(
+            "principal-nonce".into(), &challenge_a, AuthenticationMethod::OperatingSystem, 100, 900,
+        ).unwrap();
+        assert!(principal.matches_authentication_challenge(&challenge_a));
+        assert!(!principal.matches_authentication_challenge(&challenge_b));
+    }
+
+    #[test]
     fn receipt_is_bound_to_principal_plan_device_and_expiry() {
         let operator = LocalOperatorId::new("operator-1").unwrap();
         let auth = AuthenticationChallenge::new("auth-1", operator, 100, 1_000).unwrap();
