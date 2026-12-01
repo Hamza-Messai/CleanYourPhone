@@ -20,7 +20,7 @@ Updated: 2026-12-01
 - Separate `clean-your-phone-knowledge` crate; knowledge remains independent from core policy.
 - Versioned schema v1 with source metadata, trust/validation labels, compatibility scopes, package classification, confidence, risk, dependencies, service relationships, and evidence references.
 - Bundled data-only baseline and a generic exact-match device profile.
-- Imported pack parser downgrades self-declared trust/signature claims to unverified/schema-valid; only the bundled baseline receives bundled trust in code.
+- Imported pack parser downgrades source trust/signature claims and normalizes nested profile/package evidence provenance to the pack source/version; pack/source/version metadata, evidence identifiers, dependency lists, and compatibility/service values receive bounded validation. This is schema/provenance hygiene, not cryptographic source authentication.
 - Deterministic exact profile matching with explicit ambiguity.
 - Knowledge-pack validation rejects duplicate profile identifiers within a single pack while still surfacing equal matches across separate sources as ambiguity.
 - Package resolution that excludes incompatible records, skips invalid/revoked sources, preserves contradictory classification/risk records, and binds evidence provenance to the actual pack source.
@@ -70,6 +70,9 @@ Updated: 2026-12-01
 - Local operator labels are explicitly not authenticated accounts. Session context binds to one operator, has a bounded validity window, supports revocation in the domain model, and rejects mismatched, future, expired, or revoked sessions.
 - Approval records now capture the local operator ID and session ID. Recording validates the session at approval time; validating an approval rechecks that exact operator/session against the process-local session registry, so session expiry or revocation blocks further validation.
 - These primitives do not authenticate a human, issue credentials/tokens, persist sessions, or authorize device execution. Local operator/session binding is contextual attribution only, not proof of a verified person or trusted human confirmation. Both registries remain process-local.
+
+- Knowledge pack validation now rejects malformed pack IDs/versions, blank/control-containing or oversized metadata, invalid evidence source/record/version identifiers, duplicate/self-dependencies, and duplicate or invalid compatibility/service values. Imported evidence cannot preserve self-asserted source IDs, trust labels, or signature states through `parse_pack`.
+- Package resolution validates the requested package identifier and no longer uses self-asserted trust labels to rank consistent records; classification/risk conflicts remain explicit.
 
 ## Explicitly not implemented
 

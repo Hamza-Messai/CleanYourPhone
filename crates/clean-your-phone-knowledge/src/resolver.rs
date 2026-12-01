@@ -1,4 +1,4 @@
-use crate::{DeviceProfile, KnowledgeError, KnowledgePack, PackageKnowledge, TrustLevel, EvidenceReference};
+use crate::{DeviceProfile, KnowledgeError, KnowledgePack, PackageKnowledge, EvidenceReference};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -48,13 +48,15 @@ pub enum ProfileResolution {
 /// Resolve package knowledge without treating any source as an authorization.
 ///
 /// Incompatible records are excluded. Conflicting classification/risk claims are returned
-/// intact rather than choosing a permissive answer. Trust metadata is used only to select
-/// among substantively consistent records.
+/// intact rather than choosing a permissive answer. Trust labels do not rank records here:
+/// source authenticity must be established by a future source registry, not self-asserted
+/// metadata. Consistent records are ranked by confidence and deterministic source order.
 pub fn resolve_package(
     package_name: &str,
     packs: &[KnowledgePack],
     facts: &DeviceFacts,
 ) -> Result<PackageResolution, KnowledgeError> {
+    crate::validate_package_name(package_name)?;
     let mut records = Vec::new();
     for pack in packs {
         pack.validate()?;
@@ -83,7 +85,7 @@ pub fn resolve_package(
                         note: Some("Provenance attached by the pack resolver.".to_owned()),
                     });
                 }
-                records.push((pack.source.trust.clone(), pack.source.source_id.clone(), normalized));
+                records.push((pack.source.source_id.clone(), normalized));
             }
         }
     }
@@ -96,27 +98,26 @@ pub fn resolve_package(
         });
     }
 
-    let first_classification = records[0].2.classification.clone();
-    let first_risk = records[0].2.risk;
-    let contradictory = records.iter().any(|(_, _, record)| {
+    let first_classification = records[0].1.classification.clone();
+    let first_risk = records[0].1.risk;
+    let contradictory = records.iter().any(|(_, record)| {
         record.classification != first_classification || record.risk != first_risk
     });
     if contradictory {
-        records.sort_by(|left, right| left.1.cmp(&right.1).then(left.2.rationale.cmp(&right.2.rationale)));
+        records.sort_by(|left, right| left.0.cmp(&right.0).then(left.1.rationale.cmp(&right.1.rationale)));
         return Ok(PackageResolution {
             package_name: package_name.to_owned(),
             applicable_record_count: records.len(),
-            state: PackageResolutionState::Conflict(records.into_iter().map(|(_, _, record)| record).collect()),
+            state: PackageResolutionState::Conflict(records.into_iter().map(|(_, record)| record).collect()),
         });
     }
 
     records.sort_by(|left, right| {
-        trust_rank(&right.0).cmp(&trust_rank(&left.0))
-            .then(right.2.confidence.cmp(&left.2.confidence))
-            .then(left.1.cmp(&right.1))
+        right.1.confidence.cmp(&left.1.confidence)
+            .then(left.0.cmp(&right.0))
     });
-    let mut selected = records[0].2.clone();
-    for (_, _, record) in records.iter().skip(1) {
+    let mut selected = records[0].1.clone();
+    for (_, record) in records.iter().skip(1) {
         selected.evidence.extend(record.evidence.clone());
     }
     selected.evidence.sort_by(|a, b| a.source_id.cmp(&b.source_id).then(a.record_id.cmp(&b.record_id)));
@@ -167,15 +168,6 @@ pub fn resolve_profiles(packs: &[KnowledgePack], facts: &DeviceFacts) -> Result<
     }
 }
 
-fn trust_rank(trust: &TrustLevel) -> u8 {
-    match trust {
-        TrustLevel::BundledBaseline => 4,
-        TrustLevel::OfficialReviewed => 3,
-        TrustLevel::CommunityReviewed => 2,
-        TrustLevel::Unverified => 1,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,6 +205,37 @@ mod tests {
         second.packages = vec![base.packages[2].clone()];
         let result = resolve_package("com.android.settings", &[bundled_baseline().unwrap(), second], &facts()).unwrap();
         assert!(matches!(result.state, PackageResolutionState::Conflict(records) if records.len() == 2));
+    }
+
+    #[test]
+    fn invalid_package_query_is_rejected() {
+        assert!(matches!(
+            resolve_package("../unsafe", &[], &facts()),
+            Err(KnowledgeError::InvalidPackageName(_))
+        ));
+    }
+
+    #[test]
+    fn self_asserted_trust_does_not_outweigh_confidence() {
+        let mut high_confidence = bundled_baseline().unwrap();
+        high_confidence.source.trust = TrustLevel::Unverified;
+        high_confidence.packages[0].confidence = 80;
+
+        let mut low_confidence = bundled_baseline().unwrap();
+        low_confidence.source.source_id = "claimed-official".into();
+        low_confidence.source.trust = TrustLevel::OfficialReviewed;
+        low_confidence.packages[0].confidence = 50;
+
+        let result = resolve_package(
+            "com.android.settings",
+            &[low_confidence, high_confidence],
+            &facts(),
+        )
+        .unwrap();
+        assert!(matches!(
+            result.state,
+            PackageResolutionState::Resolved(record) if record.confidence == 80
+        ));
     }
 
     #[test]

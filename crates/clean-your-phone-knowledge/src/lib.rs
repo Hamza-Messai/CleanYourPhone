@@ -27,6 +27,12 @@ pub enum KnowledgeError {
     InvalidProfileId(String),
     #[error("invalid source identifier: {0}")]
     InvalidSourceId(String),
+    #[error("invalid pack identifier: {0}")]
+    InvalidPackId(String),
+    #[error("invalid metadata field: {0}")]
+    InvalidMetadata(String),
+    #[error("invalid evidence reference: {0}")]
+    InvalidEvidenceReference(String),
     #[error("knowledge JSON is invalid: {0}")]
     Json(#[from] serde_json::Error),
 }
@@ -79,6 +85,23 @@ impl KnowledgeSource {
         if !valid_slug(&self.source_id) {
             return Err(KnowledgeError::InvalidSourceId(self.source_id.clone()));
         }
+        validate_text("source display name", &self.display_name, 128)?;
+        validate_version(&self.version)?;
+        if let Some(homepage) = &self.homepage {
+            let authority = homepage
+                .strip_prefix("https://")
+                .and_then(|rest| rest.split(|character| matches!(character, '/' | '?' | '#')).next())
+                .unwrap_or_default();
+            if homepage.len() > 2048
+                || authority.is_empty()
+                || authority.starts_with('.')
+                || authority.ends_with('.')
+                || authority.contains('@')
+                || homepage.bytes().any(|byte| byte.is_ascii_whitespace())
+            {
+                return Err(KnowledgeError::InvalidMetadata("source homepage must be a bounded HTTPS URL".into()));
+            }
+        }
         Ok(())
     }
 }
@@ -127,6 +150,9 @@ impl CompatibilityScope {
         if matches!((self.min_api, self.max_api), (Some(min), Some(max)) if min > max) {
             return Err(KnowledgeError::InvalidApiRange);
         }
+        validate_unique_values("manufacturer", &self.manufacturers, 128, false)?;
+        validate_unique_values("device codename", &self.device_codenames, 128, true)?;
+        validate_unique_values("fingerprint prefix", &self.fingerprint_prefixes, 256, false)?;
         Ok(())
     }
 
@@ -162,6 +188,22 @@ pub struct EvidenceReference {
     pub note: Option<String>,
 }
 
+impl EvidenceReference {
+    pub fn validate(&self) -> Result<(), KnowledgeError> {
+        if !valid_slug(&self.source_id) {
+            return Err(KnowledgeError::InvalidEvidenceReference("source_id".into()));
+        }
+        if !valid_record_id(&self.record_id) {
+            return Err(KnowledgeError::InvalidEvidenceReference("record_id".into()));
+        }
+        validate_version(&self.source_version)?;
+        if let Some(note) = &self.note {
+            validate_text("evidence note", note, 1000)?;
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct PackageKnowledge {
     pub package_name: String,
@@ -190,9 +232,22 @@ impl PackageKnowledge {
         if self.confidence > 100 {
             return Err(KnowledgeError::InvalidConfidence(self.confidence));
         }
+        validate_text("package rationale", &self.rationale, 2000)?;
+        if let Some(label) = &self.label {
+            validate_text("package label", label, 128)?;
+        }
         self.compatibility.validate()?;
+        let mut dependencies = BTreeSet::new();
         for dependency in &self.dependencies {
             validate_package_name(dependency)?;
+            if dependency == &self.package_name || !dependencies.insert(dependency) {
+                return Err(KnowledgeError::InvalidMetadata("duplicate or self-referential package dependency".into()));
+            }
+        }
+        validate_unique_values("provided service", &self.provided_services, 160, false)?;
+        validate_unique_values("required service", &self.required_services, 160, false)?;
+        for evidence in &self.evidence {
+            evidence.validate()?;
         }
         Ok(())
     }
@@ -221,9 +276,16 @@ impl DeviceProfile {
         if !valid_slug(&self.profile_id) {
             return Err(KnowledgeError::InvalidProfileId(self.profile_id.clone()));
         }
+        validate_text("profile display name", &self.display_name, 160)?;
+        validate_text("profile manufacturer", &self.manufacturer, 128)?;
+        validate_unique_values("model alias", &self.model_aliases, 128, false)?;
+        validate_unique_values("product name", &self.product_names, 128, true)?;
+        validate_unique_values("device codename", &self.device_codenames, 128, true)?;
+        validate_unique_values("fingerprint prefix", &self.fingerprint_prefixes, 256, false)?;
         if matches!((self.min_api, self.max_api), (Some(min), Some(max)) if min > max) {
             return Err(KnowledgeError::InvalidApiRange);
         }
+        self.source.validate()?;
         Ok(())
     }
 
@@ -263,6 +325,10 @@ impl KnowledgePack {
             return Err(KnowledgeError::UnsupportedSchema(self.schema_version));
         }
         self.source.validate()?;
+        if !valid_slug(&self.pack_id) {
+            return Err(KnowledgeError::InvalidPackId(self.pack_id.clone()));
+        }
+        validate_version(&self.pack_version)?;
         let mut package_names = BTreeSet::new();
         for package in &self.packages {
             package.validate()?;
@@ -288,6 +354,21 @@ pub fn parse_pack(json: &str) -> Result<KnowledgePack, KnowledgeError> {
     // a future source registry after independent verification.
     pack.source.trust = TrustLevel::Unverified;
     pack.source.validation = ValidationStatus::SchemaValid;
+    // Imported evidence cannot retain self-asserted provenance or trust labels.
+    for profile in &mut pack.profiles {
+        profile.source.source_id = pack.source.source_id.clone();
+        profile.source.source_version = pack.source.version.clone();
+        profile.source.trust = TrustLevel::Unverified;
+        profile.source.validation = ValidationStatus::SchemaValid;
+    }
+    for package in &mut pack.packages {
+        for evidence in &mut package.evidence {
+            evidence.source_id = pack.source.source_id.clone();
+            evidence.source_version = pack.source.version.clone();
+            evidence.trust = TrustLevel::Unverified;
+            evidence.validation = ValidationStatus::SchemaValid;
+        }
+    }
     Ok(pack)
 }
 
@@ -310,6 +391,50 @@ fn validate_package_name(value: &str) -> Result<(), KnowledgeError> {
 
 fn valid_slug(value: &str) -> bool {
     !value.is_empty() && value.len() <= 96 && value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
+fn validate_text(field: &'static str, value: &str, max_len: usize) -> Result<(), KnowledgeError> {
+    if value.trim().is_empty() || value.len() > max_len || value.chars().any(char::is_control) {
+        return Err(KnowledgeError::InvalidMetadata(field.into()));
+    }
+    Ok(())
+}
+
+fn validate_version(value: &str) -> Result<(), KnowledgeError> {
+    if value.is_empty()
+        || value.len() > 64
+        || !value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'+' | b'-' | b'_'))
+    {
+        return Err(KnowledgeError::InvalidMetadata("version".into()));
+    }
+    Ok(())
+}
+
+fn validate_unique_values(
+    field: &'static str,
+    values: &[String],
+    max_len: usize,
+    ascii_identifier: bool,
+) -> Result<(), KnowledgeError> {
+    let mut seen = BTreeSet::new();
+    for value in values {
+        validate_text(field, value, max_len)?;
+        if (ascii_identifier && !value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')))
+            || !seen.insert(value.to_ascii_lowercase())
+        {
+            return Err(KnowledgeError::InvalidMetadata(field.into()));
+        }
+    }
+    Ok(())
+}
+
+fn valid_record_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 160
+        && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        && !value.starts_with('.')
+        && !value.ends_with('.')
+        && !value.contains("..")
 }
 
 #[cfg(test)]
@@ -351,6 +476,53 @@ mod tests {
             pack.validate(),
             Err(KnowledgeError::DuplicateProfile(_))
         ));
+    }
+
+    #[test]
+    fn imported_evidence_cannot_self_assert_source_or_trust() {
+        let mut value: serde_json::Value = serde_json::from_str(include_str!("../data/baseline.v1.json")).unwrap();
+        value["packages"][0]["evidence"][0]["source_id"] = serde_json::Value::String("forged-source".into());
+        value["packages"][0]["evidence"][0]["trust"] = serde_json::Value::String("official_reviewed".into());
+        value["packages"][0]["evidence"][0]["validation"] = serde_json::Value::String("signature_valid".into());
+        let imported = parse_pack(&value.to_string()).unwrap();
+        let evidence = &imported.packages[0].evidence[0];
+        assert_eq!(evidence.source_id, imported.source.source_id);
+        assert_eq!(evidence.source_version, imported.source.version);
+        assert_eq!(evidence.trust, TrustLevel::Unverified);
+        assert_eq!(evidence.validation, ValidationStatus::SchemaValid);
+    }
+
+    #[test]
+    fn rejects_malformed_source_homepage() {
+        let mut pack = bundled_baseline().unwrap();
+        pack.source.homepage = Some("https://".into());
+        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidMetadata(_))));
+
+        let mut pack = bundled_baseline().unwrap();
+        pack.source.homepage = Some("https://.example.org".into());
+        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidMetadata(_))));
+    }
+
+    #[test]
+    fn rejects_invalid_pack_metadata_and_evidence_identifiers() {
+        let mut pack = bundled_baseline().unwrap();
+        pack.pack_id = "../unsafe".into();
+        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidPackId(_))));
+
+        let mut pack = bundled_baseline().unwrap();
+        pack.packages[0].evidence[0].record_id = "../record".into();
+        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidEvidenceReference(_))));
+    }
+
+    #[test]
+    fn rejects_self_referential_and_duplicate_dependencies() {
+        let mut pack = bundled_baseline().unwrap();
+        pack.packages[0].dependencies = vec!["com.android.settings".into()];
+        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidMetadata(_))));
+
+        let mut pack = bundled_baseline().unwrap();
+        pack.packages[0].dependencies = vec!["com.example.dep".into(), "com.example.dep".into()];
+        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidMetadata(_))));
     }
 
     #[test]
