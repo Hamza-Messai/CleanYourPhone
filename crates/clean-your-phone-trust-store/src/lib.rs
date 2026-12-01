@@ -100,6 +100,8 @@ pub struct KnowledgeSourceStatus {
     pub source_id:String,pub display_name:String,pub source_version:String,pub homepage:Option<String>,pub enabled:bool,pub registered_at_unix:u64,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KnowledgePackReviewRecord { pub decision:KnowledgeReviewDecision,pub notes:Option<String>,pub reviewer_label:Option<String>,pub reviewed_at_unix:u64 }
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct KnowledgePackLifecycleRecord {
     pub source_id:String,pub pack_id:String,pub pack_version:String,pub sequence:u64,pub payload_sha256:String,
     pub verified_at_unix:u64,pub expires_at_unix:u64,pub review_status:KnowledgeReviewStatus,
@@ -277,6 +279,10 @@ impl SqliteTrustStore {
                            review_status TEXT NOT NULL CHECK(review_status IN ('pending','approved','rejected')) DEFAULT 'pending',
                            review_notes TEXT NULL, reviewer_label TEXT NULL, reviewed_at INTEGER NULL,
                            PRIMARY KEY(source_id,pack_id,pack_version,payload_sha256), UNIQUE(source_id,sequence));
+                         CREATE TABLE IF NOT EXISTS knowledge_pack_review_history(
+                           id INTEGER PRIMARY KEY AUTOINCREMENT,source_id TEXT NOT NULL,pack_id TEXT NOT NULL,pack_version TEXT NOT NULL,
+                           payload_sha256 TEXT NOT NULL,decision TEXT NOT NULL CHECK(decision IN ('approved','rejected')),
+                           notes TEXT NULL,reviewer_label TEXT NULL,reviewed_at INTEGER NOT NULL CHECK(reviewed_at > 0));
                          CREATE TABLE IF NOT EXISTS knowledge_pack_active(
                            source_id TEXT NOT NULL, pack_id TEXT NOT NULL, pack_version TEXT NOT NULL, payload_sha256 TEXT NOT NULL,
                            activated_at INTEGER NOT NULL CHECK(activated_at > 0), PRIMARY KEY(source_id,pack_id));
@@ -348,6 +354,10 @@ impl SqliteTrustStore {
                        review_status TEXT NOT NULL CHECK(review_status IN ('pending','approved','rejected')) DEFAULT 'pending',
                        review_notes TEXT NULL, reviewer_label TEXT NULL, reviewed_at INTEGER NULL,
                        PRIMARY KEY(source_id,pack_id,pack_version,payload_sha256), UNIQUE(source_id,sequence));
+                     CREATE TABLE knowledge_pack_review_history(
+                       id INTEGER PRIMARY KEY AUTOINCREMENT,source_id TEXT NOT NULL,pack_id TEXT NOT NULL,pack_version TEXT NOT NULL,
+                       payload_sha256 TEXT NOT NULL,decision TEXT NOT NULL CHECK(decision IN ('approved','rejected')),
+                       notes TEXT NULL,reviewer_label TEXT NULL,reviewed_at INTEGER NOT NULL CHECK(reviewed_at > 0));
                      CREATE TABLE knowledge_pack_active(
                        source_id TEXT NOT NULL, pack_id TEXT NOT NULL, pack_version TEXT NOT NULL, payload_sha256 TEXT NOT NULL,
                        activated_at INTEGER NOT NULL CHECK(activated_at > 0), PRIMARY KEY(source_id,pack_id));
@@ -773,6 +783,17 @@ impl SqliteTrustStore {
         rows.collect::<Result<Vec<_>,_>>().map_err(TrustStoreError::from)
     }
 
+    pub fn knowledge_pack_review_history(&self,source_id:&str,pack_id:&str,pack_version:&str,payload_sha256:&str)->Result<Vec<KnowledgePackReviewRecord>,TrustStoreError>{
+        if !valid_sha256(payload_sha256){return Err(TrustStoreError::InvalidKnowledgeReview);}
+        let db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
+        let mut query=db.prepare("SELECT decision,notes,reviewer_label,reviewed_at FROM knowledge_pack_review_history WHERE source_id=?1 AND pack_id=?2 AND pack_version=?3 AND payload_sha256=?4 ORDER BY id")?;
+        let rows=query.query_map(params![source_id,pack_id,pack_version,payload_sha256],|row|{
+            let decision:String=row.get(0)?;
+            Ok(KnowledgePackReviewRecord{decision:match decision.as_str(){"approved"=>KnowledgeReviewDecision::Approved,"rejected"=>KnowledgeReviewDecision::Rejected,_=>return Err(rusqlite::Error::InvalidQuery)},notes:row.get(1)?,reviewer_label:row.get(2)?,reviewed_at_unix:to_u64(row.get(3)?).map_err(|_|rusqlite::Error::InvalidQuery)?})
+        })?;
+        rows.collect::<Result<Vec<_>,_>>().map_err(TrustStoreError::from)
+    }
+
     pub fn knowledge_pack_lifecycle_records(&self,source_id:Option<&str>)->Result<Vec<KnowledgePackLifecycleRecord>,TrustStoreError>{
         let db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
         let mut records=Vec::new();
@@ -947,6 +968,7 @@ impl SqliteTrustStore {
             params![decision.as_str(),notes,reviewer_label,to_i64(now_unix)?,source_id,pack_id,pack_version,payload_sha256]
         )?;
         if changed!=1{return Err(TrustStoreError::KnowledgePackNotFound);}
+        tx.execute("INSERT INTO knowledge_pack_review_history(source_id,pack_id,pack_version,payload_sha256,decision,notes,reviewer_label,reviewed_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![source_id,pack_id,pack_version,payload_sha256,decision.as_str(),notes,reviewer_label,to_i64(now_unix)?])?;
         if decision!=KnowledgeReviewDecision::Approved {
             let active:Option<(String,String)>=tx.query_row(
                 "SELECT pack_version,payload_sha256 FROM knowledge_pack_active WHERE source_id=?1 AND pack_id=?2 AND pack_version=?3 AND payload_sha256=?4",
