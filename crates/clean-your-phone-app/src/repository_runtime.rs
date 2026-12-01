@@ -39,9 +39,9 @@ pub async fn refresh_production_repository(
     config: &RepositoryRuntimeConfig,
     now_unix: u64,
 ) -> Result<RefreshRunReport, RepositoryRuntimeError> {
+    let client = KnowledgeRepositoryClient::new(&config.repository_base_url)?;
     let store = Arc::new(SqliteTrustStore::open_production(&config.trust_database_path)?);
     let service = SignedKnowledgeService::new(store);
-    let client = KnowledgeRepositoryClient::new(&config.repository_base_url)?;
     Ok(refresh_due(
         &client,
         &service,
