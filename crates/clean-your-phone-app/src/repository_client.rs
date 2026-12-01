@@ -31,10 +31,17 @@ pub enum ConditionalManifestFetch {
     Modified { manifest: SignedKnowledgePack, etag: Option<String> },
 }
 
+/// Result for a manifest whose exact bytes are bound by the currently verified repository index.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ConditionalIndexedManifestFetch {
+    NotModified { manifest: SignedKnowledgePack, etag: Option<String> },
+    Modified { manifest: SignedKnowledgePack, etag: Option<String> },
+}
+
 /// Typed result for a root-verified repository discovery index.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ConditionalRepositoryIndexFetch {
-    NotModified { etag: Option<String> },
+    NotModified { index: SignedKnowledgeRepositoryIndex, etag: Option<String> },
     Modified { index: SignedKnowledgeRepositoryIndex, etag: Option<String> },
 }
 
@@ -114,44 +121,114 @@ impl KnowledgeRepositoryClient {
         if_none_match: Option<&str>,
         now_unix: u64,
     ) -> Result<ConditionalRepositoryIndexFetch, RepositoryClientError> {
-        match self.fetch_bounded_conditional(relative_path, MAX_SNAPSHOT_BYTES, if_none_match).await? {
-            ConditionalFetch::NotModified { etag } => Ok(ConditionalRepositoryIndexFetch::NotModified { etag }),
+        let origin = self.base_url.origin().ascii_serialization();
+        let cached = service.latest_cached_repository_response(&origin,relative_path,now_unix)?;
+        let validator_owned = if_none_match.map(str::to_owned).or_else(||cached.as_ref().map(|item|item.etag.clone()));
+        let validator = validator_owned.as_deref();
+        match self.fetch_bounded_conditional(relative_path, MAX_SNAPSHOT_BYTES, validator).await? {
+            ConditionalFetch::NotModified { etag } => {
+                let validator = etag.as_deref().or(validator).ok_or(RepositoryClientError::InvalidEtag)?;
+                let cached = match service.load_cached_repository_response(&origin,relative_path,validator,now_unix) {
+                    Ok(value) => value,
+                    Err(error) => { service.clear_repository_response_cache(&origin,relative_path)?; return Err(error.into()); }
+                };
+                let index: SignedKnowledgeRepositoryIndex = match serde_json::from_slice(&cached.body) {
+                    Ok(value) => value,
+                    Err(error) => { service.clear_repository_response_cache(&origin,relative_path)?; return Err(error.into()); }
+                };
+                let binding = match index.signing_bytes() {
+                    Ok(value) => value,
+                    Err(_) => { service.clear_repository_response_cache(&origin,relative_path)?; return Err(RepositoryClientError::InvalidManifest); }
+                };
+                if cached.sequence != index.sequence || cached.binding_sha256 != sha256_hex(&binding) {
+                    service.clear_repository_response_cache(&origin,relative_path)?;
+                    return Err(RepositoryClientError::IndexBindingMismatch);
+                }
+                if let Err(error) = service.confirm_cached_repository_index(&index,now_unix) {
+                    service.clear_repository_response_cache(&origin,relative_path)?;
+                    return Err(error.into());
+                }
+                Ok(ConditionalRepositoryIndexFetch::NotModified { index, etag: Some(cached.etag) })
+            }
             ConditionalFetch::Modified { bytes, etag } => {
                 let index: SignedKnowledgeRepositoryIndex = serde_json::from_slice(&bytes)?;
                 service.accept_repository_index(&index, now_unix)?;
+                if let Some(ref validator) = etag {
+                    let binding = index.signing_bytes().map_err(|_|RepositoryClientError::InvalidManifest)?;
+                    service.store_verified_repository_response(
+                        &origin,relative_path,validator,&bytes,&sha256_hex(&binding),index.sequence,
+                        index.expires_at_unix,now_unix,
+                    )?;
+                } else {
+                    service.clear_repository_response_cache(&origin,relative_path)?;
+                }
                 Ok(ConditionalRepositoryIndexFetch::Modified { index, etag })
             }
         }
     }
 
-    /// Fetch an indexed manifest and bind its exact response bytes and identity to the
-    /// root-signed index entry before returning its release-signed envelope.
+    /// Fetch an indexed manifest. A 304 is usable only when the exact cached bytes match
+    /// the current root-signed index entry and the persisted ETag/cache binding.
     pub async fn fetch_indexed_manifest(
         &self,
+        service: &SignedKnowledgeService,
+        index: &SignedKnowledgeRepositoryIndex,
         entry: &RepositoryIndexEntry,
         if_none_match: Option<&str>,
-    ) -> Result<ConditionalManifestFetch, RepositoryClientError> {
-        match self.fetch_bounded_conditional(&entry.manifest_path, MAX_SNAPSHOT_BYTES, if_none_match).await? {
-            ConditionalFetch::NotModified { etag } => Ok(ConditionalManifestFetch::NotModified { etag }),
+        now_unix: u64,
+    ) -> Result<ConditionalIndexedManifestFetch, RepositoryClientError> {
+        service.confirm_cached_repository_index(index,now_unix)?;
+        if !index.entries.contains(entry) {
+            return Err(RepositoryClientError::IndexBindingMismatch);
+        }
+        let origin = self.base_url.origin().ascii_serialization();
+        let cached = service.latest_cached_repository_response(&origin,&entry.manifest_path,now_unix)?;
+        let validator_owned = if_none_match.map(str::to_owned).or_else(||cached.as_ref().map(|item|item.etag.clone()));
+        let validator = validator_owned.as_deref();
+        match self.fetch_bounded_conditional(&entry.manifest_path, MAX_SNAPSHOT_BYTES, validator).await? {
+            ConditionalFetch::NotModified { etag } => {
+                let validator = etag.as_deref().or(validator).ok_or(RepositoryClientError::InvalidEtag)?;
+                let cached = match service.load_cached_repository_response(&origin,&entry.manifest_path,validator,now_unix) {
+                    Ok(value) => value,
+                    Err(error) => { service.clear_repository_response_cache(&origin,&entry.manifest_path)?; return Err(error.into()); }
+                };
+                if cached.binding_sha256 != entry.manifest_sha256 || cached.sequence != entry.pack_sequence
+                    || sha256_hex(&cached.body) != entry.manifest_sha256 {
+                    service.clear_repository_response_cache(&origin,&entry.manifest_path)?;
+                    return Err(RepositoryClientError::IndexBindingMismatch);
+                }
+                let manifest: SignedKnowledgePack = match serde_json::from_slice(&cached.body) {
+                    Ok(value) => value,
+                    Err(error) => { service.clear_repository_response_cache(&origin,&entry.manifest_path)?; return Err(error.into()); }
+                };
+                if let Err(error) = validate_indexed_manifest(&manifest,entry) {
+                    service.clear_repository_response_cache(&origin,&entry.manifest_path)?;
+                    return Err(error);
+                }
+                if now_unix < manifest.manifest.created_at_unix || now_unix >= manifest.manifest.expires_at_unix {
+                    service.clear_repository_response_cache(&origin,&entry.manifest_path)?;
+                    return Err(RepositoryClientError::InvalidManifest);
+                }
+                Ok(ConditionalIndexedManifestFetch::NotModified { manifest, etag: Some(cached.etag) })
+            }
             ConditionalFetch::Modified { bytes, etag } => {
                 if sha256_hex(&bytes) != entry.manifest_sha256 {
                     return Err(RepositoryClientError::IndexBindingMismatch);
                 }
                 let manifest: SignedKnowledgePack = serde_json::from_slice(&bytes)?;
-                if manifest.manifest.source_id != entry.source_id
-                    || manifest.manifest.pack_id != entry.pack_id
-                    || manifest.manifest.pack_version != entry.pack_version
-                    || manifest.manifest.sequence != entry.pack_sequence
-                {
-                    return Err(RepositoryClientError::IndexBindingMismatch);
-                }
-                manifest.manifest.signing_bytes().map_err(|_| RepositoryClientError::InvalidManifest)?;
-                if manifest.signature_hex.len() != 128
-                    || !manifest.signature_hex.bytes().all(|b| b.is_ascii_hexdigit())
-                {
+                validate_indexed_manifest(&manifest,entry)?;
+                if now_unix < manifest.manifest.created_at_unix || now_unix >= manifest.manifest.expires_at_unix {
                     return Err(RepositoryClientError::InvalidManifest);
                 }
-                Ok(ConditionalManifestFetch::Modified { manifest, etag })
+                if let Some(ref validator) = etag {
+                    service.store_verified_repository_response(
+                        &origin,&entry.manifest_path,validator,&bytes,&entry.manifest_sha256,
+                        entry.pack_sequence,manifest.manifest.expires_at_unix,now_unix,
+                    )?;
+                } else {
+                    service.clear_repository_response_cache(&origin,&entry.manifest_path)?;
+                }
+                Ok(ConditionalIndexedManifestFetch::Modified { manifest, etag })
             }
         }
     }
@@ -307,6 +384,23 @@ impl KnowledgeRepositoryClient {
         }
         Ok(url)
     }
+}
+
+fn validate_indexed_manifest(
+    manifest: &SignedKnowledgePack,
+    entry: &RepositoryIndexEntry,
+) -> Result<(), RepositoryClientError> {
+    if manifest.manifest.source_id != entry.source_id
+        || manifest.manifest.pack_id != entry.pack_id
+        || manifest.manifest.pack_version != entry.pack_version
+        || manifest.manifest.sequence != entry.pack_sequence {
+        return Err(RepositoryClientError::IndexBindingMismatch);
+    }
+    manifest.manifest.signing_bytes().map_err(|_|RepositoryClientError::InvalidManifest)?;
+    if manifest.signature_hex.len()!=128 || !manifest.signature_hex.bytes().all(|b|b.is_ascii_hexdigit()) {
+        return Err(RepositoryClientError::InvalidManifest);
+    }
+    Ok(())
 }
 
 fn validate_etag(value: &str) -> Result<HeaderValue, RepositoryClientError> {

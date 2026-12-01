@@ -1,7 +1,7 @@
 # Security Readiness Checklist — Authentication, Signed Knowledge, Execution and Recovery
 
 > Status: planning and owner-input document  
-> Baseline: `main` after PR #57 — signed repository-index discovery and durable index anti-rollback are present; production trust bootstrap and execution gates remain incomplete.
+> Baseline: `main` after PR #59 and the durable repository-cache implementation — pinned production root, signed repository-index anti-rollback, and SQLite-backed ETag/cache binding are present; refresh scheduling and execution gates remain incomplete.
 > Scope: complete the security prerequisites for milestones 3–5. This document does not enable device mutation.
 
 This document lists the decisions, material, and local checks the project owner should provide before implementation continues. **Do not send passwords, private keys, recovery codes, device serial numbers, or other secrets in GitHub issues, pull requests, or ChatGPT.** Public keys and non-secret policy choices are safe to share.
@@ -23,7 +23,7 @@ Not implemented yet:
 
 - Production authentication and a trusted human-confirmation adapter.
 - Durable approval/session/challenge storage, protected key material, crash recovery, and retention.
-- Signed pack verification, pinned public keys, key rotation, key revocation, durable root-signed source revocation statements, signed revocation snapshot freshness, bounded HTTPS repository retrieval, and root-signed repository-index discovery with SQLite anti-rollback persistence now exist as foundations. Production root provisioning, OS key-store/ACL and database integrity protections, automatic refresh scheduling, durable ETag/cache coordination, and reviewed source activation remain unimplemented.
+- Signed pack verification, pinned public keys, key rotation, key revocation, durable root-signed source revocation statements, signed revocation snapshot freshness, bounded HTTPS repository retrieval, and root-signed repository-index discovery with SQLite anti-rollback persistence now exist as foundations. The first source-pinned production root and SQLite-backed ETag/cache binding for signed indexes and index-bound manifests are implemented. OS key-store/ACL and database integrity protections, automatic refresh scheduling, authenticated backup, tamper-evident audit, and reviewed source activation remain unimplemented.
 - Per-batch package version and signing-certificate revalidation.
 - A bounded mutation executor, post-action verification, recovery journal, and rollback coordinator.
 
