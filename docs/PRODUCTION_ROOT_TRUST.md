@@ -36,4 +36,4 @@ Use `clean_your_phone_trust_store::SqliteTrustStore::open_production(path)` when
 
 This pinning establishes which public key the application trusts; it does not prove that a signed knowledge pack is safe, reviewed, compatible, or suitable for cleanup. It does not add an activation path. The first root is embedded in source and is not yet delivered through a separately signed, versioned root-bundle update channel. Existing trust databases are not automatically migrated to this root. Repository freshness scheduling, durable ETag/cache binding, OS key-store integration, protected data-directory ACLs, tamper-evident database history, and authenticated backup/restore remain separate work.
 
-The public-key fingerprint is an integrity identifier, not a secret. Never publish or request the private key or its passphrase.
+The public-key fingerprint is an integrity identifier, not a secret. Matching the supplied fingerprint confirms the exact public-key bytes; it does not independently prove possession of the corresponding private key or establish identity through a separate channel. Never publish or request the private key or its passphrase.
