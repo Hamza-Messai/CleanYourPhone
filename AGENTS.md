@@ -2,7 +2,7 @@
 
 ## Mission and active stage
 
-Develop CleanYourPhone according to the approved specifications. The active implementation stage is **Phase 4 — Safe Execution and Recovery (local identity/session lifecycle, trusted approval evidence orchestration, process-local approval foundation; no execution path)**. Device-facing operations remain read-only; approval orchestration records intent only.
+Develop CleanYourPhone according to the approved specifications. The active implementation stage is **Phase 4 — Safe Execution and Recovery (local identity/session model, approval-owned process-local session lifecycle, session-bound approval foundation only; no execution path)**. The current code is read-only.
 
 ## Read first
 
@@ -56,4 +56,4 @@ Read relevant module specifications and tests for each task.
 
 Discover → Inspect → Analyze → Plan → Explain → Request approval → Revalidate → Execute small batches → Verify → Report.
 
-Package intelligence, read-only privacy/APK analysis, and non-executable plan generation are implemented. The process-local approval registry is bounded and binds each approval to the exact plan, device, local operator ID, and session ID. `PlanApprovalService` owns the session registry used for recording and validation, so callers cannot replace it per call; cloned service handles share revocation state. This remains contextual attribution, not authentication or proof of human confirmation. Opaque provider contracts and an application-layer orchestration seam now exist, but no production authentication or human-confirmation provider is implemented. Durable approvals, device-changing execution, verification, and recovery are not implemented. Do not improvise a device-mutating workaround.
+Package intelligence, read-only privacy/APK analysis, and non-executable plan generation are implemented. The process-local approval registry is bounded and binds each approval to the exact plan, device, local operator ID, and session ID. `PlanApprovalService` owns the session registry used for recording and validation, so callers cannot replace it per call; cloned service handles share revocation state. This remains contextual attribution, not authentication or proof of human confirmation. Durable authenticated approvals, device-changing execution, verification, and recovery are not implemented. Do not improvise a device-mutating workaround.

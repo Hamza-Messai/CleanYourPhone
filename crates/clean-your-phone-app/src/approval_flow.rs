@@ -216,6 +216,9 @@ mod tests {
             "Test operator",
         ).unwrap();
         let session_id = SessionId::new("session-test").unwrap();
+        let session = LocalOperatorSession::new(
+            session_id.clone(), operator.id().clone(), 100, 900,
+        ).unwrap();
         let plan = CleanupPlan {
             plan_id: "plan-test".to_owned(),
             device_id: DeviceId::new("device-test").unwrap(),
