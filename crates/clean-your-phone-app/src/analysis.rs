@@ -133,7 +133,7 @@ pub fn analyze_inventory(
                     is_conservative_candidate(record),
                 ),
             };
-        let origin_safe = package.origin != clean_your_phone_core::PackageOrigin::System;
+        let origin_safe = matches!(&package.origin, clean_your_phone_core::PackageOrigin::User);
         let plan_candidate = knowledge_candidate && origin_safe && deps.is_empty() && services.is_empty();
         findings.push(PackageFinding {
             package_name: package.package_name.clone(),
@@ -195,11 +195,11 @@ pub fn create_cleanup_plan(
 }
 
 fn is_conservative_candidate(record: &PackageKnowledge) -> bool {
-    let category_ok = matches!(record.classification, PackageClassification::Bloatware | PackageClassification::TrackingAnalytics);
+    let category_ok = matches!(&record.classification, PackageClassification::Bloatware | PackageClassification::TrackingAnalytics);
     let risk_ok = matches!(record.risk, PackageRisk::Low | PackageRisk::Medium);
     let provenance_ok = !record.evidence.is_empty() && record.evidence.iter().all(|e| {
-        matches!(e.trust, clean_your_phone_knowledge::TrustLevel::BundledBaseline | clean_your_phone_knowledge::TrustLevel::OfficialReviewed | clean_your_phone_knowledge::TrustLevel::CommunityReviewed)
-            && matches!(e.validation, clean_your_phone_knowledge::ValidationStatus::SchemaValid | clean_your_phone_knowledge::ValidationStatus::SignatureValid)
+        matches!(&e.trust, clean_your_phone_knowledge::TrustLevel::BundledBaseline | clean_your_phone_knowledge::TrustLevel::OfficialReviewed | clean_your_phone_knowledge::TrustLevel::CommunityReviewed)
+            && matches!(&e.validation, clean_your_phone_knowledge::ValidationStatus::SchemaValid | clean_your_phone_knowledge::ValidationStatus::SignatureValid)
     });
     category_ok && risk_ok && record.confidence >= 85 && provenance_ok
 }
@@ -208,7 +208,7 @@ fn is_conservative_candidate(record: &PackageKnowledge) -> bool {
 mod tests {
     use super::*;
     use clean_your_phone_core::{PackageOrigin, DeviceId};
-    use clean_your_phone_knowledge::{bundled_baseline, CompatibilityScope, EvidenceReference, TrustLevel, ValidationStatus};
+    use clean_your_phone_knowledge::{bundled_baseline, EvidenceReference, TrustLevel, ValidationStatus};
 
     fn package(name: &str, origin: PackageOrigin) -> AndroidPackage {
         AndroidPackage { package_name: name.into(), apk_path: None, origin }

@@ -273,14 +273,22 @@ impl KnowledgePack {
 }
 
 pub fn parse_pack(json: &str) -> Result<KnowledgePack, KnowledgeError> {
-    let pack: KnowledgePack = serde_json::from_str(json)?;
+    let mut pack: KnowledgePack = serde_json::from_str(json)?;
     pack.validate()?;
+    // Imported pack metadata is untrusted input. Trust/signature state is assigned only by
+    // a future source registry after independent verification.
+    pack.source.trust = TrustLevel::Unverified;
+    pack.source.validation = ValidationStatus::SchemaValid;
     Ok(pack)
 }
 
-/// Bundled, conservative baseline. It contains only data and no command/script fields.
+/// Bundled, conservative baseline. Its trust is assigned by the application, not pack JSON.
 pub fn bundled_baseline() -> Result<KnowledgePack, KnowledgeError> {
-    parse_pack(include_str!("../data/baseline.v1.json"))
+    let mut pack = parse_pack(include_str!("../data/baseline.v1.json"))?;
+    pack.source.kind = SourceKind::Bundled;
+    pack.source.trust = TrustLevel::BundledBaseline;
+    pack.source.validation = ValidationStatus::SchemaValid;
+    Ok(pack)
 }
 
 fn validate_package_name(value: &str) -> Result<(), KnowledgeError> {

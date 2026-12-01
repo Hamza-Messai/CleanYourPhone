@@ -146,7 +146,12 @@ pub fn resolve_profiles(packs: &[KnowledgePack], facts: &DeviceFacts) -> Result<
                 facts.api_level,
                 facts.build_fingerprint.as_deref(),
             ) {
-                matches.push((profile.clone(), score));
+                let mut normalized = profile.clone();
+                normalized.source.source_id = pack.source.source_id.clone();
+                normalized.source.source_version = pack.source.version.clone();
+                normalized.source.trust = pack.source.trust.clone();
+                normalized.source.validation = pack.source.validation.clone();
+                matches.push((normalized, score));
             }
         }
     }
