@@ -700,6 +700,59 @@ mod tests {
     }
 
     #[test]
+    fn verified_repository_response_cache_binds_etag_content_sequence_and_expiry() {
+        let store=SqliteTrustStore::open_in_memory(vec![root()]).unwrap();
+        let body=b"{\\\"signed\\\":true}";
+        let binding="a".repeat(64);
+        store.store_verified_repository_response(
+            "https://updates.example.org","v1/index.json","\\\"index-1\\\"",body,&binding,7,900,500
+        ).unwrap();
+        let cached=store.load_verified_repository_response(
+            "https://updates.example.org","v1/index.json","\\\"index-1\\\"",&binding,7,501
+        ).unwrap();
+        assert_eq!(cached.body,body);
+        assert_eq!(cached.sequence,7);
+        assert!(matches!(store.load_verified_repository_response(
+            "https://updates.example.org","v1/index.json","\\\"index-1\\\"",&binding,8,501
+        ),Err(TrustStoreError::InvalidCachedRepositoryResponse)));
+        assert!(matches!(store.load_cached_repository_response(
+            "https://updates.example.org","v1/index.json","\\\"index-1\\\"",900
+        ),Err(TrustStoreError::InvalidCachedRepositoryResponse)));
+        assert!(matches!(store.store_verified_repository_response(
+            "https://updates.example.org","../index.json","\\\"index-2\\\"",body,&binding,8,900,500
+        ),Err(TrustStoreError::InvalidRepositoryCache)));
+        {
+            let db=store.connection.lock().unwrap();
+            db.execute("UPDATE repository_response_cache SET body=?1 WHERE relative_path='v1/index.json'",[b"tampered".as_slice()]).unwrap();
+        }
+        assert!(matches!(store.load_cached_repository_response(
+            "https://updates.example.org","v1/index.json","\\\"index-1\\\"",501
+        ),Err(TrustStoreError::InvalidCachedRepositoryResponse)));
+    }
+
+    #[test]
+    fn migrates_schema_five_to_six_without_replacing_roots() {
+        let mut db=Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE trust_meta(k TEXT PRIMARY KEY,v TEXT NOT NULL);
+             CREATE TABLE signing_keys(key_id TEXT PRIMARY KEY,public_key_hex TEXT NOT NULL,role TEXT NOT NULL,valid_from INTEGER NOT NULL,revoked_at INTEGER NULL);
+             CREATE TABLE source_revocations(source_id TEXT PRIMARY KEY,effective_sequence INTEGER NOT NULL,root_key_id TEXT NOT NULL,issued_at INTEGER NOT NULL,reason TEXT NOT NULL,signature_hex TEXT NOT NULL,statement_digest TEXT NOT NULL);
+             CREATE TABLE revocation_snapshot_state(singleton INTEGER PRIMARY KEY,sequence INTEGER NOT NULL,issued_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,last_checked_at INTEGER NOT NULL);
+             CREATE TABLE repository_index_state(singleton INTEGER PRIMARY KEY,sequence INTEGER NOT NULL,index_sha256 TEXT NOT NULL,issued_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,last_checked_at INTEGER NOT NULL);
+             INSERT INTO trust_meta(k,v) VALUES('schema','5');"
+        ).unwrap();
+        let key=root();
+        db.execute("INSERT INTO signing_keys(key_id,public_key_hex,role,valid_from,revoked_at) VALUES(?1,?2,'root',1,NULL)",params![key.key_id,key.public_key_hex]).unwrap();
+        let store=SqliteTrustStore::initialize(db,Vec::new()).unwrap();
+        assert_eq!(store.public_keys().unwrap(),vec![key]);
+        let db=store.connection.lock().unwrap();
+        let version:String=db.query_row("SELECT v FROM trust_meta WHERE k='schema'",[],|r|r.get(0)).unwrap();
+        assert_eq!(version,"6");
+        let table:String=db.query_row("SELECT name FROM sqlite_master WHERE type='table' AND name='repository_response_cache'",[],|r|r.get(0)).unwrap();
+        assert_eq!(table,"repository_response_cache");
+    }
+
+    #[test]
     fn initializes_and_exposes_public_roots_only() {
         let store = SqliteTrustStore::open_in_memory(vec![root()]).unwrap();
         let keys = store.public_keys().unwrap();
