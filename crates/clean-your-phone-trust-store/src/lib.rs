@@ -2,11 +2,11 @@
 //! Stores public keys and revocation digests only; no private key material or network/device I/O.
 
 use std::{path::Path, sync::Mutex};
-use clean_your_phone_knowledge::{verify_signed_pack, KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, PinnedKey, SignatureError, SignedKnowledgePack, SignedPackManifest, SignedSourceRevocationSnapshot, SourceRevocationStatement, VerifiedKnowledgePack};
+use clean_your_phone_knowledge::{verify_signed_pack, KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, PinnedKey, SignatureError, SignedKnowledgePack, SignedPackManifest, SignedSourceRevocationSnapshot, SignedKnowledgeRepositoryIndex, SourceRevocationStatement, VerifiedKnowledgePack};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use thiserror::Error;
 
-const SCHEMA: i64 = 4;
+const SCHEMA: i64 = 5;
 
 #[derive(Debug, Error)]
 pub enum TrustStoreError {
@@ -22,10 +22,19 @@ pub enum TrustStoreError {
     #[error("verified revocation snapshot is stale or expired")] StaleSnapshot,
     #[error("snapshot conflicts with an existing source revocation")] SnapshotConflict,
     #[error("local clock moved backwards relative to the last trust check")] ClockRollback,
+    #[error("signed repository index sequence did not advance")] RepositoryIndexRollback,
+    #[error("signed repository index is stale or expired")] StaleRepositoryIndex,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RevocationSnapshotStatus {
+    pub sequence: u64,
+    pub issued_at_unix: u64,
+    pub expires_at_unix: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RepositoryIndexStatus {
     pub sequence: u64,
     pub issued_at_unix: u64,
     pub expires_at_unix: u64,
@@ -98,6 +107,19 @@ impl SqliteTrustStore {
                     )?;
                     version = 4;
                 }
+                if version == 4 {
+                    db.execute_batch(
+                        "CREATE TABLE IF NOT EXISTS repository_index_state(
+                           singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                           sequence INTEGER NOT NULL CHECK(sequence > 0),
+                           index_sha256 TEXT NOT NULL,
+                           issued_at INTEGER NOT NULL CHECK(issued_at > 0),
+                           expires_at INTEGER NOT NULL CHECK(expires_at > issued_at),
+                           last_checked_at INTEGER NOT NULL CHECK(last_checked_at >= issued_at));
+                         UPDATE trust_meta SET v='5' WHERE k='schema';"
+                    )?;
+                    version = 5;
+                }
                 if version != SCHEMA { return Err(TrustStoreError::UnsupportedSchema(version)); }
             }
             None => {
@@ -122,6 +144,13 @@ impl SqliteTrustStore {
                        sequence INTEGER NOT NULL CHECK(sequence > 0),
                        issued_at INTEGER NOT NULL CHECK(issued_at > 0),
                        expires_at INTEGER NOT NULL CHECK(expires_at > issued_at),
+                       last_checked_at INTEGER NOT NULL CHECK(last_checked_at >= issued_at));
+                     CREATE TABLE repository_index_state(
+                       singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                       sequence INTEGER NOT NULL CHECK(sequence > 0),
+                       index_sha256 TEXT NOT NULL,
+                       issued_at INTEGER NOT NULL CHECK(issued_at > 0),
+                       expires_at INTEGER NOT NULL CHECK(expires_at > issued_at),
                        last_checked_at INTEGER NOT NULL CHECK(last_checked_at >= issued_at));"
                 )?;
                 tx.commit()?;
@@ -130,6 +159,67 @@ impl SqliteTrustStore {
         let store = Self { connection: Mutex::new(db) };
         store.load_keyring()?;
         Ok(store)
+    }
+
+    /// Verifies a root-signed repository index and durably advances its anti-rollback
+    /// checkpoint in one SQLite transaction. It never activates or trusts listed packs.
+    pub fn accept_repository_index(
+        &self,
+        index: &SignedKnowledgeRepositoryIndex,
+        now_unix: u64,
+    ) -> Result<RepositoryIndexStatus, TrustStoreError> {
+        let mut db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let tx = db.transaction()?;
+        let ring = load_keyring(&tx)?;
+        let previous: Option<(i64, i64)> = tx.query_row(
+            "SELECT sequence,last_checked_at FROM repository_index_state WHERE singleton=1",
+            [], |row| Ok((row.get(0)?, row.get(1)?))
+        ).optional()?;
+        let high = if let Some((sequence, last_checked)) = previous {
+            if now_unix < to_u64(last_checked)? {
+                return Err(TrustStoreError::ClockRollback);
+            }
+            Some(to_u64(sequence)?)
+        } else {
+            None
+        };
+        index.verify(&ring, now_unix, high).map_err(|error| {
+            if error == SignatureError::InvalidRepositoryIndex {
+                TrustStoreError::StaleRepositoryIndex
+            } else {
+                TrustStoreError::Verification(error)
+            }
+        })?;
+        let bytes = index.signing_bytes()?;
+        let digest = sha256(&bytes);
+        tx.execute(
+            "INSERT INTO repository_index_state(singleton,sequence,index_sha256,issued_at,expires_at,last_checked_at)
+             VALUES(1,?1,?2,?3,?4,?5)
+             ON CONFLICT(singleton) DO UPDATE SET sequence=excluded.sequence,index_sha256=excluded.index_sha256,
+               issued_at=excluded.issued_at,expires_at=excluded.expires_at,last_checked_at=excluded.last_checked_at
+             WHERE excluded.sequence > repository_index_state.sequence",
+            params![to_i64(index.sequence)?, digest, to_i64(index.issued_at_unix)?, to_i64(index.expires_at_unix)?, to_i64(now_unix)?]
+        )?;
+        let status = RepositoryIndexStatus {
+            sequence: index.sequence,
+            issued_at_unix: index.issued_at_unix,
+            expires_at_unix: index.expires_at_unix,
+        };
+        tx.commit()?;
+        Ok(status)
+    }
+
+    pub fn repository_index_status(&self) -> Result<Option<RepositoryIndexStatus>, TrustStoreError> {
+        let db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let row: Option<(i64, i64, i64)> = db.query_row(
+            "SELECT sequence,issued_at,expires_at FROM repository_index_state WHERE singleton=1",
+            [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        ).optional()?;
+        row.map(|(sequence, issued, expires)| Ok(RepositoryIndexStatus {
+            sequence: to_u64(sequence)?,
+            issued_at_unix: to_u64(issued)?,
+            expires_at_unix: to_u64(expires)?,
+        })).transpose()
     }
 
     /// Verifies the exact payload and advances its source sequence in the same transaction.
