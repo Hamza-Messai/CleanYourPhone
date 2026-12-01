@@ -12,6 +12,7 @@ use crate::{parse_pack, KnowledgePack, TrustLevel, ValidationStatus};
 
 const MANIFEST_DOMAIN: &[u8] = b"CleanYourPhone knowledge manifest v1\0";
 const ROTATION_DOMAIN: &[u8] = b"CleanYourPhone release-key rotation v1\0";
+const ROOT_ROTATION_DOMAIN: &[u8] = b"CleanYourPhone root-key rotation v1\0";
 const REVOCATION_DOMAIN: &[u8] = b"CleanYourPhone key revocation v1\0";
 const SOURCE_REVOCATION_DOMAIN: &[u8] = b"CleanYourPhone source revocation v1\0";
 const REVOCATION_SNAPSHOT_DOMAIN: &[u8] = b"CleanYourPhone revocation snapshot v1\0";
@@ -38,6 +39,7 @@ pub enum SignatureError {
     #[error("knowledge pack is invalid: {0}")] InvalidPack(String),
     #[error("knowledge sequence is not newer than the accepted sequence")] Rollback,
     #[error("key rotation statement is invalid")] InvalidRotation,
+    #[error("root rotation statement is invalid")] InvalidRootRotation,
     #[error("key revocation statement is invalid")] InvalidRevocation,
     #[error("the final active root key cannot be revoked")] LastRootKey,
     #[error("source revocation statement is invalid")] InvalidSourceRevocation,
@@ -143,6 +145,44 @@ impl Keyring {
             .map_err(|_| SignatureError::InvalidRotation)?;
         let mut next = self.clone();
         next.keys.insert(statement.new_key.key_id.clone(), statement.new_key.clone());
+        Ok(next)
+    }
+
+    /// Rotates an active root using a statement signed by the outgoing root.
+    /// The new root becomes valid exactly when the old root is revoked.
+    pub fn apply_root_rotation(&self, statement: &RootRotationStatement) -> Result<Self, SignatureError> {
+        if statement.effective_sequence <= statement.sequence
+            || statement.new_root.role != KeyRole::Root
+            || statement.new_root.revoked_at_sequence.is_some()
+            || statement.new_root.valid_from_sequence != statement.effective_sequence
+            || self.keys.contains_key(&statement.new_root.key_id)
+            || self.keys.values().any(|key| key.public_key_hex == statement.new_root.public_key_hex) {
+            return Err(SignatureError::InvalidRootRotation);
+        }
+        statement.new_root.public_key().map_err(|_| SignatureError::InvalidRootRotation)?;
+        let old_root = self.keys.get(&statement.old_root_key_id).ok_or(SignatureError::InvalidRootRotation)?;
+        if old_root.role != KeyRole::Root || !old_root.valid_for(statement.sequence)
+            || statement.effective_sequence <= old_root.valid_from_sequence
+            || statement.new_root.public_key_hex == old_root.public_key_hex {
+            return Err(SignatureError::InvalidRootRotation);
+        }
+        let message = statement.signing_bytes()?;
+        self.verify(
+            &statement.old_root_key_id,
+            KeyRole::Root,
+            statement.sequence,
+            &message,
+            &statement.signature_hex,
+        ).map_err(|_| SignatureError::InvalidRootRotation)?;
+
+        let mut next = self.clone();
+        next.keys.get_mut(&statement.old_root_key_id)
+            .ok_or(SignatureError::InvalidRootRotation)?
+            .revoked_at_sequence = Some(statement.effective_sequence);
+        next.keys.insert(statement.new_root.key_id.clone(), statement.new_root.clone());
+        if !next.keys.values().any(|key| key.role == KeyRole::Root && key.revoked_at_sequence.is_none()) {
+            return Err(SignatureError::MissingRootKey);
+        }
         Ok(next)
     }
 
@@ -300,6 +340,40 @@ impl KeyRotationStatement {
         put_field(&mut out, &self.new_key.public_key_hex)?;
         out.push(1);
         out.extend_from_slice(&self.new_key.valid_from_sequence.to_be_bytes());
+        Ok(out)
+    }
+}
+
+/// Root-authorized transition from one pinned root to its successor.
+/// The outgoing root signs at sequence; the new root takes over at effective_sequence.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RootRotationStatement {
+    pub old_root_key_id: String,
+    pub sequence: u64,
+    pub effective_sequence: u64,
+    pub new_root: PinnedKey,
+    pub signature_hex: String,
+}
+
+impl RootRotationStatement {
+    pub fn signing_bytes(&self) -> Result<Vec<u8>, SignatureError> {
+        if !valid_key_id(&self.old_root_key_id)
+            || self.sequence == 0
+            || self.effective_sequence <= self.sequence
+            || self.new_root.role != KeyRole::Root
+            || self.new_root.revoked_at_sequence.is_some()
+            || self.new_root.valid_from_sequence != self.effective_sequence {
+            return Err(SignatureError::InvalidRootRotation);
+        }
+        self.new_root.public_key().map_err(|_| SignatureError::InvalidRootRotation)?;
+        let mut out = ROOT_ROTATION_DOMAIN.to_vec();
+        put_field(&mut out, &self.old_root_key_id)?;
+        out.extend_from_slice(&self.sequence.to_be_bytes());
+        out.extend_from_slice(&self.effective_sequence.to_be_bytes());
+        put_field(&mut out, &self.new_root.key_id)?;
+        put_field(&mut out, &self.new_root.public_key_hex)?;
+        out.extend_from_slice(&self.new_root.valid_from_sequence.to_be_bytes());
         Ok(out)
     }
 }
@@ -613,6 +687,37 @@ mod tests {
         let mut unknown=signed.clone(); unknown.manifest.key_id="unknown".into();
         assert_eq!(verify_signed_pack(&unknown,&bytes,&keys,500,"0.1.0",None).unwrap_err(),SignatureError::UnknownKey);
     }
+    #[test]
+    fn root_rotation_requires_outgoing_root_signature_and_transfers_at_effective_sequence() {
+        let (_, _, keys, old_root) = fixture();
+        let next_root = sk(44);
+        let mut statement = RootRotationStatement {
+            old_root_key_id: "root-1".into(),
+            sequence: 2,
+            effective_sequence: 3,
+            new_root: record("root-2", KeyRole::Root, &next_root, 3),
+            signature_hex: String::new(),
+        };
+        statement.signature_hex = hex(&old_root.sign(&statement.signing_bytes().unwrap()).to_bytes());
+
+        let rotated = keys.apply_root_rotation(&statement).unwrap();
+        assert!(!rotated.keys().find(|key| key.key_id == "root-1").unwrap().valid_for(3));
+        assert!(rotated.keys().find(|key| key.key_id == "root-2").unwrap().valid_for(3));
+
+        let forged = RootRotationStatement { signature_hex: "00".repeat(64), ..statement.clone() };
+        assert_eq!(keys.apply_root_rotation(&forged).unwrap_err(), SignatureError::InvalidRootRotation);
+
+        let mut bad_overlap = statement.clone();
+        bad_overlap.effective_sequence = 2;
+        bad_overlap.new_root.valid_from_sequence = 2;
+        assert_eq!(bad_overlap.signing_bytes().unwrap_err(), SignatureError::InvalidRootRotation);
+        let mut same_key = statement;
+        same_key.new_root.public_key_hex = old_root.verifying_key().to_bytes().iter()
+            .map(|byte| format!("{byte:02x}")).collect();
+        same_key.signature_hex = hex(&old_root.sign(&same_key.signing_bytes().unwrap()).to_bytes());
+        assert_eq!(keys.apply_root_rotation(&same_key).unwrap_err(), SignatureError::InvalidRootRotation);
+    }
+
     #[test]
     fn root_can_rotate_and_revoke_release_keys() {
         let (_,_,keys,root)=fixture(); let next=sk(33);
