@@ -93,24 +93,24 @@ pub fn parse_component_inventory(input: &str) -> Result<ApkComponentInventory, A
         if let Some(item) = pending
             && let Some(name) = item.name
         {
-                if name.is_empty() || name.len() > MAX_ATTRIBUTE_VALUE {
-                    return Err(ApkComponentError::InvalidOutput(
-                        "component name is empty or exceeds the attribute limit".into(),
-                    ));
-                }
-                if output.len() >= MAX_COMPONENTS {
-                    return Err(ApkComponentError::InvalidOutput(
-                        "component count exceeds the safety limit".into(),
-                    ));
-                }
-                output.push(ApkComponent {
-                    kind: item.kind,
-                    name,
-                    exported: item.exported,
-                    enabled: item.enabled,
-                    permission: item.permission,
-                    has_intent_filter: item.has_intent_filter,
-                });
+            if name.is_empty() || name.len() > MAX_ATTRIBUTE_VALUE {
+                return Err(ApkComponentError::InvalidOutput(
+                    "component name is empty or exceeds the attribute limit".into(),
+                ));
+            }
+            if output.len() >= MAX_COMPONENTS {
+                return Err(ApkComponentError::InvalidOutput(
+                    "component count exceeds the safety limit".into(),
+                ));
+            }
+            output.push(ApkComponent {
+                kind: item.kind,
+                name,
+                exported: item.exported,
+                enabled: item.enabled,
+                permission: item.permission,
+                has_intent_filter: item.has_intent_filter,
+            });
         }
         Ok(())
     }
