@@ -247,7 +247,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn approval_is_not_valid_before_its_approval_timestamp() {
         let service = PlanApprovalService::default();
