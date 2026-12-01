@@ -8,6 +8,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use clean_your_phone_knowledge::{DeviceFacts, KnowledgePack, resolve_profiles};
+use crate::analysis::{analyze_inventory, create_cleanup_plan, DeviceAnalysisReport, AnalysisServiceError};
+
 use clean_your_phone_core::{
     AndroidDevice, AndroidDeviceInfo, AndroidPackage, AuditEvent, AuditEventKind, AuditRecord,
     AuditSink, CleanYourPhoneError, DeviceBackend, DeviceId,
@@ -105,6 +108,31 @@ where
             kind: AuditEventKind::DeviceInspectionCompleted,
         })?;
         Ok(info)
+    }
+
+    /// Runs read-only inventory analysis and creates a non-executable proposed plan.
+    /// This method never sends a device-changing ADB command.
+    pub async fn analyze_device(
+        &self,
+        device_id: &DeviceId,
+        packs: &[KnowledgePack],
+        plan_id: impl Into<String>,
+    ) -> Result<DeviceAnalysisReport, AnalysisServiceError> {
+        let info = self.inspect_device(device_id).await?;
+        let packages = self.inspect_packages(device_id).await?;
+        let facts = DeviceFacts {
+            api_level: info.api_level,
+            manufacturer: info.manufacturer,
+            model: info.model,
+            product: info.product,
+            device_codename: info.device,
+            build_fingerprint: info.build_fingerprint,
+        };
+        let profile = resolve_profiles(packs, &facts)?;
+        let findings = analyze_inventory(&packages, packs, &facts)?;
+        let created_at_unix_ms = current_unix_time_ms();
+        let cleanup_plan = create_cleanup_plan(plan_id, device_id.clone(), created_at_unix_ms, &findings);
+        Ok(DeviceAnalysisReport { profile, findings, cleanup_plan })
     }
 
     /// Lists visible installed packages for one explicitly selected device.

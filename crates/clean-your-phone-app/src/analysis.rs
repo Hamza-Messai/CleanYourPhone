@@ -5,13 +5,30 @@ use clean_your_phone_core::{
 };
 use clean_your_phone_knowledge::{
     DeviceFacts, EvidenceReference, KnowledgeError, KnowledgePack, PackageClassification,
-    PackageKnowledge, PackageResolutionState, PackageRisk, resolve_package,
+    PackageKnowledge, PackageResolutionState, PackageRisk, ProfileResolution, resolve_package,
 };
+use clean_your_phone_core::CleanYourPhoneError;
+use thiserror::Error;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct DeviceAnalysisReport {
+    pub profile: ProfileResolution,
+    pub findings: Vec<PackageFinding>,
+    pub cleanup_plan: CleanupPlan,
+}
+
+#[derive(Debug, Error)]
+pub enum AnalysisServiceError {
+    #[error(transparent)]
+    Inspection(#[from] CleanYourPhoneError),
+    #[error(transparent)]
+    Knowledge(#[from] KnowledgeError),
+}
+
 pub enum FindingStatus {
     Known,
     Unknown,
