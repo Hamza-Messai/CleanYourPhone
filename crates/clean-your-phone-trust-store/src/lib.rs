@@ -874,7 +874,7 @@ mod tests {
     }
 
     #[test]
-    fn migrates_schema_five_to_six_without_replacing_roots() {
+    fn migrates_schema_five_to_seven_without_replacing_roots() {
         let mut db=Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE trust_meta(k TEXT PRIMARY KEY,v TEXT NOT NULL);
@@ -890,9 +890,33 @@ mod tests {
         assert_eq!(store.public_keys().unwrap(),vec![key]);
         let db=store.connection.lock().unwrap();
         let version:String=db.query_row("SELECT v FROM trust_meta WHERE k='schema'",[],|r|r.get(0)).unwrap();
-        assert_eq!(version,"6");
+        assert_eq!(version,"7");
         let table:String=db.query_row("SELECT name FROM sqlite_master WHERE type='table' AND name='repository_response_cache'",[],|r|r.get(0)).unwrap();
         assert_eq!(table,"repository_response_cache");
+        let retry_table:String=db.query_row("SELECT name FROM sqlite_master WHERE type='table' AND name='repository_refresh_state'",[],|r|r.get(0)).unwrap();
+        assert_eq!(retry_table,"repository_refresh_state");
+    }
+
+    #[test]
+    fn repository_refresh_failures_use_durable_capped_backoff_and_can_be_cleared() {
+        let store = SqliteTrustStore::open_in_memory(vec![root()]).unwrap();
+        assert_eq!(store.repository_refresh_attempt(RepositoryRefreshKind::Index).unwrap(), None);
+
+        let first = store.record_repository_refresh_failure(RepositoryRefreshKind::Index, 1_000).unwrap();
+        assert_eq!(first.consecutive_failures, 1);
+        assert_eq!(first.next_attempt_at_unix, 1_030);
+
+        let second = store.record_repository_refresh_failure(RepositoryRefreshKind::Index, 1_030).unwrap();
+        assert_eq!(second.consecutive_failures, 2);
+        assert_eq!(second.next_attempt_at_unix, 1_090);
+        assert_eq!(store.repository_refresh_attempt(RepositoryRefreshKind::Index).unwrap(), Some(second));
+
+        assert!(matches!(
+            store.record_repository_refresh_failure(RepositoryRefreshKind::Index, 1_029),
+            Err(TrustStoreError::ClockRollback)
+        ));
+        store.clear_repository_refresh_failure(RepositoryRefreshKind::Index).unwrap();
+        assert_eq!(store.repository_refresh_attempt(RepositoryRefreshKind::Index).unwrap(), None);
     }
 
     #[test]
