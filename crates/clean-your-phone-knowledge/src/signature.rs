@@ -77,6 +77,29 @@ impl PinnedKey {
     }
 }
 
+/// Returns the compiled production trust roots. The fingerprint is checked against the
+/// raw Ed25519 public-key bytes before the key can enter the trust store. This function
+/// contains public material only; root signing keys must remain offline.
+pub fn production_root_keys() -> Result<Vec<PinnedKey>, SignatureError> {
+    const KEY_ID: &str = "root-168f760836b17abc";
+    const PUBLIC_KEY_HEX: &str = "2dcdf1857c4fc69dadcd38e5420d61521e1170adee077a970354de56ee71819f";
+    const EXPECTED_FINGERPRINT: &str = "168f760836b17abc01019b08dbf3ef427ffd5da857cd8b47e05b4f6b139809fb";
+
+    let public_key = decode_hex(PUBLIC_KEY_HEX)?;
+    if public_key.len() != 32 || hex(&Sha256::digest(&public_key)) != EXPECTED_FINGERPRINT {
+        return Err(SignatureError::InvalidKey);
+    }
+    let root = PinnedKey {
+        key_id: KEY_ID.into(),
+        public_key_hex: PUBLIC_KEY_HEX.into(),
+        role: KeyRole::Root,
+        valid_from_sequence: 1,
+        revoked_at_sequence: None,
+    };
+    Keyring::new(vec![root.clone()])?;
+    Ok(vec![root])
+}
+
 /// A keyring is supplied by trusted application wiring, never by imported pack data.
 #[derive(Clone, Debug)]
 pub struct Keyring { keys: BTreeMap<String, PinnedKey> }
@@ -509,6 +532,18 @@ fn hex(v: &[u8]) -> String {
 mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
+
+    #[test]
+    fn production_root_matches_the_owner_supplied_fingerprint() {
+        let roots = production_root_keys().unwrap();
+        assert_eq!(roots.len(), 1);
+        assert_eq!(roots[0].key_id, "root-168f760836b17abc");
+        assert_eq!(roots[0].public_key_hex, "2dcdf1857c4fc69dadcd38e5420d61521e1170adee077a970354de56ee71819f");
+        let bytes = decode_hex(&roots[0].public_key_hex).unwrap();
+        assert_eq!(hex(&Sha256::digest(bytes)), "168f760836b17abc01019b08dbf3ef427ffd5da857cd8b47e05b4f6b139809fb");
+        assert_eq!(roots[0].role, KeyRole::Root);
+        assert_eq!(roots[0].valid_from_sequence, 1);
+    }
 
     fn sk(n: u8) -> SigningKey { SigningKey::from_bytes(&[n;32]) }
     fn record(id: &str, role: KeyRole, key: &SigningKey, from: u64) -> PinnedKey {
