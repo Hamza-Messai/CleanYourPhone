@@ -707,7 +707,7 @@ mod tests {
         let forged = RootRotationStatement { signature_hex: "00".repeat(64), ..statement.clone() };
         assert_eq!(keys.apply_root_rotation(&forged).unwrap_err(), SignatureError::InvalidRootRotation);
 
-        let mut bad_overlap = statement;
+        let mut bad_overlap = statement.clone();
         bad_overlap.effective_sequence = 2;
         bad_overlap.new_root.valid_from_sequence = 2;
         assert_eq!(bad_overlap.signing_bytes().unwrap_err(), SignatureError::InvalidRootRotation);
