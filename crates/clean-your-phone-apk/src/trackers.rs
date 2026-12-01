@@ -279,7 +279,7 @@ mod tests {
             ],
         };
         let result = analyze_trackers(&metadata("org.example.app"), &inventory);
-        assert_eq!(result.catalog_version, "1.1.0");
+        assert_eq!(result.catalog_version, "1.2.0");
         assert_eq!(result.matches.len(), 2);
         let chartboost = result.matches.iter().find(|item| item.signature_id == "chartboost").unwrap();
         assert_eq!(chartboost.category, TrackerCategory::Advertising);
