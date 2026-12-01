@@ -29,7 +29,10 @@ Each phase must produce testable deliverables. No phase silently expands the app
 **Exit:** deterministic plans with clear evidence and unknown-safe behavior.
 
 ## Phase 3 — Privacy and APK Analysis
-- Permission and supported AppOps inspection.
+- [x] Read-only package permission inspection using bounded `dumpsys package` output.
+- [x] Requested/grant-state parser with unknown-state preservation.
+- [x] Local sensitivity/domain labels and CLI/MCP access.
+- [ ] Supported AppOps inspection.
 - APK manifest, components, signing information, and SDK indicator analysis.
 - Device APK extraction and user-provided APK/split import.
 - Local tracker/ad/analytics signatures.
