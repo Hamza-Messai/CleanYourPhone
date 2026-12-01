@@ -273,6 +273,7 @@ async fn main() -> Result<()> {
                 root_rotation_path: root_rotations,
                 revocation_snapshot_path: revocations,
                 repository_index_path: repository_index,
+                restrict_parent_permissions: false,
             };
             let now_unix = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
