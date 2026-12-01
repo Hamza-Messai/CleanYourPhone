@@ -53,6 +53,13 @@ impl SqliteTrustStore {
         Self::initialize(Connection::open_in_memory()?, roots)
     }
 
+    /// Opens the trust store using the compiled, fingerprint-checked production root bundle.
+    /// Existing databases retain their persisted roots; this does not replace or repair them.
+    pub fn open_production(path: impl AsRef<Path>) -> Result<Self, TrustStoreError> {
+        let roots = clean_your_phone_knowledge::production_root_keys()?;
+        Self::open(path, roots)
+    }
+
     fn initialize(mut db: Connection, roots: Vec<PinnedKey>) -> Result<Self, TrustStoreError> {
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "synchronous", "FULL")?;
