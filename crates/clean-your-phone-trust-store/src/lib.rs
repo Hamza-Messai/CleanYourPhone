@@ -1908,6 +1908,7 @@ mod tests {
         let verified_v1=store.verify_and_store_community_pack(&signed_v1,&payload_v1,110,"0.1.0").unwrap();
         assert!(matches!(store.activate_community_pack("community-fixture","community-fixture-pack","1.0.0",&verified_v1.payload_sha256,111,"0.1.0"),Err(TrustStoreError::KnowledgePackNotReviewed)));
         store.review_community_pack("community-fixture","community-fixture-pack","1.0.0",&verified_v1.payload_sha256,KnowledgeReviewDecision::Approved,Some("Reviewed fixture"),Some("local reviewer"),112).unwrap();
+        assert_eq!(store.knowledge_pack_review_history("community-fixture","community-fixture-pack","1.0.0",&verified_v1.payload_sha256).unwrap().len(),1);
         store.activate_community_pack("community-fixture","community-fixture-pack","1.0.0",&verified_v1.payload_sha256,113,"0.1.0").unwrap();
 
         let (signed_v2,payload_v2)=make_signed("1.1.0",2);
