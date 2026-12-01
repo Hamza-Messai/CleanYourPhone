@@ -1,7 +1,7 @@
 //! Application boundary for durable signed-knowledge verification.
 //!
-//! Verification records anti-rollback state but does not activate a pack, promote editorial
-//! trust, or authorize device operations. Callers must separately apply source review policy.
+//! Signed verification is separate from editorial review. The service exposes a durable,
+//! explicit community-pack review/activation lifecycle; activation never authorizes device operations.
 
 use std::sync::Arc;
 
