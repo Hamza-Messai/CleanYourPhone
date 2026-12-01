@@ -1,0 +1,15 @@
+[package]
+name = "clean-your-phone-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version = "1.92"
+publish = false
+description = "GPUI desktop shell and exact-plan review presentation for CleanYourPhone."
+
+[dependencies]
+clean-your-phone-app = { path = "../clean-your-phone-app" }
+gpui-kit = "=0.12.0"
+
+[lints]
+workspace = true

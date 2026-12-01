@@ -1,6 +1,6 @@
 # Remaining Work and Execution Batches
 
-**Baseline:** `main` after merged PR #74; PR #75 documents the platform-native trust integration contract and implementation sequence  
+**Baseline:** `main` after merged PR #75; PR #76 proposes the GPUI desktop shell and read-only exact-plan review component  
 **Status:** Approved execution plan; batches are planned, not implemented until their PRs are merged.  
 **Planning rule:** PR numbers below are indicative sequence labels, not pre-created pull requests.
 

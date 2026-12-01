@@ -204,11 +204,13 @@ Implementation work:
 
 1. Implement OS-specific authentication adapters behind the existing `OperatorAuthenticator` trait.
 2. Keep adapter construction in trusted application wiring; do not expose it to CLI/MCP input.
-3. Implement the trusted local confirmation surface behind `HumanConfirmationProvider`.
+3. Integrate the GPUI Kit v0.12.0 exact-plan review component with a trusted local confirmation surface behind `HumanConfirmationProvider`. The initial renderer from PR #76 is read-only and cannot mint evidence.
 4. Bind every challenge to principal, exact canonical plan digest, device identity, operation list, nonce, and expiry.
 5. Enforce single-use challenge consumption transactionally.
 6. Ensure cancellation, window close, process interruption, or provider errors reject the approval.
 7. Add integration tests using OS test facilities where available and negative tests for forged, replayed, expired, wrong-device, wrong-plan, and wrong-principal evidence.
+
+PR #76 introduces the independent GPUI desktop crate and a renderer for the immutable exact-plan view. This is not Gate B acceptance evidence: native authentication, trusted Confirm/Cancel handling, close/Escape cancellation, provider wiring, and end-to-end nonce/plan/device tests remain outstanding.
 
 Acceptance:
 
