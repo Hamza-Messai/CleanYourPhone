@@ -31,7 +31,7 @@ The payload is limited to 16 MiB by the verifier. A repository client must apply
 
 ## 3. Key rotation and key revocation
 
-Key rotation uses `KeyRotationStatement`. The statement binds the root key ID, sequence, and new release public key. Only an active pinned root may authorize a release key. A key ID cannot be reused.
+Key rotation uses `KeyRotationStatement`. The statement binds the root key ID, sequence, and new release public key. Only an active pinned root may authorize a release key. A key ID cannot be reused. Root-key succession is a separate `RootRotationStatement`: the outgoing root signs a distinct successor root and a future effective sequence; the successor takes over exactly when the outgoing root is revoked. Production startup replays the persisted signed root-rotation log from the compiled anchor and rejects extra, missing, or modified root records.
 
 Key revocation uses `KeyRevocationStatement`. The root signature binds the revoked key ID, effective sequence, issuance timestamp, and reason. The effective sequence is inclusive. The final active root cannot be revoked.
 
