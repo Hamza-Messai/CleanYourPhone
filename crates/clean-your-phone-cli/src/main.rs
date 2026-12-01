@@ -382,12 +382,12 @@ fn markdown_escape(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for character in value.chars() {
         if character.is_control() {
-            if character == '\\n' || character == '\\r' {
+            if character == '\n' || character == '\r' {
                 escaped.push(' ');
             }
         } else {
-            if matches!(character, '\\\\' | '`' | '*' | '_' | '{' | '}' | '[' | ']' | '<' | '>' | '#' | '+' | '-' | '.' | '!' | '|') {
-                escaped.push('\\\\');
+            if character == char::from(96) || matches!(character, '\\' | '*' | '_' | '{' | '}' | '[' | ']' | '<' | '>' | '#' | '+' | '-' | '.' | '!' | '|') {
+                escaped.push('\\');
             }
             escaped.push(character);
         }
@@ -398,51 +398,51 @@ fn markdown_escape(value: &str) -> String {
 fn render_apk_audit_markdown(report: &ApkAuditReport) -> String {
     let metadata = &report.metadata;
     let mut output = String::new();
-    output.push_str("# Local APK privacy audit\\n\\n");
-    output.push_str(&format!("Report schema: {}\\n\\n", report.schema_version));
-    output.push_str("## APK identity\\n\\n");
-    output.push_str(&format!("- Package: {}\\n", metadata.package_name.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned())));
-    output.push_str(&format!("- Application: {}\\n", metadata.application_label.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned())));
-    output.push_str(&format!("- Version: {} ({})\\n", metadata.version_name.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned()), metadata.version_code.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned())));
-    output.push_str(&format!("- Minimum / target SDK: {} / {}\\n", metadata.min_sdk.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned()), metadata.target_sdk.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned())));
-    output.push_str(&format!("- Native ABIs: {}\\n\\n", if metadata.native_code.is_empty() { "unknown".to_owned() } else { metadata.native_code.iter().map(|value| markdown_escape(value)).collect::<Vec<_>>().join(", ") }));
+    output.push_str("# Local APK privacy audit\n\n");
+    output.push_str(&format!("Report schema: {}\n\n", report.schema_version));
+    output.push_str("## APK identity\n\n");
+    output.push_str(&format!("- Package: {}\n", metadata.package_name.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned())));
+    output.push_str(&format!("- Application: {}\n", metadata.application_label.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned())));
+    output.push_str(&format!("- Version: {} ({})\n", metadata.version_name.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned()), metadata.version_code.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned())));
+    output.push_str(&format!("- Minimum / target SDK: {} / {}\n", metadata.min_sdk.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned()), metadata.target_sdk.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned())));
+    output.push_str(&format!("- Native ABIs: {}\n\n", if metadata.native_code.is_empty() { "unknown".to_owned() } else { metadata.native_code.iter().map(|value| markdown_escape(value)).collect::<Vec<_>>().join(", ") }));
 
-    output.push_str("## Requested manifest permissions\\n\\n");
+    output.push_str("## Requested manifest permissions\n\n");
     if metadata.requested_permissions.is_empty() {
-        output.push_str("- None reported\\n");
+        output.push_str("- None reported\n");
     } else {
         for permission in &metadata.requested_permissions {
-            output.push_str(&format!("- {}\\n", markdown_escape(permission)));
+            output.push_str(&format!("- {}\n", markdown_escape(permission)));
         }
     }
 
-    output.push_str("\\n## Declared features\\n\\n");
+    output.push_str("\n## Declared features\n\n");
     if metadata.features.is_empty() {
-        output.push_str("- None reported\\n");
+        output.push_str("- None reported\n");
     } else {
         for feature in &metadata.features {
             let name = feature.name.as_deref().or(feature.gl_es_version.as_deref()).unwrap_or("unknown");
             let required = match feature.required { Some(true) => "required", Some(false) => "optional", None => "not stated" };
-            output.push_str(&format!("- {} — {} ({})\\n", markdown_escape(name), required, markdown_escape(&feature.source)));
+            output.push_str(&format!("- {} — {} ({})\n", markdown_escape(name), required, markdown_escape(&feature.source)));
         }
     }
 
-    output.push_str("\\n## Signature verification\\n\\n");
-    output.push_str(&format!("- Verified: {}\\n- Signers: {}\\n", report.signature.verified, report.signature.signer_count));
+    output.push_str("\n## Signature verification\n\n");
+    output.push_str(&format!("- Verified: {}\n- Signers: {}\n", report.signature.verified, report.signature.signer_count));
     for signer in &report.signature.signers {
-        output.push_str(&format!("- Signer #{}: {}\\n", signer.signer_index, signer.distinguished_name.as_deref().map(markdown_escape).unwrap_or_else(|| "certificate name unavailable".to_owned())));
+        output.push_str(&format!("- Signer #{}: {}\n", signer.signer_index, signer.distinguished_name.as_deref().map(markdown_escape).unwrap_or_else(|| "certificate name unavailable".to_owned())));
         if let Some(digest) = signer.sha256_digest.as_deref() {
-            output.push_str(&format!("  - SHA-256: {}\\n", markdown_escape(digest)));
+            output.push_str(&format!("  - SHA-256: {}\n", markdown_escape(digest)));
         }
     }
 
-    output.push_str("\\n## Manifest components\\n\\n");
-    output.push_str(&format!("Scanned components: {}\\n\\n", report.components.components.len()));
+    output.push_str("\n## Manifest components\n\n");
+    output.push_str(&format!("Scanned components: {}\n\n", report.components.components.len()));
     if report.components.components.is_empty() {
-        output.push_str("- None reported\\n");
+        output.push_str("- None reported\n");
     } else {
         for component in &report.components.components {
-            output.push_str(&format!("- **{}** — {} (exported: {}, enabled: {}, intent filter: {})\\n",
+            output.push_str(&format!("- **{}** — {} (exported: {}, enabled: {}, intent filter: {})\n",
                 markdown_escape(&component.kind), markdown_escape(&component.name),
                 component.exported.map(|value| value.to_string()).unwrap_or_else(|| "unknown".to_owned()),
                 component.enabled.map(|value| value.to_string()).unwrap_or_else(|| "unknown".to_owned()),
@@ -450,42 +450,43 @@ fn render_apk_audit_markdown(report: &ApkAuditReport) -> String {
         }
     }
 
-    output.push_str("\\n## SDK compatibility observations\\n\\n");
+    output.push_str("\n## SDK compatibility observations\n\n");
     for level in [report.sdk_compatibility.min_sdk.as_ref(), report.sdk_compatibility.target_sdk.as_ref()].into_iter().flatten() {
-        output.push_str(&format!("- API {} ({})\\n", level.api_level, level.android_release.as_deref().map(markdown_escape).unwrap_or_else(|| "release unknown".to_owned())));
+        output.push_str(&format!("- API {} ({})\n", level.api_level, level.android_release.as_deref().map(markdown_escape).unwrap_or_else(|| "release unknown".to_owned())));
     }
     if report.sdk_compatibility.observations.is_empty() {
-        output.push_str("- No compatibility observations generated\\n");
+        output.push_str("- No compatibility observations generated\n");
     } else {
         for observation in &report.sdk_compatibility.observations {
-            output.push_str(&format!("- **{:?}**: {}\\n", observation.code, markdown_escape(&observation.message)));
+            output.push_str(&format!("- **{:?}**: {}\n", observation.code, markdown_escape(&observation.message)));
         }
     }
 
-    output.push_str("\\n## Known SDK manifest indicators\\n\\n");
-    output.push_str(&format!("Catalog version: {}\\nMatches: {}\\n\\n", markdown_escape(&report.tracker_analysis.catalog_version), report.tracker_analysis.matches.len()));
+    output.push_str("\n## Known SDK manifest indicators\n\n");
+    output.push_str(&format!("Catalog version: {}\nMatches: {}\n\n", markdown_escape(&report.tracker_analysis.catalog_version), report.tracker_analysis.matches.len()));
     if report.tracker_analysis.matches.is_empty() {
-        output.push_str("- No bundled signatures matched; this does not mean the APK is tracker-free\\n");
+        output.push_str("- No bundled signatures matched; this does not mean the APK is tracker-free\n");
     } else {
         for item in &report.tracker_analysis.matches {
-            output.push_str(&format!("- **{}** — {:?}, {}% indicator-match confidence\\n", markdown_escape(&item.name), item.category, item.confidence));
+            output.push_str(&format!("- **{}** — {:?}, {}% indicator-match confidence\n", markdown_escape(&item.name), item.category, item.confidence));
             for evidence in &item.evidence {
-                output.push_str(&format!("  - {} ({})\\n", markdown_escape(&evidence.declared_component), markdown_escape(&evidence.component_kind)));
+                output.push_str(&format!("  - {} ({})\n", markdown_escape(&evidence.declared_component), markdown_escape(&evidence.component_kind)));
             }
         }
     }
 
-    output.push_str("\\n## Scope and limitations\\n\\n");
+    output.push_str("\n## Scope and limitations\n\n");
     for limitation in &report.scope {
-        output.push_str(&format!("- {}\\n", markdown_escape(limitation)));
+        output.push_str(&format!("- {}\n", markdown_escape(limitation)));
     }
     for limitation in &report.tracker_analysis.limitations {
-        output.push_str(&format!("- {}\\n", markdown_escape(limitation)));
+        output.push_str(&format!("- {}\n", markdown_escape(limitation)));
     }
-    output.push_str("\\nThis report is static evidence from local tools. It is not a malware verdict, runtime behavior trace, or publisher trust assessment.\\n");
+    output.push_str("\nThis report is static evidence from local tools. It is not a malware verdict, runtime behavior trace, or publisher trust assessment.\n");
     output
 }
-\nfn print_analysis(report: &DeviceAnalysisReport) {
+
+fn print_analysis(report: &DeviceAnalysisReport) {
     use clean_your_phone_knowledge::ProfileResolution;
     match &report.profile {
         ProfileResolution::Matched { profile, score } => println!("Device profile: {} (match score {})", profile.display_name, score),
