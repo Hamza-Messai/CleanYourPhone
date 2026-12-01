@@ -1,7 +1,7 @@
 # Security Readiness Checklist — Authentication, Signed Knowledge, Execution and Recovery
 
 > Status: planning and owner-input document  
-> Baseline: `main` after PR #63 — pinned production root, signed repository-index anti-rollback, SQLite-backed ETag/cache binding, deterministic refresh coordination, and durable fail-closed retry/backoff are present; PR #64 adds signed root rotation and replay-verified root lineage. Startup/resume integration, HTTPS rotation distribution, lost-root recovery, and execution gates remain incomplete.
+> Baseline: `main` after PR #64 — pinned production root, signed repository-index anti-rollback, SQLite-backed ETag/cache binding, deterministic refresh coordination, durable fail-closed retry/backoff, and signed root-rotation lineage are present. PR #65 adds bounded HTTPS distribution of continuity-preserving root rotations. Startup/resume integration, lost-root recovery, and execution gates remain incomplete.
 > Scope: complete the security prerequisites for milestones 3–5. This document does not enable device mutation.
 
 This document lists the decisions, material, and local checks the project owner should provide before implementation continues. **Do not send passwords, private keys, recovery codes, device serial numbers, or other secrets in GitHub issues, pull requests, or ChatGPT.** Public keys and non-secret policy choices are safe to share.
@@ -23,7 +23,7 @@ Not implemented yet:
 
 - Production authentication and a trusted human-confirmation adapter.
 - Durable approval/session/challenge storage, protected key material, crash recovery, and retention.
-- Signed pack verification, pinned public keys, key rotation, key revocation, durable root-signed source revocation statements, signed revocation snapshot freshness, bounded HTTPS repository retrieval, and root-signed repository-index discovery with SQLite anti-rollback persistence now exist as foundations. The first source-pinned production root and SQLite-backed ETag/cache binding for signed indexes and index-bound manifests are implemented. The production trust-store entrypoint replays signed root rotations from the compiled root and rejects unrecorded root rows; legacy migration remains a separately reviewed operation. OS key-store/ACL and database integrity protections, host startup/resume integration, HTTPS root-rotation distribution, lost-root recovery, authenticated backup, tamper-evident audit, and reviewed source activation remain unimplemented. Durable retry/backoff exists, but it is invoked only when a host calls the refresh coordinator.
+- Signed pack verification, pinned public keys, key rotation, key revocation, durable root-signed source revocation statements, signed revocation snapshot freshness, bounded HTTPS repository retrieval, and root-signed repository-index discovery with SQLite anti-rollback persistence now exist as foundations. The first source-pinned production root and SQLite-backed ETag/cache binding for signed indexes and index-bound manifests are implemented. The production trust-store entrypoint replays signed root rotations from the compiled root and rejects unrecorded root rows; legacy migration remains a separately reviewed operation. OS key-store/ACL and database integrity protections, host startup/resume integration, lost-root recovery, authenticated backup, tamper-evident audit, and reviewed source activation remain unimplemented. Durable retry/backoff exists, but it is invoked only when a host calls the refresh coordinator.
 - Per-batch package version and signing-certificate revalidation.
 - A bounded mutation executor, post-action verification, recovery journal, and rollback coordinator.
 
@@ -369,4 +369,5 @@ Do not merge a later-stage PR merely because it compiles. Each gate requires its
 - [ ] Invoke from application startup/resume lifecycle.
 - [x] Persist independent retry state and capped exponential backoff; return an explicit fail-closed deferral while a retry is not yet due.
 - [x] Define and implement continuity-preserving root rotation with an ordered signed statement log and production-open lineage replay.
-- [ ] Define lost-root recovery and distribute signed root-rotation statements through a separately authenticated HTTPS root-bundle update channel.
+- [x] Distribute continuity-preserving signed root-rotation statements through the bounded HTTPS repository client.
+- [ ] Define a separately authenticated lost-root recovery/root-bundle channel; continuity-preserving rotation cannot recover a lost or compromised sole root.
