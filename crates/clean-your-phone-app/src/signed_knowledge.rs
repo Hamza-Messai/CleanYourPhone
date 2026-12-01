@@ -9,7 +9,7 @@ use clean_your_phone_knowledge::{
     KeyRevocationStatement, KeyRotationStatement, SignedKnowledgePack,
     SignedSourceRevocationSnapshot, SignedKnowledgeRepositoryIndex, SourceRevocationStatement, VerifiedKnowledgePack,
 };
-use clean_your_phone_trust_store::{CachedRepositoryResponse, RepositoryIndexStatus, RevocationSnapshotStatus, SqliteTrustStore, TrustStoreError};
+use clean_your_phone_trust_store::{CachedRepositoryResponse, RepositoryIndexStatus, RepositoryRefreshAttempt, RepositoryRefreshKind, RevocationSnapshotStatus, SqliteTrustStore, TrustStoreError};
 
 #[derive(Clone)]
 pub struct SignedKnowledgeService {
@@ -118,6 +118,31 @@ impl SignedKnowledgeService {
     /// Reads the persisted signed revocation snapshot checkpoint without changing freshness state.
     pub fn revocation_snapshot_status(&self) -> Result<Option<RevocationSnapshotStatus>, TrustStoreError> {
         self.store.revocation_snapshot_status()
+    }
+
+    /// Reads persisted retry timing for a signed metadata refresh stream.
+    pub fn repository_refresh_attempt(
+        &self,
+        kind: RepositoryRefreshKind,
+    ) -> Result<Option<RepositoryRefreshAttempt>, TrustStoreError> {
+        self.store.repository_refresh_attempt(kind)
+    }
+
+    /// Records a failed metadata refresh without retaining raw transport or server error text.
+    pub fn record_repository_refresh_failure(
+        &self,
+        kind: RepositoryRefreshKind,
+        attempted_at_unix: u64,
+    ) -> Result<RepositoryRefreshAttempt, TrustStoreError> {
+        self.store.record_repository_refresh_failure(kind, attempted_at_unix)
+    }
+
+    /// Clears persisted retry state after the corresponding metadata has been accepted.
+    pub fn clear_repository_refresh_failure(
+        &self,
+        kind: RepositoryRefreshKind,
+    ) -> Result<(), TrustStoreError> {
+        self.store.clear_repository_refresh_failure(kind)
     }
 
     pub fn accepted_sequence(&self, source_id: &str) -> Result<Option<u64>, TrustStoreError> {
