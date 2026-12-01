@@ -83,6 +83,22 @@ impl SignedKnowledgeService {
         self.store.apply_root_rotation(statement)
     }
 
+    /// Applies an ordered sequence of root rotations. Each accepted statement is committed
+    /// independently; callers must treat an error as a partially applied prefix and retry
+    /// only with the remaining successor statements.
+    pub fn apply_root_rotations(
+        &self,
+        statements: &[RootRotationStatement],
+    ) -> Result<usize, TrustStoreError> {
+        if statements.is_empty() || statements.len() > 64 {
+            return Err(TrustStoreError::InvalidState);
+        }
+        for statement in statements {
+            self.store.apply_root_rotation(statement)?;
+        }
+        Ok(statements.len())
+    }
+
     /// Applies an offline root-authorized release-key rotation statement.
     pub fn apply_key_rotation(&self, statement: &KeyRotationStatement) -> Result<(), TrustStoreError> {
         self.store.apply_rotation(statement)
