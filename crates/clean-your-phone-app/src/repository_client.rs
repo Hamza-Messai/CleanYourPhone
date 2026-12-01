@@ -123,6 +123,10 @@ impl KnowledgeRepositoryClient {
                 let validator = etag.as_deref().or(validator).ok_or(RepositoryClientError::InvalidEtag)?;
                 let cached = service.load_cached_repository_response(&origin,relative_path,validator,now_unix)?;
                 let index: SignedKnowledgeRepositoryIndex = serde_json::from_slice(&cached.body)?;
+                let binding = index.signing_bytes().map_err(|_|RepositoryClientError::InvalidManifest)?;
+                if cached.sequence != index.sequence || cached.binding_sha256 != sha256_hex(&binding) {
+                    return Err(RepositoryClientError::IndexBindingMismatch);
+                }
                 service.confirm_cached_repository_index(&index,now_unix)?;
                 Ok(ConditionalRepositoryIndexFetch::NotModified { index, etag: Some(cached.etag) })
             }
