@@ -5,7 +5,7 @@
 use clean_your_phone_knowledge::{
     KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, KnowledgePack, KnowledgeSource,
     PinnedKey, RootRotationStatement, SignatureError, SignedKnowledgePack,
-    SignedKnowledgeRepositoryIndex, SignedPackManifest, SignedSourceRevocationSnapshot, SourceKind,
+    SignedKnowledgeRepositoryIndex, SignedSourceRevocationSnapshot, SourceKind,
     SourceRevocationStatement, TrustLevel, ValidationStatus, VerifiedKnowledgePack,
     verify_signed_pack,
 };
@@ -1437,10 +1437,13 @@ impl SqliteTrustStore {
         verified.pack.source.homepage = homepage.clone();
         verified.pack.source.trust = TrustLevel::Unverified;
         verified.pack.source.validation = ValidationStatus::SignatureValid;
+        let profile_source_id = verified.pack.source.source_id.clone();
+        let profile_source_version = verified.pack.source.version.clone();
+        let profile_observed_at = verified.pack.source.updated_at_unix_ms;
         for profile in &mut verified.pack.profiles {
-            profile.source.kind = SourceKind::CommunityRepository;
-            profile.source.display_name = verified.pack.source.display_name.clone();
-            profile.source.homepage = verified.pack.source.homepage.clone();
+            profile.source.source_id = profile_source_id.clone();
+            profile.source.source_version = profile_source_version.clone();
+            profile.source.observed_at_unix_ms = profile_observed_at;
             profile.source.trust = TrustLevel::Unverified;
             profile.source.validation = ValidationStatus::SignatureValid;
         }
@@ -1846,10 +1849,13 @@ impl SqliteTrustStore {
             pack.source.homepage = homepage.clone();
             pack.source.trust = TrustLevel::CommunityReviewed;
             pack.source.validation = ValidationStatus::SignatureValid;
+            let profile_source_id = pack.source.source_id.clone();
+            let profile_source_version = pack.source.version.clone();
+            let profile_observed_at = pack.source.updated_at_unix_ms;
             for profile in &mut pack.profiles {
-                profile.source.kind = SourceKind::CommunityRepository;
-                profile.source.display_name = name.clone();
-                profile.source.homepage = homepage.clone();
+                profile.source.source_id = profile_source_id.clone();
+                profile.source.source_version = profile_source_version.clone();
+                profile.source.observed_at_unix_ms = profile_observed_at;
                 profile.source.trust = TrustLevel::CommunityReviewed;
                 profile.source.validation = ValidationStatus::SignatureValid;
             }

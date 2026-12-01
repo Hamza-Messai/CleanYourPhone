@@ -26,7 +26,7 @@ impl DeviceFacts {
 #[serde(rename_all = "snake_case", tag = "status", content = "records")]
 pub enum PackageResolutionState {
     Unknown,
-    Resolved(PackageKnowledge),
+    Resolved(Box<PackageKnowledge>),
     Conflict(Vec<PackageKnowledge>),
 }
 
@@ -41,7 +41,7 @@ pub struct PackageResolution {
 #[serde(rename_all = "snake_case", tag = "status")]
 pub enum ProfileResolution {
     NoMatch,
-    Matched { profile: DeviceProfile, score: u16 },
+    Matched { profile: Box<DeviceProfile>, score: u16 },
     Ambiguous { profiles: Vec<(DeviceProfile, u16)> },
 }
 
@@ -143,7 +143,7 @@ pub fn resolve_package(
     Ok(PackageResolution {
         package_name: package_name.to_owned(),
         applicable_record_count: records.len(),
-        state: PackageResolutionState::Resolved(selected),
+        state: PackageResolutionState::Resolved(Box::new(selected)),
     })
 }
 
@@ -190,7 +190,7 @@ pub fn resolve_profiles(
         .collect();
     if top.len() == 1 {
         let (profile, score) = top.into_iter().next().expect("one profile match");
-        Ok(ProfileResolution::Matched { profile, score })
+        Ok(ProfileResolution::Matched { profile: Box::new(profile), score })
     } else {
         Ok(ProfileResolution::Ambiguous { profiles: top })
     }

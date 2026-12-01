@@ -47,12 +47,13 @@ pub enum SourceKind {
     UserCreated,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TrustLevel {
     BundledBaseline,
     OfficialReviewed,
     CommunityReviewed,
+    #[default]
     Unverified,
 }
 
@@ -78,12 +79,6 @@ pub struct KnowledgeSource {
     pub homepage: Option<String>,
 }
 
-impl Default for TrustLevel {
-    fn default() -> Self {
-        Self::Unverified
-    }
-}
-
 impl KnowledgeSource {
     pub fn validate(&self) -> Result<(), KnowledgeError> {
         if !valid_slug(&self.source_id) {
@@ -95,8 +90,7 @@ impl KnowledgeSource {
             let authority = homepage
                 .strip_prefix("https://")
                 .and_then(|rest| {
-                    rest.split(|character| matches!(character, '/' | '?' | '#'))
-                        .next()
+                    rest.split(['/', '?', '#']).next()
                 })
                 .unwrap_or_default();
             if homepage.len() > 2048
@@ -172,15 +166,15 @@ impl CompatibilityScope {
         device: Option<&str>,
         fingerprint: Option<&str>,
     ) -> bool {
-        if let Some(min) = self.min_api {
-            if api.is_none_or(|value| value < min) {
-                return false;
-            }
+        if let Some(min) = self.min_api
+            && api.is_none_or(|value| value < min)
+        {
+            return false;
         }
-        if let Some(max) = self.max_api {
-            if api.is_none_or(|value| value > max) {
-                return false;
-            }
+        if let Some(max) = self.max_api
+            && api.is_none_or(|value| value > max)
+        {
+            return false;
         }
         if !self.manufacturers.is_empty()
             && !manufacturer.is_some_and(|value| {

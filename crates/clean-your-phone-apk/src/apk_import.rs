@@ -84,7 +84,7 @@ impl std::error::Error for ApkInputError {}
 
 fn apk_role(path: &str) -> ApkSetEntryRole {
     let name = path
-        .rsplit(|character| character == '/' || character == '\\')
+        .rsplit(['/', '\\'])
         .next()
         .unwrap_or(path)
         .to_ascii_lowercase();

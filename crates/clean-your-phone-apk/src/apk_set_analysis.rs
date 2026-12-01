@@ -200,15 +200,15 @@ pub async fn analyze_apk_set(
                     item.metadata.version_code.as_deref(),
                 ),
             ] {
-                if let (Some(expected), Some(observed)) = (expected, observed) {
-                    if expected != observed {
-                        identity_findings.push(ApkSetIdentityFinding {
-                            field: field.to_owned(),
-                            expected: expected.to_owned(),
-                            observed: observed.to_owned(),
-                            path: item.path.clone(),
-                        });
-                    }
+                if let (Some(expected), Some(observed)) = (expected, observed)
+                    && expected != observed
+                {
+                    identity_findings.push(ApkSetIdentityFinding {
+                        field: field.to_owned(),
+                        expected: expected.to_owned(),
+                        observed: observed.to_owned(),
+                        path: item.path.clone(),
+                    });
                 }
             }
         }

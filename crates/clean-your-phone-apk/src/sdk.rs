@@ -36,26 +36,28 @@ pub fn analyze_sdk_compatibility(metadata: &ApkMetadata) -> ApkSdkAnalysis {
     let min_sdk = parse_sdk_level(metadata.min_sdk.as_deref());
     let target_sdk = parse_sdk_level(metadata.target_sdk.as_deref());
     let mut observations = Vec::new();
-    if let Some(level) = &min_sdk {
-        if level.api_level < 30 {
-            observations.push(SdkObservation {
-                code: SdkObservationCode::MinimumSdkBelowProjectBaseline,
-                message: format!("The APK declares minSdk API {}; the project's initial support baseline is Android 11 / API 30. This indicates declared compatibility with older Android versions, not a security defect.", level.api_level),
-            });
-        }
+    if let Some(level) = &min_sdk
+        && level.api_level < 30
+    {
+        observations.push(SdkObservation {
+            code: SdkObservationCode::MinimumSdkBelowProjectBaseline,
+            message: format!("The APK declares minSdk API {}; the project's initial support baseline is Android 11 / API 30. This indicates declared compatibility with older Android versions, not a security defect.", level.api_level),
+        });
     }
-    if let Some(level) = &target_sdk {
-        if level.api_level < 23 {
-            observations.push(SdkObservation {
-                code: SdkObservationCode::LegacyRuntimePermissionModel,
-                message: format!("The APK targets API {}; Android's runtime-permission model was introduced at API 23. Permission behavior may follow legacy compatibility rules.", level.api_level),
-            });
-        } else if level.api_level < 26 {
-            observations.push(SdkObservation {
-                code: SdkObservationCode::LegacyBackgroundExecutionCompatibility,
-                message: format!("The APK targets API {}; Android 8.0 / API 26 introduced background-execution limits. Compatibility behavior can differ from apps targeting newer SDKs.", level.api_level),
-            });
-        }
+    if let Some(level) = &target_sdk
+        && level.api_level < 23
+    {
+        observations.push(SdkObservation {
+            code: SdkObservationCode::LegacyRuntimePermissionModel,
+            message: format!("The APK targets API {}; Android's runtime-permission model was introduced at API 23. Permission behavior may follow legacy compatibility rules.", level.api_level),
+        });
+    } else if let Some(level) = &target_sdk
+        && level.api_level < 26
+    {
+        observations.push(SdkObservation {
+            code: SdkObservationCode::LegacyBackgroundExecutionCompatibility,
+            message: format!("The APK targets API {}; Android 8.0 / API 26 introduced background-execution limits. Compatibility behavior can differ from apps targeting newer SDKs.", level.api_level),
+        });
     }
     ApkSdkAnalysis {
         min_sdk,

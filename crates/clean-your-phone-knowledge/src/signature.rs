@@ -846,16 +846,17 @@ fn compare_versions(a: &str, b: &str) -> Option<std::cmp::Ordering> {
     Some(parse(a)?.cmp(&parse(b)?))
 }
 fn decode_hex(v: &str) -> Result<Vec<u8>, SignatureError> {
-    if v.len() % 2 != 0 {
+    let (chunks, remainder) = v.as_bytes().as_chunks::<2>();
+    if !remainder.is_empty() {
         return Err(SignatureError::InvalidEncoding);
     }
-    v.as_bytes()
-        .chunks_exact(2)
-        .map(|p| {
-            let h = (p[0] as char)
+    chunks
+        .iter()
+        .map(|pair| {
+            let h = (pair[0] as char)
                 .to_digit(16)
                 .ok_or(SignatureError::InvalidEncoding)?;
-            let l = (p[1] as char)
+            let l = (pair[1] as char)
                 .to_digit(16)
                 .ok_or(SignatureError::InvalidEncoding)?;
             Ok(((h << 4) | l) as u8)

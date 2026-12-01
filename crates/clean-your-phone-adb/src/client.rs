@@ -189,7 +189,7 @@ impl AdbClient {
         fs::create_dir(&destination).await?;
         let destination = fs::canonicalize(&destination).await?;
 
-        let mut extracted = Vec::with_capacity(remote_paths.len());
+        let mut extracted: Vec<ExtractedApkFile> = Vec::with_capacity(remote_paths.len());
         let mut total_bytes = 0_u64;
         for remote_path in remote_paths {
             let filename = Path::new(&remote_path)

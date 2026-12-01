@@ -73,10 +73,10 @@ pub fn parse_badging(input: &str) -> Result<ApkMetadata, ApkParseError> {
         if line.starts_with("package:") {
             let fields = parse_quoted_fields(line);
             let name = fields.get("name").cloned();
-            if let Some(ref package) = name {
-                if !is_valid_package_name(package) {
-                    return Err(ApkParseError::InvalidPackageName(package.clone()));
-                }
+            if let Some(ref package) = name
+                && !is_valid_package_name(package)
+            {
+                return Err(ApkParseError::InvalidPackageName(package.clone()));
             }
             metadata.package_name = name;
             metadata.version_code = fields.get("versionCode").cloned();
@@ -96,10 +96,11 @@ pub fn parse_badging(input: &str) -> Result<ApkMetadata, ApkParseError> {
                 line.split_once(':')
                     .and_then(|(_, value)| parse_single_quoted(value))
             });
-            if let Some(name) = name {
-                if name.len() <= 256 && is_valid_package_name(&name) {
-                    permissions.insert(name);
-                }
+            if let Some(name) = name
+                && name.len() <= 256
+                && is_valid_package_name(&name)
+            {
+                permissions.insert(name);
             }
         } else if line.starts_with("uses-feature:")
             || line.starts_with("uses-feature-not-required:")

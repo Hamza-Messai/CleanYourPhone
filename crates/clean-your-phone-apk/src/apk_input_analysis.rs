@@ -70,15 +70,15 @@ fn identity_findings(manifests: &[ApkSetManifest]) -> Vec<ApkSetIdentityFinding>
                     item.metadata.version_code.as_deref(),
                 ),
             ] {
-                if let (Some(expected), Some(observed)) = (expected, observed) {
-                    if expected != observed {
-                        findings.push(ApkSetIdentityFinding {
-                            field: field.to_owned(),
-                            expected: expected.to_owned(),
-                            observed: observed.to_owned(),
-                            path: item.path.clone(),
-                        });
-                    }
+                if let (Some(expected), Some(observed)) = (expected, observed)
+                    && expected != observed
+                {
+                    findings.push(ApkSetIdentityFinding {
+                        field: field.to_owned(),
+                        expected: expected.to_owned(),
+                        observed: observed.to_owned(),
+                        path: item.path.clone(),
+                    });
                 }
             }
         }
@@ -133,12 +133,12 @@ pub async fn analyze_apk_input(
         };
         let canonical = std::fs::canonicalize(&candidate)
             .map_err(|error| ApkInputAnalysisError::Io(error.to_string()))?;
-        if let Some(directory) = &root {
-            if !canonical.starts_with(directory) {
-                return Err(ApkInputAnalysisError::UnsafePath(
-                    candidate.display().to_string(),
-                ));
-            }
+        if let Some(directory) = &root
+            && !canonical.starts_with(directory)
+        {
+            return Err(ApkInputAnalysisError::UnsafePath(
+                candidate.display().to_string(),
+            ));
         }
         let metadata_fs = std::fs::symlink_metadata(&candidate)
             .map_err(|error| ApkInputAnalysisError::Io(error.to_string()))?;

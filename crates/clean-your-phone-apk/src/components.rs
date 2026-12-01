@@ -90,8 +90,9 @@ pub fn parse_component_inventory(input: &str) -> Result<ApkComponentInventory, A
         pending: Option<Pending>,
         output: &mut Vec<ApkComponent>,
     ) -> Result<(), ApkComponentError> {
-        if let Some(item) = pending {
-            if let Some(name) = item.name {
+        if let Some(item) = pending
+            && let Some(name) = item.name
+        {
                 if name.is_empty() || name.len() > MAX_ATTRIBUTE_VALUE {
                     return Err(ApkComponentError::InvalidOutput(
                         "component name is empty or exceeds the attribute limit".into(),
@@ -110,7 +111,6 @@ pub fn parse_component_inventory(input: &str) -> Result<ApkComponentInventory, A
                     permission: item.permission,
                     has_intent_filter: item.has_intent_filter,
                 });
-            }
         }
         Ok(())
     }
@@ -184,12 +184,11 @@ pub fn parse_component_inventory(input: &str) -> Result<ApkComponentInventory, A
                         "nested component element encountered".into(),
                     ));
                 }
-            } else if kind == "intent-filter" {
-                if let Some(current) = pending.as_mut() {
-                    if indent > current.indent {
-                        current.has_intent_filter = true;
-                    }
-                }
+            } else if kind == "intent-filter"
+                && let Some(current) = pending.as_mut()
+                && indent > current.indent
+            {
+                current.has_intent_filter = true;
             }
             continue;
         }
