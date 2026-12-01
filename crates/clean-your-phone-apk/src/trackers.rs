@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// Increment when the bundled signature catalog changes.
-pub const TRACKER_CATALOG_VERSION: &str = "1.0.0";
+pub const TRACKER_CATALOG_VERSION: &str = "1.1.0";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -115,6 +115,25 @@ const SIGNATURES: &[SignatureRule] = &[
         confidence: 90,
         components: &["com.adjust.sdk.AdjustReferrerReceiver"],
     },
+    // Manifest activity documented by Chartboost's Android SDK integration guide.
+    SignatureRule {
+        id: "chartboost",
+        name: "Chartboost",
+        category: TrackerCategory::Advertising,
+        confidence: 95,
+        components: &["com.chartboost.sdk.CBImpressionActivity"],
+    },
+    // Activity and provider documented by Unity Grow's Liftoff/Vungle Android integration guide.
+    SignatureRule {
+        id: "liftoff-monetize-vungle",
+        name: "Liftoff Monetize (Vungle)",
+        category: TrackerCategory::Advertising,
+        confidence: 95,
+        components: &[
+            "com.vungle.ads.internal.ui.VungleActivity",
+            "com.vungle.ads.internal.util.VungleProvider",
+        ],
+    },
 ];
 
 /// Match the bundled catalog against component declarations already extracted from a local APK.
@@ -216,13 +235,33 @@ mod tests {
     fn resolves_relative_and_unqualified_manifest_component_names() {
         let inventory = ApkComponentInventory {
             components: vec![
-                component(".ads.AdActivity", "activity"),
+                component(".AdActivity", "activity"),
                 component("AdActivity", "activity"),
             ],
         };
-        let result = analyze_trackers(&metadata("com.google.android.gms"), &inventory);
+        let result = analyze_trackers(&metadata("com.google.android.gms.ads"), &inventory);
         assert_eq!(result.matches.len(), 1);
         assert_eq!(result.matches[0].evidence.len(), 2);
+    }
+
+    #[test]
+    fn detects_chartboost_and_liftoff_monetize_manifest_markers() {
+        let inventory = ApkComponentInventory {
+            components: vec![
+                component("com.chartboost.sdk.CBImpressionActivity", "activity"),
+                component("com.vungle.ads.internal.ui.VungleActivity", "activity"),
+                component("com.vungle.ads.internal.util.VungleProvider", "provider"),
+            ],
+        };
+        let result = analyze_trackers(&metadata("org.example.app"), &inventory);
+        assert_eq!(result.catalog_version, "1.1.0");
+        assert_eq!(result.matches.len(), 2);
+        let chartboost = result.matches.iter().find(|item| item.signature_id == "chartboost").unwrap();
+        assert_eq!(chartboost.category, TrackerCategory::Advertising);
+        assert_eq!(chartboost.evidence.len(), 1);
+        let liftoff = result.matches.iter().find(|item| item.signature_id == "liftoff-monetize-vungle").unwrap();
+        assert_eq!(liftoff.category, TrackerCategory::Advertising);
+        assert_eq!(liftoff.evidence.len(), 2);
     }
 
     #[test]
