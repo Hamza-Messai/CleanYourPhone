@@ -25,6 +25,8 @@ pub enum RepositoryClientError {
     ResponseTooLarge,
     #[error("repository response omitted or misreported content length")]
     InvalidContentLength,
+    #[error("payload SHA-256 does not match the signed descriptor")]
+    DigestMismatch,
     #[error("repository response was empty")]
     EmptyResponse,
     #[error("repository response JSON is invalid: {0}")]
@@ -95,7 +97,7 @@ impl KnowledgeRepositoryClient {
         let bytes = self.fetch_bounded(relative_path, MAX_KNOWLEDGE_PAYLOAD_BYTES).await?;
         let actual = sha256_hex(&bytes);
         if actual != expected_sha256 {
-            return Err(RepositoryClientError::InvalidContentLength);
+            return Err(RepositoryClientError::DigestMismatch);
         }
         Ok(stage_payload(cache_root, &bytes, expected_sha256)?)
     }
