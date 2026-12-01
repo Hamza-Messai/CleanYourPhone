@@ -351,7 +351,7 @@ impl SqliteTrustStore {
         &self, index: &SignedKnowledgeRepositoryIndex, now_unix: u64,
     ) -> Result<RepositoryIndexStatus, TrustStoreError> {
         let db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
-        let ring = load_keyring(&db)?;
+        let ring = Keyring::new(read_keys(&db)?).map_err(TrustStoreError::Verification)?;
         let row: Option<(i64,String,i64,i64,i64)> = db.query_row(
             "SELECT sequence,index_sha256,issued_at,expires_at,last_checked_at FROM repository_index_state WHERE singleton=1",
             [], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))
