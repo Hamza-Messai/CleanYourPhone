@@ -119,6 +119,7 @@ impl Keyring {
     /// Applies a root-authorized key revocation. The effective sequence is inclusive.
     pub fn apply_revocation(&self, statement: &KeyRevocationStatement) -> Result<Self, SignatureError> {
         let target = self.keys.get(&statement.revoked_key_id).ok_or(SignatureError::UnknownKey)?;
+        if statement.effective_sequence <= target.valid_from_sequence { return Err(SignatureError::InvalidRevocation); }
         if target.role == KeyRole::Root
             && self.keys.values().filter(|k| k.role == KeyRole::Root && k.revoked_at_sequence.is_none()).count() <= 1 {
             return Err(SignatureError::LastRootKey);
