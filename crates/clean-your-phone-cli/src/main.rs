@@ -96,6 +96,21 @@ enum Commands {
         #[arg(long, value_name = "PATH")]
         aapt_path: Option<PathBuf>,
     },
+    /// Export a consolidated local APK privacy and manifest audit report.
+    ApkReport {
+        /// Path to a user-selected local APK file.
+        #[arg(long, value_name = "APK")]
+        apk: PathBuf,
+        /// Optional path to the Android SDK Build Tools aapt executable.
+        #[arg(long, value_name = "PATH")]
+        aapt_path: Option<PathBuf>,
+        /// Optional path to the Android SDK Build Tools apksigner executable.
+        #[arg(long, value_name = "PATH")]
+        apksigner_path: Option<PathBuf>,
+        /// Optional destination for the generated Markdown or JSON report.
+        #[arg(long, value_name = "PATH")]
+        output: Option<PathBuf>,
+    },
     /// Verify a local APK signature and inspect its signing certificate fingerprints.
     ApkSignature {
         /// Path to a user-selected local APK file.
@@ -111,6 +126,17 @@ enum Commands {
         #[arg(long, value_name = "SERIAL")]
         serial: String,
     },
+}
+
+#[derive(Serialize)]
+struct ApkAuditReport {
+    schema_version: &'static str,
+    metadata: ApkMetadata,
+    signature: ApkSignatureReport,
+    components: ApkComponentInventory,
+    sdk_compatibility: ApkSdkAnalysis,
+    tracker_analysis: TrackerAnalysis,
+    scope: Vec<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -261,6 +287,56 @@ async fn main() -> Result<()> {
             let analysis = analyze_trackers(&metadata, &inventory);
             if cli.json { print_json(&analysis)?; } else { print_apk_tracker_analysis(&analysis); }
         }
+        Commands::ApkReport { apk, aapt_path, apksigner_path, output } => {
+            let mut aapt = AaptClient::new();
+            if let Some(path) = aapt_path.as_ref() {
+                aapt = aapt.with_executable(path);
+            }
+            let metadata = aapt.inspect(&apk).await
+                .context("could not inspect local APK metadata for audit report")?;
+
+            let mut component_reader = AaptComponentClient::new();
+            if let Some(path) = aapt_path {
+                component_reader = component_reader.with_executable(path);
+            }
+            let components = component_reader.inspect(&apk).await
+                .context("could not inspect local APK components for audit report")?;
+
+            let mut signer = ApkSignerClient::new();
+            if let Some(path) = apksigner_path {
+                signer = signer.with_executable(path);
+            }
+            let signature = signer.verify(&apk).await
+                .context("could not verify local APK signature for audit report")?;
+
+            let report = ApkAuditReport {
+                schema_version: "1.0.0",
+                sdk_compatibility: analyze_sdk_compatibility(&metadata),
+                tracker_analysis: analyze_trackers(&metadata, &components),
+                metadata,
+                signature,
+                components,
+                scope: vec![
+                    "Local APK metadata and manifest declarations only.",
+                    "No APK code execution, device connection, ADB command, network access, or upload.",
+                    "Permission declarations are not runtime grant state or proof of data access.",
+                    "Signature verification does not establish publisher trust.",
+                    "Tracker signatures are partial indicators, not proof of SDK activity or data transmission.",
+                ],
+            };
+            let rendered = if cli.json {
+                serde_json::to_string_pretty(&report)?
+            } else {
+                render_apk_audit_markdown(&report)
+            };
+            if let Some(path) = output {
+                std::fs::write(&path, rendered.as_bytes())
+                    .with_context(|| format!("could not write audit report to {}", path.display()))?;
+                println!("Audit report written to {}", path.display());
+            } else {
+                println!("{rendered}");
+            }
+        }
         Commands::ApkSignature { apk, apksigner_path } => {
             let mut signer = ApkSignerClient::new();
             if let Some(path) = apksigner_path {
@@ -299,6 +375,115 @@ fn current_unix_ms() -> u64 {
         .as_millis()
         .try_into()
         .unwrap_or(u64::MAX)
+}
+
+
+fn markdown_escape(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        if character.is_control() {
+            if character == '\n' || character == '\r' {
+                escaped.push(' ');
+            }
+        } else {
+            if character == char::from(96) || matches!(character, '\\' | '*' | '_' | '{' | '}' | '[' | ']' | '<' | '>' | '#' | '+' | '-' | '.' | '!' | '|') {
+                escaped.push('\\');
+            }
+            escaped.push(character);
+        }
+    }
+    escaped
+}
+
+fn render_apk_audit_markdown(report: &ApkAuditReport) -> String {
+    let metadata = &report.metadata;
+    let mut output = String::new();
+    output.push_str("# Local APK privacy audit\n\n");
+    output.push_str(&format!("Report schema: {}\n\n", report.schema_version));
+    output.push_str("## APK identity\n\n");
+    output.push_str(&format!("- Package: {}\n", metadata.package_name.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned())));
+    output.push_str(&format!("- Application: {}\n", metadata.application_label.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned())));
+    output.push_str(&format!("- Version: {} ({})\n", metadata.version_name.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned()), metadata.version_code.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned())));
+    output.push_str(&format!("- Minimum / target SDK: {} / {}\n", metadata.min_sdk.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned()), metadata.target_sdk.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned())));
+    output.push_str(&format!("- Native ABIs: {}\n\n", if metadata.native_code.is_empty() { "unknown".to_owned() } else { metadata.native_code.iter().map(|value| markdown_escape(value)).collect::<Vec<_>>().join(", ") }));
+
+    output.push_str("## Requested manifest permissions\n\n");
+    if metadata.requested_permissions.is_empty() {
+        output.push_str("- None reported\n");
+    } else {
+        for permission in &metadata.requested_permissions {
+            output.push_str(&format!("- {}\n", markdown_escape(permission)));
+        }
+    }
+
+    output.push_str("\n## Declared features\n\n");
+    if metadata.features.is_empty() {
+        output.push_str("- None reported\n");
+    } else {
+        for feature in &metadata.features {
+            let name = feature.name.as_deref().or(feature.gl_es_version.as_deref()).unwrap_or("unknown");
+            let required = match feature.required { Some(true) => "required", Some(false) => "optional", None => "not stated" };
+            output.push_str(&format!("- {} — {} ({})\n", markdown_escape(name), required, markdown_escape(&feature.source)));
+        }
+    }
+
+    output.push_str("\n## Signature verification\n\n");
+    output.push_str(&format!("- Verified: {}\n- Signers: {}\n", report.signature.verified, report.signature.signer_count));
+    for signer in &report.signature.signers {
+        output.push_str(&format!("- Signer #{}: {}\n", signer.signer_index, signer.distinguished_name.as_deref().map(markdown_escape).unwrap_or_else(|| "certificate name unavailable".to_owned())));
+        if let Some(digest) = signer.sha256_digest.as_deref() {
+            output.push_str(&format!("  - SHA-256: {}\n", markdown_escape(digest)));
+        }
+    }
+
+    output.push_str("\n## Manifest components\n\n");
+    output.push_str(&format!("Scanned components: {}\n\n", report.components.components.len()));
+    if report.components.components.is_empty() {
+        output.push_str("- None reported\n");
+    } else {
+        for component in &report.components.components {
+            output.push_str(&format!("- **{}** — {} (exported: {}, enabled: {}, intent filter: {})\n",
+                markdown_escape(&component.kind), markdown_escape(&component.name),
+                component.exported.map(|value| value.to_string()).unwrap_or_else(|| "unknown".to_owned()),
+                component.enabled.map(|value| value.to_string()).unwrap_or_else(|| "unknown".to_owned()),
+                component.has_intent_filter));
+        }
+    }
+
+    output.push_str("\n## SDK compatibility observations\n\n");
+    for level in [report.sdk_compatibility.min_sdk.as_ref(), report.sdk_compatibility.target_sdk.as_ref()].into_iter().flatten() {
+        output.push_str(&format!("- API {} ({})\n", level.api_level, level.android_release.as_deref().map(markdown_escape).unwrap_or_else(|| "release unknown".to_owned())));
+    }
+    if report.sdk_compatibility.observations.is_empty() {
+        output.push_str("- No compatibility observations generated\n");
+    } else {
+        for observation in &report.sdk_compatibility.observations {
+            output.push_str(&format!("- **{:?}**: {}\n", observation.code, markdown_escape(&observation.message)));
+        }
+    }
+
+    output.push_str("\n## Known SDK manifest indicators\n\n");
+    output.push_str(&format!("Catalog version: {}\nMatches: {}\n\n", markdown_escape(&report.tracker_analysis.catalog_version), report.tracker_analysis.matches.len()));
+    if report.tracker_analysis.matches.is_empty() {
+        output.push_str("- No bundled signatures matched; this does not mean the APK is tracker-free\n");
+    } else {
+        for item in &report.tracker_analysis.matches {
+            output.push_str(&format!("- **{}** — {:?}, {}% indicator-match confidence\n", markdown_escape(&item.name), item.category, item.confidence));
+            for evidence in &item.evidence {
+                output.push_str(&format!("  - {} ({})\n", markdown_escape(&evidence.declared_component), markdown_escape(&evidence.component_kind)));
+            }
+        }
+    }
+
+    output.push_str("\n## Scope and limitations\n\n");
+    for limitation in &report.scope {
+        output.push_str(&format!("- {}\n", markdown_escape(limitation)));
+    }
+    for limitation in &report.tracker_analysis.limitations {
+        output.push_str(&format!("- {}\n", markdown_escape(limitation)));
+    }
+    output.push_str("\nThis report is static evidence from local tools. It is not a malware verdict, runtime behavior trace, or publisher trust assessment.\n");
+    output
 }
 
 fn print_analysis(report: &DeviceAnalysisReport) {
@@ -544,6 +729,11 @@ mod tests {
     fn truncate_is_unicode_safe() {
         assert_eq!(truncate("مرحبا بالعالم", 5), "مرحبا…");
         assert_eq!(truncate("short", 10), "short");
+    }
+
+    #[test]
+    fn markdown_escape_neutralizes_untrusted_inline_values() {
+        assert_eq!(markdown_escape("name|with"), "name\\|with");
     }
 
     #[test]

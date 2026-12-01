@@ -41,12 +41,13 @@ Updated: 2026-12-01
 - Local SDK compatibility analysis from numeric minSdk/targetSdk declarations, with best-effort Android release mapping and conservative API 30 baseline, legacy runtime-permission, and background-execution observations. Unknown and preview values remain unknown; no vulnerability score is inferred. CLI `apk-sdk-analysis` supports human and JSON output.
 - Bounded local `aapt dump xmltree APK AndroidManifest.xml` component inventory with a 30-second timeout, 8 MiB output cap, and 1 GiB input limit. Parses activity, activity-alias, service, receiver, and provider declarations; explicit exported/enabled flags, permission, and intent-filter presence. Unspecified values remain unknown. CLI `apk-components` supports human and JSON output.
 - Initial tracker/ad/analytics SDK detection using a versioned catalog of exact manifest component names. Results retain component evidence, category, and match confidence; broad namespace/permission heuristics are excluded. CLI `apk-trackers` supports human and JSON output. This is partial static coverage, not proof of SDK execution or data transmission.
+- Consolidated `apk-report` command gathers local metadata, requested permissions, feature declarations, signature verification, component inventory, SDK compatibility observations, and tracker indicators into Markdown or JSON. Reports can be saved to a user-selected local path and intentionally omit the source APK path.
 
 ## Explicitly not implemented
 
 - Any device-changing ADB operation or execution engine.
 - Approval-token lifecycle, plan signing/immutability, precondition revalidation during execution, batching, verification, or recovery.
-- Device APK extraction/import, broader reviewed tracker/ad/analytics signature coverage, Markdown/HTML reports, and complete permission-rule coverage.
+- Device APK extraction/import, broader reviewed tracker/ad/analytics signature coverage, HTML reporting, and complete permission-rule coverage.
 - Knowledge repository networking, signature verification/key management, source activation/update UI, or community pack import command.
 - GUI.
 
