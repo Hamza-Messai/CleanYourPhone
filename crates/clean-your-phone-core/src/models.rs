@@ -187,6 +187,22 @@ pub struct AndroidPackage {
 mod tests {
     use super::*;
 
+
+    #[test]
+    fn validates_package_names_before_remote_shell_use() {
+        assert_eq!(PackageName::new("com.example.app").unwrap().as_str(), "com.example.app");
+        assert!(PackageName::new("").is_err());
+        assert!(PackageName::new("single").is_err());
+        assert!(PackageName::new("com..broken").is_err());
+        assert!(PackageName::new("com.example;reboot").is_err());
+        assert!(PackageName::new("-com.example").is_err());
+    }
+
+    #[test]
+    fn package_name_deserialization_cannot_bypass_validation() {
+        assert!(serde_json::from_str::<PackageName>("\"com.example;danger\"").is_err());
+    }
+
     #[test]
     fn validates_usb_and_wireless_serials() {
         assert_eq!(DeviceId::new("R58M123456").unwrap().as_str(), "R58M123456");
