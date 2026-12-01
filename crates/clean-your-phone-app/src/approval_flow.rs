@@ -114,18 +114,19 @@ where
             confirmation_expires_at_unix_ms,
         )?;
         let receipt = self.confirmer.confirm(&challenge, &principal).await?;
+        let confirmed_at_unix_ms = receipt.confirmed_at_unix_ms();
         receipt.validate_for(
             &challenge,
             &principal,
             challenge.plan_digest_sha256(),
             &plan.device_id,
-            now_unix_ms,
+            confirmed_at_unix_ms,
         )?;
 
         let record = self.approvals.approve_with_confirmation(
             plan,
             approval_id,
-            now_unix_ms,
+            confirmed_at_unix_ms,
             approval_expires_at_unix_ms,
             operator,
             session_id,
@@ -257,6 +258,7 @@ mod tests {
         ).await.unwrap();
 
         assert_eq!(grant.record().plan_digest_sha256, plan_digest(&plan).unwrap());
+        assert_eq!(grant.record().approved_at_unix_ms, 201);
         assert!(flow.validate(
             &grant, &plan, &plan.device_id, 250, &operator, &session_id,
         ).is_ok());
