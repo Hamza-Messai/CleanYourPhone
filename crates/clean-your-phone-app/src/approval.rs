@@ -8,7 +8,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use clean_your_phone_core::{DeviceId, PolicyDecision, RequestedOperation, SafetyPolicy};
+use clean_your_phone_core::{DeviceId, RequestedOperation, SafetyPolicy};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -101,6 +101,8 @@ impl PlanApprovalService {
             || plan.items.iter().any(|item| {
                 !item.requires_user_approval
                     || item.package_name != item.preconditions.package_must_be_installed
+                    || !item.preconditions.device_must_be_explicitly_selected
+                    || !item.preconditions.inventory_must_be_revalidated_before_execution
                     || item.policy_decision != SafetyPolicy.evaluate(RequestedOperation::DisablePackage)
             })
         {
@@ -179,7 +181,7 @@ pub fn plan_digest(plan: &CleanupPlan) -> Result<String, ApprovalError> {
 mod tests {
     use super::*;
     use clean_your_phone_core::{
-        PolicyReason, RiskTier,
+        PolicyDecision, PolicyReason, RiskTier,
     };
     use crate::analysis::{
         CleanupPlanItem, PlanPrecondition, ProposedAction,
