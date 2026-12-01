@@ -8,6 +8,15 @@ Updated: 2026-12-01
 
 ## Implemented source areas
 
+### Signed knowledge verification foundation (Gate A partial)
+- Ed25519 verification of a domain-separated canonical manifest bound to the SHA-256 digest of the exact pack bytes.
+- Pinned public-key registry with root/release roles, sequence validity, root-authorized release-key addition, and root-authorized key revocation.
+- Pack identity/version binding, expiry, minimum-client-version checks, 16 MiB payload limit, and rollback comparison when a trusted high-water mark is supplied.
+- Signature validity remains separate from editorial review and source activation; verified packs remain unverified for policy trust and are not persisted or activated.
+- No production root key, durable anti-rollback/revocation state, repository client, stale-revocation policy, or activation workflow exists. Gate A remains incomplete.
+
+
+
 ### Phase 1 — Core Foundation
 - Rust workspace with core, application, ADB, CLI, and MCP crates.
 - Validated domain models, central risk policy, read-only ports, and count-only in-memory audit.
