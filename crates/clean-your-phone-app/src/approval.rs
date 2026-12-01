@@ -272,6 +272,11 @@ impl PlanApprovalService {
             return Err(ApprovalError::Trust(TrustBoundaryError::ChallengeMismatch));
         }
         receipt.validate_for(challenge, principal, &digest, &plan.device_id, approved_at_unix_ms)?;
+        if expires_at_unix_ms > challenge.expires_at_unix_ms()
+            || expires_at_unix_ms > principal.expires_at_unix_ms()
+        {
+            return Err(ApprovalError::InvalidExpiry);
+        }
 
         let challenge_id = challenge.challenge_id().to_owned();
         let mut consumed = self.consumed_confirmation_challenges.lock()
@@ -846,6 +851,58 @@ mod tests {
             &plan, "trusted-approval-mismatch", 250, 500, &operator, &session_id,
             &principal, &challenge, &receipt,
         ), Err(ApprovalError::PrincipalMismatch));
+    }
+
+    #[test]
+    fn confirmation_expiry_caps_approval_expiry_without_consuming_failed_challenge() {
+        use crate::trust::{AuthenticationMethod, AuthenticatedPrincipal, HumanConfirmationChallenge, HumanConfirmationReceipt};
+        let service = PlanApprovalService::default();
+        let plan = plan();
+        let (operator, session_id) = ensure_session(&service, 200);
+        let principal = AuthenticatedPrincipal::verified(
+            "principal-expiry".to_owned(), operator.id().clone(), AuthenticationMethod::Passkey, 150, 900,
+        ).unwrap();
+        let challenge = HumanConfirmationChallenge::new(
+            "confirmation-expiry", &principal, plan_digest(&plan).unwrap(),
+            plan.device_id.clone(), 200, 600,
+        ).unwrap();
+        let receipt = HumanConfirmationReceipt::verified(&challenge, &principal, 250).unwrap();
+
+        assert_eq!(service.approve_with_confirmation(
+            &plan, "approval-too-long", 250, 700, &operator, &session_id,
+            &principal, &challenge, &receipt,
+        ), Err(ApprovalError::InvalidExpiry));
+
+        assert!(service.approve_with_confirmation(
+            &plan, "approval-within-evidence-window", 250, 500, &operator, &session_id,
+            &principal, &challenge, &receipt,
+        ).is_ok());
+    }
+
+    #[test]
+    fn confirmation_single_use_is_shared_across_cloned_services() {
+        use crate::trust::{AuthenticationMethod, AuthenticatedPrincipal, HumanConfirmationChallenge, HumanConfirmationReceipt};
+        let service = PlanApprovalService::default();
+        let clone = service.clone();
+        let plan = plan();
+        let (operator, session_id) = ensure_session(&service, 200);
+        let principal = AuthenticatedPrincipal::verified(
+            "principal-clone".to_owned(), operator.id().clone(), AuthenticationMethod::Passkey, 150, 900,
+        ).unwrap();
+        let challenge = HumanConfirmationChallenge::new(
+            "confirmation-clone", &principal, plan_digest(&plan).unwrap(),
+            plan.device_id.clone(), 200, 600,
+        ).unwrap();
+        let receipt = HumanConfirmationReceipt::verified(&challenge, &principal, 250).unwrap();
+
+        service.approve_with_confirmation(
+            &plan, "approval-clone-first", 250, 500, &operator, &session_id,
+            &principal, &challenge, &receipt,
+        ).unwrap();
+        assert_eq!(clone.approve_with_confirmation(
+            &plan, "approval-clone-second", 260, 500, &operator, &session_id,
+            &principal, &challenge, &receipt,
+        ), Err(ApprovalError::ConfirmationAlreadyUsed));
     }
 
 }
