@@ -13,7 +13,7 @@ Updated: 2026-12-01
 - Pinned public-key registry with root/release roles, sequence validity, root-authorized release-key addition, and root-authorized key revocation.
 - Pack identity/version binding, expiry, minimum-client-version checks, 16 MiB payload limit, and rollback comparison when a trusted high-water mark is supplied.
 - Signature validity remains separate from editorial review and source activation; verified packs remain unverified for policy trust and are not persisted or activated.
-- No production root key, durable anti-rollback/revocation state, repository client, stale-revocation policy, or activation workflow exists. Gate A remains incomplete.
+- No production root key provisioning or repository client/automatic refresh exists. Durable per-source anti-rollback, key/source revocation, and signed revocation snapshot freshness state are implemented. Explicit reviewed-pack activation remains separate and unimplemented. Gate A remains incomplete.
 
 
 
