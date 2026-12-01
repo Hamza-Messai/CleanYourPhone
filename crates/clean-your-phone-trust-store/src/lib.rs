@@ -2,11 +2,11 @@
 //! Stores public keys and revocation digests only; no private key material or network/device I/O.
 
 use std::{path::Path, sync::Mutex};
-use clean_your_phone_knowledge::{verify_signed_pack, KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, PinnedKey, RootRotationStatement, SignatureError, SignedKnowledgePack, SignedPackManifest, SignedSourceRevocationSnapshot, SignedKnowledgeRepositoryIndex, SourceRevocationStatement, VerifiedKnowledgePack};
+use clean_your_phone_knowledge::{verify_signed_pack, KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, KnowledgePack, KnowledgeSource, PinnedKey, RootRotationStatement, SignatureError, SignedKnowledgePack, SignedPackManifest, SignedSourceRevocationSnapshot, SignedKnowledgeRepositoryIndex, SourceKind, SourceRevocationStatement, TrustLevel, ValidationStatus, VerifiedKnowledgePack};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use thiserror::Error;
 
-const SCHEMA: i64 = 8;
+const SCHEMA: i64 = 9;
 const MAX_CACHED_REPOSITORY_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_CACHED_ETAG_BYTES: usize = 1024;
 
@@ -29,6 +29,15 @@ pub enum TrustStoreError {
     #[error("signed repository index is stale or expired")] StaleRepositoryIndex,
     #[error("repository response cache metadata is invalid")] InvalidRepositoryCache,
     #[error("cached repository response failed integrity or binding checks")] InvalidCachedRepositoryResponse,
+    #[error("knowledge source is not registered")] KnowledgeSourceNotRegistered,
+    #[error("only explicitly registered community repositories are accepted in this lifecycle phase")] UnsupportedKnowledgeSource,
+    #[error("knowledge source is disabled")] KnowledgeSourceDisabled,
+    #[error("knowledge pack version was not found")] KnowledgePackNotFound,
+    #[error("knowledge pack has not been explicitly approved")] KnowledgePackNotReviewed,
+    #[error("knowledge pack was explicitly rejected")] KnowledgePackRejected,
+    #[error("knowledge pack is expired or not yet valid")] KnowledgePackExpired,
+    #[error("knowledge pack is revoked or its source is revoked")] KnowledgePackRevoked,
+    #[error("review metadata is invalid")] InvalidKnowledgeReview,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -220,6 +229,32 @@ impl SqliteTrustStore {
                     )?;
                     version = 8;
                 }
+                if version == 8 {
+                    db.execute_batch(
+                        "CREATE TABLE IF NOT EXISTS knowledge_sources(
+                           source_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind='community_repository'),
+                           source_version TEXT NOT NULL, homepage TEXT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+                           registered_at INTEGER NOT NULL CHECK(registered_at > 0));
+                         CREATE TABLE IF NOT EXISTS knowledge_pack_versions(
+                           source_id TEXT NOT NULL, pack_id TEXT NOT NULL, pack_version TEXT NOT NULL,
+                           sequence INTEGER NOT NULL CHECK(sequence > 0), payload_sha256 TEXT NOT NULL,
+                           payload_json TEXT NOT NULL, signed_manifest_json TEXT NOT NULL,
+                           verified_at INTEGER NOT NULL CHECK(verified_at > 0), expires_at INTEGER NOT NULL CHECK(expires_at > verified_at),
+                           review_status TEXT NOT NULL CHECK(review_status IN ('pending','approved','rejected')) DEFAULT 'pending',
+                           review_notes TEXT NULL, reviewer_label TEXT NULL, reviewed_at INTEGER NULL,
+                           PRIMARY KEY(source_id,pack_id,pack_version,payload_sha256), UNIQUE(source_id,sequence));
+                         CREATE TABLE IF NOT EXISTS knowledge_pack_active(
+                           source_id TEXT NOT NULL, pack_id TEXT NOT NULL, pack_version TEXT NOT NULL, payload_sha256 TEXT NOT NULL,
+                           activated_at INTEGER NOT NULL CHECK(activated_at > 0), PRIMARY KEY(source_id,pack_id));
+                         CREATE TABLE IF NOT EXISTS knowledge_pack_activation_history(
+                           id INTEGER PRIMARY KEY AUTOINCREMENT, source_id TEXT NOT NULL, pack_id TEXT NOT NULL,
+                           pack_version TEXT NOT NULL, payload_sha256 TEXT NOT NULL,
+                           action TEXT NOT NULL CHECK(action IN ('activate','deactivate','rollback')),
+                           occurred_at INTEGER NOT NULL CHECK(occurred_at > 0));
+                         UPDATE trust_meta SET v='9' WHERE k='schema';"
+                    )?;
+                    version = 9;
+                }
                 if version != SCHEMA { return Err(TrustStoreError::UnsupportedSchema(version)); }
             }
             None => {
@@ -266,7 +301,27 @@ impl SqliteTrustStore {
                      CREATE TABLE root_rotation_log(
                        effective_sequence INTEGER PRIMARY KEY CHECK(effective_sequence > 0),
                        statement_json TEXT NOT NULL,
-                       statement_sha256 TEXT NOT NULL);"
+                       statement_sha256 TEXT NOT NULL);
+                     CREATE TABLE knowledge_sources(
+                       source_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind='community_repository'),
+                       source_version TEXT NOT NULL, homepage TEXT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+                       registered_at INTEGER NOT NULL CHECK(registered_at > 0));
+                     CREATE TABLE knowledge_pack_versions(
+                       source_id TEXT NOT NULL, pack_id TEXT NOT NULL, pack_version TEXT NOT NULL,
+                       sequence INTEGER NOT NULL CHECK(sequence > 0), payload_sha256 TEXT NOT NULL,
+                       payload_json TEXT NOT NULL, signed_manifest_json TEXT NOT NULL,
+                       verified_at INTEGER NOT NULL CHECK(verified_at > 0), expires_at INTEGER NOT NULL CHECK(expires_at > verified_at),
+                       review_status TEXT NOT NULL CHECK(review_status IN ('pending','approved','rejected')) DEFAULT 'pending',
+                       review_notes TEXT NULL, reviewer_label TEXT NULL, reviewed_at INTEGER NULL,
+                       PRIMARY KEY(source_id,pack_id,pack_version,payload_sha256), UNIQUE(source_id,sequence));
+                     CREATE TABLE knowledge_pack_active(
+                       source_id TEXT NOT NULL, pack_id TEXT NOT NULL, pack_version TEXT NOT NULL, payload_sha256 TEXT NOT NULL,
+                       activated_at INTEGER NOT NULL CHECK(activated_at > 0), PRIMARY KEY(source_id,pack_id));
+                     CREATE TABLE knowledge_pack_activation_history(
+                       id INTEGER PRIMARY KEY AUTOINCREMENT, source_id TEXT NOT NULL, pack_id TEXT NOT NULL,
+                       pack_version TEXT NOT NULL, payload_sha256 TEXT NOT NULL,
+                       action TEXT NOT NULL CHECK(action IN ('activate','deactivate','rollback')),
+                       occurred_at INTEGER NOT NULL CHECK(occurred_at > 0));"
                 )?;
                 tx.commit()?;
             }
