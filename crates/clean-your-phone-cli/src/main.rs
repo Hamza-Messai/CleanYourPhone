@@ -59,6 +59,19 @@ enum Commands {
         #[arg(long, value_name = "DIRECTORY")]
         destination: PathBuf,
     },
+    /// Extract a package's APK splits to the host, then analyze their manifests locally.
+    ApkDeviceAnalyze {
+        #[arg(long, value_name = "SERIAL")]
+        serial: String,
+        #[arg(long, value_name = "PACKAGE")]
+        package: String,
+        /// Existing or new host directory for the extracted package files.
+        #[arg(long, value_name = "DIRECTORY")]
+        destination: PathBuf,
+        /// Optional Android SDK Build Tools aapt executable.
+        #[arg(long, value_name = "PATH")]
+        aapt_path: Option<PathBuf>,
+    },
     /// Inspect requested and reported grant state for one package (read-only).
     Permissions {
         #[arg(long, value_name = "SERIAL")]
@@ -217,6 +230,12 @@ struct DoctorReport {
     device_operations_performed: bool,
 }
 
+#[derive(Serialize)]
+struct DeviceApkAnalysisReport {
+    extraction: clean_your_phone_adb::PackageApkExtraction,
+    analysis: ApkInputAnalysis,
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
@@ -296,6 +315,27 @@ async fn main() -> Result<()> {
                 for file in &report.files {
                     println!("- {} -> {} ({} bytes)", file.remote_path, file.local_path.display(), file.size_bytes);
                 }
+                println!("Android device modified: no");
+            }
+        }
+        Commands::ApkDeviceAnalyze { serial, package, destination, aapt_path } => {
+            let device_id = DeviceId::new(serial).context("invalid device serial")?;
+            let package_name = PackageName::new(package).context("invalid Android package name")?;
+            let extraction = adb.extract_package_apks(&device_id, &package_name, &destination).await
+                .context("could not extract package APK files from the selected device")?;
+            let analysis = analyze_apk_input(&extraction.destination, aapt_path.as_deref()).await
+                .context("APK files were extracted, but local manifest analysis failed")?;
+            let report = DeviceApkAnalysisReport { extraction, analysis };
+            if cli.json {
+                print_json(&report)?;
+            } else {
+                println!("Package: {}", report.extraction.package_name);
+                println!("Extracted APK files: {}", report.extraction.files.len());
+                println!("Total bytes: {}", report.extraction.total_bytes);
+                println!("Analysis source: {}", report.analysis.source);
+                println!("Analyzed APK files: {}", report.analysis.apk_count);
+                println!("Identity findings: {}", report.analysis.identity_findings.len());
+                print_apk_input_analysis(&report.analysis);
                 println!("Android device modified: no");
             }
         }

@@ -13,6 +13,7 @@ path = "src/main.rs"
 anyhow.workspace = true
 clean-your-phone-adb = { path = "../clean-your-phone-adb" }
 clean-your-phone-app = { path = "../clean-your-phone-app" }
+clean-your-phone-apk = { path = "../clean-your-phone-apk" }
 clean-your-phone-core = { path = "../clean-your-phone-core" }
 clean-your-phone-knowledge = { path = "../clean-your-phone-knowledge" }
 rmcp.workspace = true

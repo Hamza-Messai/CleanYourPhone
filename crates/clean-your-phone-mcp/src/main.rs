@@ -3,6 +3,7 @@ use std::{env, path::PathBuf};
 use anyhow::Result;
 use clean_your_phone_adb::AdbClient;
 use clean_your_phone_app::InspectionService;
+use clean_your_phone_apk::{analyze_apk_input, ApkInputAnalysis};
 use clean_your_phone_core::{DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
 use rmcp::{
@@ -36,6 +37,24 @@ struct PackageApkExtractionArgs {
     package: String,
     /// Host directory under which a new package-specific directory will be created.
     destination: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct PackageApkAnalysisArgs {
+    /// Exact serial returned by list_devices.
+    serial: String,
+    /// Validated Android application package identifier.
+    package: String,
+    /// Host directory under which a new package-specific directory will be created.
+    destination: String,
+    /// Optional path to the Android SDK Build Tools aapt executable.
+    aapt_path: Option<String>,
+}
+
+#[derive(Serialize)]
+struct DeviceApkAnalysisReport {
+    extraction: clean_your_phone_adb::PackageApkExtraction,
+    analysis: ApkInputAnalysis,
 }
 
 #[derive(Clone)]
@@ -155,6 +174,37 @@ impl CleanYourPhoneMcp {
             Ok(report) => Ok(json_tool_result(&report)),
             Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "Package APK extraction failed: {error}"
+            ))])),
+        }
+    }
+
+    #[tool(
+        description = "Read-only workflow that extracts all APK splits for one explicitly selected package to a new host directory, then analyzes their manifests locally with aapt. The device is never modified; analysis failure is reported separately from successful extraction."
+    )]
+    async fn extract_and_analyze_package_apks(
+        &self,
+        Parameters(args): Parameters<PackageApkAnalysisArgs>,
+    ) -> Result<CallToolResult, McpError> {
+        let device_id = DeviceId::new(args.serial)
+            .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
+        let package_name = PackageName::new(args.package)
+            .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
+        let extraction = match self.adb.extract_package_apks(
+            &device_id,
+            &package_name,
+            PathBuf::from(args.destination),
+        ).await {
+            Ok(report) => report,
+            Err(error) => return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                "Package APK extraction failed: {error}"
+            ))])),
+        };
+        let aapt_path = args.aapt_path.map(PathBuf::from);
+        match analyze_apk_input(&extraction.destination, aapt_path.as_deref()).await {
+            Ok(analysis) => Ok(json_tool_result(&DeviceApkAnalysisReport { extraction, analysis })),
+            Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                "APK extraction succeeded, but local manifest analysis failed. Extracted files remain at {}. Analysis error: {error}",
+                extraction.destination.display()
             ))])),
         }
     }
