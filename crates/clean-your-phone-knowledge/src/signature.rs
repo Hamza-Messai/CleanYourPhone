@@ -474,4 +474,30 @@ mod tests {
     }
 
 
+    #[test]
+    fn revocation_snapshot_requires_sorted_unique_source_ids() {
+        let make = |source_id: &str| SourceRevocationStatement {
+            root_key_id: "root-1".into(),
+            source_id: source_id.into(),
+            effective_sequence: 2,
+            issued_at_unix: 100,
+            reason: "compromised".into(),
+            signature_hex: "00".repeat(64),
+        };
+        let mut snapshot = SignedSourceRevocationSnapshot {
+            root_key_id: "root-1".into(),
+            sequence: 1,
+            issued_at_unix: 100,
+            expires_at_unix: 200,
+            statements: vec![make("z-source"), make("a-source")],
+            signature_hex: "00".repeat(64),
+        };
+        assert_eq!(snapshot.signing_bytes().unwrap_err(), SignatureError::InvalidRevocationSnapshot);
+        snapshot.statements.reverse();
+        assert!(snapshot.signing_bytes().is_ok());
+        snapshot.statements.push(make("z-source"));
+        assert_eq!(snapshot.signing_bytes().unwrap_err(), SignatureError::InvalidRevocationSnapshot);
+    }
+
+
 }
