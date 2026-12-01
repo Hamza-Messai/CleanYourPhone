@@ -108,7 +108,6 @@ impl HumanConfirmationReceipt {
         Ok(Self { challenge_id: challenge.challenge_id.clone(), principal_id: challenge.principal_id.clone(), plan_digest_sha256: challenge.plan_digest_sha256.clone(), device_id: challenge.device_id.clone(), confirmed_at_unix_ms: at, expires_at_unix_ms: challenge.expires_at_unix_ms })
     }
     pub fn confirmed_at_unix_ms(&self) -> u64 { self.confirmed_at_unix_ms }
-    pub fn confirmed_at_unix_ms(&self) -> u64 { self.confirmed_at_unix_ms }
 
     pub fn validate_for(&self, challenge: &HumanConfirmationChallenge, principal: &AuthenticatedPrincipal, digest: &str, device: &DeviceId, now: u64) -> Result<(), TrustBoundaryError> {
         principal.validate_at(now)?;
