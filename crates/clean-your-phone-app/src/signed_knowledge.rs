@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use clean_your_phone_knowledge::{
-    KeyRevocationStatement, KeyRotationStatement, SignedKnowledgePack,
+    KeyRevocationStatement, KeyRotationStatement, RootRotationStatement, SignedKnowledgePack,
     SignedSourceRevocationSnapshot, SignedKnowledgeRepositoryIndex, SourceRevocationStatement, VerifiedKnowledgePack,
 };
 use clean_your_phone_trust_store::{CachedRepositoryResponse, RepositoryIndexStatus, RepositoryRefreshAttempt, RepositoryRefreshKind, RevocationSnapshotStatus, SqliteTrustStore, TrustStoreError};
@@ -76,6 +76,11 @@ impl SignedKnowledgeService {
         client_version: &str,
     ) -> Result<VerifiedKnowledgePack, TrustStoreError> {
         self.store.verify_and_accept(signed, payload, now_unix, client_version)
+    }
+
+    /// Applies an offline root-authorized root-key rotation and persists its signed lineage.
+    pub fn apply_root_rotation(&self, statement: &RootRotationStatement) -> Result<(), TrustStoreError> {
+        self.store.apply_root_rotation(statement)
     }
 
     /// Applies an offline root-authorized release-key rotation statement.
