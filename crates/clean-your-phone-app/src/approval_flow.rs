@@ -98,6 +98,9 @@ where
             return Err(TrustedApprovalFlowError::PrincipalMismatch);
         }
         principal.validate_at(now_unix_ms)?;
+        if !principal.matches_authentication_challenge(&auth_challenge) {
+            return Err(TrustedApprovalFlowError::AuthenticationChallengeMismatch);
+        }
         if principal.authenticated_at_unix_ms() < auth_challenge.created_at_unix_ms()
             || principal.expires_at_unix_ms() > auth_challenge.expires_at_unix_ms()
         {
@@ -186,7 +189,7 @@ mod tests {
         ) -> Result<AuthenticatedPrincipal, TrustBoundaryError> {
             AuthenticatedPrincipal::verified(
                 "principal-test".to_owned(),
-                challenge.local_operator_id().clone(),
+                challenge,
                 AuthenticationMethod::OperatingSystem,
                 challenge.created_at_unix_ms(),
                 challenge.expires_at_unix_ms(),
@@ -282,7 +285,7 @@ mod tests {
             ) -> Result<AuthenticatedPrincipal, TrustBoundaryError> {
                 AuthenticatedPrincipal::verified(
                     "principal-overlong".to_owned(),
-                    challenge.local_operator_id().clone(),
+                    challenge,
                     AuthenticationMethod::OperatingSystem,
                     challenge.created_at_unix_ms(),
                     challenge.expires_at_unix_ms() + 1,
