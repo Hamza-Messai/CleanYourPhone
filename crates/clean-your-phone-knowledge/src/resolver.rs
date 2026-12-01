@@ -1,4 +1,4 @@
-use crate::{DeviceProfile, KnowledgeError, KnowledgePack, PackageKnowledge, TrustLevel, EvidenceReference};
+use crate::{DeviceProfile, KnowledgeError, KnowledgePack, PackageKnowledge, EvidenceReference};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -48,13 +48,15 @@ pub enum ProfileResolution {
 /// Resolve package knowledge without treating any source as an authorization.
 ///
 /// Incompatible records are excluded. Conflicting classification/risk claims are returned
-/// intact rather than choosing a permissive answer. Trust metadata is used only to select
-/// among substantively consistent records.
+/// intact rather than choosing a permissive answer. Trust labels do not rank records here:
+/// source authenticity must be established by a future source registry, not self-asserted
+/// metadata. Consistent records are ranked by confidence and deterministic source order.
 pub fn resolve_package(
     package_name: &str,
     packs: &[KnowledgePack],
     facts: &DeviceFacts,
 ) -> Result<PackageResolution, KnowledgeError> {
+    crate::validate_package_name_for_resolution(package_name)?;
     let mut records = Vec::new();
     for pack in packs {
         pack.validate()?;
@@ -111,8 +113,7 @@ pub fn resolve_package(
     }
 
     records.sort_by(|left, right| {
-        trust_rank(&right.0).cmp(&trust_rank(&left.0))
-            .then(right.2.confidence.cmp(&left.2.confidence))
+        right.2.confidence.cmp(&left.2.confidence)
             .then(left.1.cmp(&right.1))
     });
     let mut selected = records[0].2.clone();
@@ -164,15 +165,6 @@ pub fn resolve_profiles(packs: &[KnowledgePack], facts: &DeviceFacts) -> Result<
         Ok(ProfileResolution::Matched { profile, score })
     } else {
         Ok(ProfileResolution::Ambiguous { profiles: top })
-    }
-}
-
-fn trust_rank(trust: &TrustLevel) -> u8 {
-    match trust {
-        TrustLevel::BundledBaseline => 4,
-        TrustLevel::OfficialReviewed => 3,
-        TrustLevel::CommunityReviewed => 2,
-        TrustLevel::Unverified => 1,
     }
 }
 
