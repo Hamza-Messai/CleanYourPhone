@@ -811,7 +811,8 @@
           "observed_at_unix_ms": null,
           "note": "Conservative bundled baseline; validate against device-specific source packs."
         }
-      ]
+      ],
+      "service_analysis_complete": false
     },
     {
       "package_name": "com.android.systemui",
@@ -839,7 +840,8 @@
           "observed_at_unix_ms": null,
           "note": "Conservative bundled baseline; validate against device-specific source packs."
         }
-      ]
+      ],
+      "service_analysis_complete": false
     }
   ]
 }
