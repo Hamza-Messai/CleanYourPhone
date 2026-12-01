@@ -72,6 +72,7 @@ Updated: 2026-12-01
 - These primitives do not authenticate a human, issue credentials/tokens, persist sessions, or authorize device execution. Local operator/session binding is contextual attribution only, not proof of a verified person or trusted human confirmation. Both registries remain process-local.
 
 - Knowledge pack validation now rejects malformed pack IDs/versions, blank/control-containing or oversized metadata, invalid evidence source/record/version identifiers, duplicate/self-dependencies, and duplicate or invalid compatibility/service values. Imported evidence cannot preserve self-asserted source IDs, trust labels, or signature states through `parse_pack`.
+- Package resolution validates the requested package identifier and no longer uses self-asserted trust labels to rank consistent records; classification/risk conflicts remain explicit.
 
 ## Explicitly not implemented
 
