@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated: 2026-12-01 (PR #70 merged; PR #71 adds cryptographic nonce binding to trusted approval challenges)
+Updated: 2026-12-01 (PR #70 and #71 merged; PR #72 adds exact-plan confirmation presentation and explicit cancellation contracts)
 
 ### Repository refresh host integration (Gate A partial)
 - The shared application crate exposes a production refresh entrypoint using the pinned root and SQLite trust state. The default database path is per-user and platform-specific; the app-managed Unix trust directory/file are restricted to 0700/0600 and symlink database targets/direct parent directories are rejected. Custom Unix database files are mode 0600 without changing their parent directory. Windows uses APPDATA and inherited ACLs without verification.
@@ -9,12 +9,13 @@ Updated: 2026-12-01 (PR #70 merged; PR #71 adds cryptographic nonce binding to t
 - Lost-root policy is documented: no unsigned reset or remote root replacement; recovery requires a separately reviewed application release with a newly pinned root. Automated recovery is not implemented.
 - Still incomplete: OS key-store integration, authenticated backup, tamper-evident audit, Windows ACL verification, durable approvals/sessions, and any OS resume scheduler.
 
-### Gate B — challenge evidence hardening (partial)
+### Gate B — challenge evidence and confirmation presentation (partial)
 - Authentication and human-confirmation challenges now carry independently generated 256-bit OS-random nonces; random-source failure rejects challenge creation.
 - Authenticated-principal evidence is bound to the SHA-256 digest of the exact authentication challenge nonce and is rejected when presented for another challenge, even if the visible correlation ID/operator/time fields match.
 - Human-confirmation receipts retain and validate the exact confirmation nonce, preventing replay against a newly issued challenge with identical visible fields.
 - The complete serialized cleanup-plan digest and selected device remain bound to the confirmation challenge; the plan digest also commits to the proposed operation list.
-- **Still not implemented:** production Windows/macOS/Linux authentication adapters, a trusted app-owned confirmation window, cancellation/window-close integration, durable challenge consumption across restart, and authenticated reviewer identity. Test providers remain test-only. Gate B is incomplete; no approval workflow or mutation path is enabled.
+- PR #72 adds an immutable `TrustedConfirmationView` bound to the plan digest and selected device; it carries the exact plan items, proposed operations, rationale, and preconditions to the confirmation provider. A cancellation decision exits before creating an approval record.
+- **Still not implemented:** production Windows/macOS/Linux authentication adapters, an actual trusted app-owned confirmation window, window-close integration, durable challenge consumption across restart, and authenticated reviewer identity. Test providers remain test-only. Test providers remain test-only. Gate B is incomplete; no approval workflow or mutation path is enabled.
 
 ## Active phase
 
