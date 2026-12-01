@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated: 2026-12-01 (bounded HTTPS root-rotation distribution added)
+Updated: 2026-12-01 (idempotent signed root-rotation feed refresh added)
 
 ## Active phase
 
