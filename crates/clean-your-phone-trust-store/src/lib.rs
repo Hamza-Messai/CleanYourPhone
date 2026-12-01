@@ -943,6 +943,9 @@ mod tests {
 
         store.apply_root_rotation(&statement).unwrap();
         assert!(!store.apply_root_rotation_if_new(&statement).unwrap());
+        let mut conflicting = statement.clone();
+        conflicting.signature_hex.push('0');
+        assert!(store.apply_root_rotation_if_new(&conflicting).is_err());
         let keys = store.public_keys().unwrap();
         assert_eq!(keys.iter().find(|key| key.key_id == "test-root").unwrap().revoked_at_sequence, Some(3));
         assert!(keys.iter().any(|key| key.key_id == "test-root-next" && key.revoked_at_sequence.is_none()));
