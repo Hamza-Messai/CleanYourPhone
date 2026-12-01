@@ -20,6 +20,8 @@ pub struct RepositoryRuntimeConfig {
     pub root_rotation_path: String,
     pub revocation_snapshot_path: String,
     pub repository_index_path: String,
+    /// Restrict the parent directory only for the application-managed default location.
+    pub restrict_parent_permissions: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -42,7 +44,7 @@ pub async fn refresh_production_repository(
     config: &RepositoryRuntimeConfig,
     now_unix: u64,
 ) -> Result<RefreshRunReport, RepositoryRuntimeError> {
-    let trust_database_path = prepare_trust_database_path(&config.trust_database_path)?;
+    let trust_database_path = prepare_trust_database_path(&config.trust_database_path, config.restrict_parent_permissions)?;
     let client = KnowledgeRepositoryClient::new(&config.repository_base_url)?;
     let store = Arc::new(SqliteTrustStore::open_production(&trust_database_path)?);
     // SQLite creates the file during open; apply owner-only mode before any network work.
