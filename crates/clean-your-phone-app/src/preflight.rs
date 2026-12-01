@@ -8,6 +8,7 @@ use clean_your_phone_core::{
     DeviceConnectionState, DeviceId, PackageName,
 };
 use thiserror::Error;
+use sha2::Digest;
 
 use crate::{
     analysis::CleanupPlan,
