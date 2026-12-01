@@ -1020,6 +1020,7 @@ impl SqliteTrustStore {
     pub fn rollback_community_pack(&self,source_id:&str,pack_id:&str,now_unix:u64,client_version:&str)->Result<(),TrustStoreError>{
         let db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
         let current:Option<(String,String)>=db.query_row("SELECT pack_version,payload_sha256 FROM knowledge_pack_active WHERE source_id=?1 AND pack_id=?2",params![source_id,pack_id],|row|Ok((row.get(0)?,row.get(1)?))).optional()?;
+        if current.is_none(){return Err(TrustStoreError::KnowledgePackNotFound);}
         let candidate:Option<(String,String)>=db.query_row(
             "SELECT h.pack_version,h.payload_sha256 FROM knowledge_pack_activation_history h
              JOIN knowledge_pack_versions p ON p.source_id=h.source_id AND p.pack_id=h.pack_id AND p.pack_version=h.pack_version AND p.payload_sha256=h.payload_sha256
