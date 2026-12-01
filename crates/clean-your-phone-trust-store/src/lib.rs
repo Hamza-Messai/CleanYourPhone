@@ -1,14 +1,18 @@
-//! SQLite-backed persistence for signed-knowledge trust state.
-//! Stores public keys and revocation digests only; no private key material or network/device I/O.
+//! SQLite-backed persistence for signed-knowledge trust and reviewed community-pack lifecycle.
+//! Stores public keys, revocation state, exact verified data-only payloads, review decisions,
+//! and activation history. It never stores private keys or performs network/device I/O.
 
 use std::{path::Path, sync::Mutex};
-use clean_your_phone_knowledge::{verify_signed_pack, KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, PinnedKey, RootRotationStatement, SignatureError, SignedKnowledgePack, SignedPackManifest, SignedSourceRevocationSnapshot, SignedKnowledgeRepositoryIndex, SourceRevocationStatement, VerifiedKnowledgePack};
+use clean_your_phone_knowledge::{verify_signed_pack, KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, KnowledgePack, KnowledgeSource, PinnedKey, RootRotationStatement, SignatureError, SignedKnowledgePack, SignedPackManifest, SignedSourceRevocationSnapshot, SignedKnowledgeRepositoryIndex, SourceKind, SourceRevocationStatement, TrustLevel, ValidationStatus, VerifiedKnowledgePack};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use thiserror::Error;
 
-const SCHEMA: i64 = 8;
+const SCHEMA: i64 = 9;
 const MAX_CACHED_REPOSITORY_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_CACHED_ETAG_BYTES: usize = 1024;
+const MAX_COMMUNITY_SOURCES: i64 = 256;
+const MAX_STORED_COMMUNITY_PACKS: i64 = 128;
+const MAX_STORED_COMMUNITY_PACK_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, Error)]
 pub enum TrustStoreError {
@@ -29,6 +33,16 @@ pub enum TrustStoreError {
     #[error("signed repository index is stale or expired")] StaleRepositoryIndex,
     #[error("repository response cache metadata is invalid")] InvalidRepositoryCache,
     #[error("cached repository response failed integrity or binding checks")] InvalidCachedRepositoryResponse,
+    #[error("knowledge source is not registered")] KnowledgeSourceNotRegistered,
+    #[error("only explicitly registered community repositories are accepted in this lifecycle phase")] UnsupportedKnowledgeSource,
+    #[error("knowledge source is disabled")] KnowledgeSourceDisabled,
+    #[error("knowledge pack version was not found")] KnowledgePackNotFound,
+    #[error("knowledge pack has not been explicitly approved")] KnowledgePackNotReviewed,
+    #[error("knowledge pack was explicitly rejected")] KnowledgePackRejected,
+    #[error("knowledge pack is expired or not yet valid")] KnowledgePackExpired,
+    #[error("knowledge pack is revoked or its source is revoked")] KnowledgePackRevoked,
+    #[error("review metadata is invalid")] InvalidKnowledgeReview,
+    #[error("community knowledge storage capacity has been reached")] KnowledgeStoreCapacity,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -77,7 +91,51 @@ pub struct CachedRepositoryResponse {
     pub expires_at_unix: u64,
 }
 
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KnowledgeReviewDecision { Approved, Rejected }
+impl KnowledgeReviewDecision {
+    fn as_str(self)->&'static str { match self {Self::Approved=>"approved",Self::Rejected=>"rejected"} }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KnowledgeReviewStatus { Pending, Approved, Rejected }
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KnowledgeSourceStatus {
+    pub source_id:String,pub display_name:String,pub source_version:String,pub homepage:Option<String>,pub enabled:bool,pub registered_at_unix:u64,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KnowledgeActivationAction { Activate, Deactivate, Rollback }
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KnowledgePackActivationRecord {
+    pub pack_version: String,
+    pub payload_sha256: String,
+    pub action: KnowledgeActivationAction,
+    pub occurred_at_unix: u64,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KnowledgePackReviewRecord { pub decision:KnowledgeReviewDecision,pub notes:Option<String>,pub reviewer_label:Option<String>,pub reviewed_at_unix:u64 }
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KnowledgePackLifecycleRecord {
+    pub source_id:String,pub pack_id:String,pub pack_version:String,pub sequence:u64,pub payload_sha256:String,
+    pub verified_at_unix:u64,pub expires_at_unix:u64,pub review_status:KnowledgeReviewStatus,
+    pub reviewer_label:Option<String>,pub reviewed_at_unix:Option<u64>,pub active:bool,pub source_enabled:bool,
+}
+fn valid_sha256(value:&str)->bool { value.len()==64 && value.bytes().all(|byte|byte.is_ascii_digit()||(b'a'..=b'f').contains(&byte)) }
+
 pub struct SqliteTrustStore { connection: Mutex<Connection> }
+
+fn lifecycle_record_from_row(row:&rusqlite::Row<'_>)->rusqlite::Result<KnowledgePackLifecycleRecord>{
+    let status:String=row.get(7)?;
+    Ok(KnowledgePackLifecycleRecord{
+        source_id:row.get(0)?,pack_id:row.get(1)?,pack_version:row.get(2)?,
+        sequence:to_u64(row.get(3)?).map_err(|_|rusqlite::Error::InvalidQuery)?,payload_sha256:row.get(4)?,
+        verified_at_unix:to_u64(row.get(5)?).map_err(|_|rusqlite::Error::InvalidQuery)?,
+        expires_at_unix:to_u64(row.get(6)?).map_err(|_|rusqlite::Error::InvalidQuery)?,
+        review_status:match status.as_str(){"pending"=>KnowledgeReviewStatus::Pending,"approved"=>KnowledgeReviewStatus::Approved,"rejected"=>KnowledgeReviewStatus::Rejected,_=>return Err(rusqlite::Error::InvalidQuery)},
+        reviewer_label:row.get(8)?,reviewed_at_unix:row.get::<_,Option<i64>>(9)?.map(to_u64).transpose().map_err(|_|rusqlite::Error::InvalidQuery)?,
+        active:row.get::<_,i64>(10)?==1,source_enabled:row.get::<_,i64>(11)?==1,
+    })
+}
 
 fn contains_compiled_root_anchors(persisted: &[PinnedKey], expected: &[PinnedKey]) -> bool {
     !expected.is_empty()
@@ -220,6 +278,36 @@ impl SqliteTrustStore {
                     )?;
                     version = 8;
                 }
+                if version == 8 {
+                    db.execute_batch(
+                        "CREATE TABLE IF NOT EXISTS knowledge_sources(
+                           source_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind='community_repository'),
+                           source_version TEXT NOT NULL, homepage TEXT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+                           registered_at INTEGER NOT NULL CHECK(registered_at > 0));
+                         CREATE TABLE IF NOT EXISTS knowledge_pack_versions(
+                           source_id TEXT NOT NULL, pack_id TEXT NOT NULL, pack_version TEXT NOT NULL,
+                           sequence INTEGER NOT NULL CHECK(sequence > 0), payload_sha256 TEXT NOT NULL,
+                           payload_json TEXT NOT NULL, signed_manifest_json TEXT NOT NULL,
+                           verified_at INTEGER NOT NULL CHECK(verified_at > 0), expires_at INTEGER NOT NULL CHECK(expires_at > verified_at),
+                           review_status TEXT NOT NULL CHECK(review_status IN ('pending','approved','rejected')) DEFAULT 'pending',
+                           review_notes TEXT NULL, reviewer_label TEXT NULL, reviewed_at INTEGER NULL,
+                           PRIMARY KEY(source_id,pack_id,pack_version,payload_sha256), UNIQUE(source_id,sequence));
+                         CREATE TABLE IF NOT EXISTS knowledge_pack_review_history(
+                           id INTEGER PRIMARY KEY AUTOINCREMENT,source_id TEXT NOT NULL,pack_id TEXT NOT NULL,pack_version TEXT NOT NULL,
+                           payload_sha256 TEXT NOT NULL,decision TEXT NOT NULL CHECK(decision IN ('approved','rejected')),
+                           notes TEXT NULL,reviewer_label TEXT NULL,reviewed_at INTEGER NOT NULL CHECK(reviewed_at > 0));
+                         CREATE TABLE IF NOT EXISTS knowledge_pack_active(
+                           source_id TEXT NOT NULL, pack_id TEXT NOT NULL, pack_version TEXT NOT NULL, payload_sha256 TEXT NOT NULL,
+                           activated_at INTEGER NOT NULL CHECK(activated_at > 0), PRIMARY KEY(source_id,pack_id));
+                         CREATE TABLE IF NOT EXISTS knowledge_pack_activation_history(
+                           id INTEGER PRIMARY KEY AUTOINCREMENT, source_id TEXT NOT NULL, pack_id TEXT NOT NULL,
+                           pack_version TEXT NOT NULL, payload_sha256 TEXT NOT NULL,
+                           action TEXT NOT NULL CHECK(action IN ('activate','deactivate','rollback')),
+                           occurred_at INTEGER NOT NULL CHECK(occurred_at > 0));
+                         UPDATE trust_meta SET v='9' WHERE k='schema';"
+                    )?;
+                    version = 9;
+                }
                 if version != SCHEMA { return Err(TrustStoreError::UnsupportedSchema(version)); }
             }
             None => {
@@ -266,7 +354,31 @@ impl SqliteTrustStore {
                      CREATE TABLE root_rotation_log(
                        effective_sequence INTEGER PRIMARY KEY CHECK(effective_sequence > 0),
                        statement_json TEXT NOT NULL,
-                       statement_sha256 TEXT NOT NULL);"
+                       statement_sha256 TEXT NOT NULL);
+                     CREATE TABLE knowledge_sources(
+                       source_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind='community_repository'),
+                       source_version TEXT NOT NULL, homepage TEXT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+                       registered_at INTEGER NOT NULL CHECK(registered_at > 0));
+                     CREATE TABLE knowledge_pack_versions(
+                       source_id TEXT NOT NULL, pack_id TEXT NOT NULL, pack_version TEXT NOT NULL,
+                       sequence INTEGER NOT NULL CHECK(sequence > 0), payload_sha256 TEXT NOT NULL,
+                       payload_json TEXT NOT NULL, signed_manifest_json TEXT NOT NULL,
+                       verified_at INTEGER NOT NULL CHECK(verified_at > 0), expires_at INTEGER NOT NULL CHECK(expires_at > verified_at),
+                       review_status TEXT NOT NULL CHECK(review_status IN ('pending','approved','rejected')) DEFAULT 'pending',
+                       review_notes TEXT NULL, reviewer_label TEXT NULL, reviewed_at INTEGER NULL,
+                       PRIMARY KEY(source_id,pack_id,pack_version,payload_sha256), UNIQUE(source_id,sequence));
+                     CREATE TABLE knowledge_pack_review_history(
+                       id INTEGER PRIMARY KEY AUTOINCREMENT,source_id TEXT NOT NULL,pack_id TEXT NOT NULL,pack_version TEXT NOT NULL,
+                       payload_sha256 TEXT NOT NULL,decision TEXT NOT NULL CHECK(decision IN ('approved','rejected')),
+                       notes TEXT NULL,reviewer_label TEXT NULL,reviewed_at INTEGER NOT NULL CHECK(reviewed_at > 0));
+                     CREATE TABLE knowledge_pack_active(
+                       source_id TEXT NOT NULL, pack_id TEXT NOT NULL, pack_version TEXT NOT NULL, payload_sha256 TEXT NOT NULL,
+                       activated_at INTEGER NOT NULL CHECK(activated_at > 0), PRIMARY KEY(source_id,pack_id));
+                     CREATE TABLE knowledge_pack_activation_history(
+                       id INTEGER PRIMARY KEY AUTOINCREMENT, source_id TEXT NOT NULL, pack_id TEXT NOT NULL,
+                       pack_version TEXT NOT NULL, payload_sha256 TEXT NOT NULL,
+                       action TEXT NOT NULL CHECK(action IN ('activate','deactivate','rollback')),
+                       occurred_at INTEGER NOT NULL CHECK(occurred_at > 0));"
                 )?;
                 tx.commit()?;
             }
@@ -671,6 +783,372 @@ impl SqliteTrustStore {
         tx.execute("UPDATE revocation_snapshot_state SET last_checked_at=?1 WHERE singleton=1", [to_i64(now)?])?;
         tx.commit()?;
         Ok(verified)
+    }
+
+
+    pub fn knowledge_sources(&self)->Result<Vec<KnowledgeSourceStatus>,TrustStoreError>{
+        let db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
+        let mut query=db.prepare("SELECT source_id,display_name,source_version,homepage,enabled,registered_at FROM knowledge_sources ORDER BY source_id")?;
+        let rows=query.query_map([],|row|Ok(KnowledgeSourceStatus{
+            source_id:row.get(0)?,display_name:row.get(1)?,source_version:row.get(2)?,homepage:row.get(3)?,
+            enabled:row.get::<_,i64>(4)?==1,registered_at_unix:to_u64(row.get(5)?).map_err(|_|rusqlite::Error::InvalidQuery)?,
+        }))?;
+        rows.collect::<Result<Vec<_>,_>>().map_err(TrustStoreError::from)
+    }
+
+    pub fn knowledge_pack_activation_history(
+        &self,
+        source_id: &str,
+        pack_id: &str,
+    ) -> Result<Vec<KnowledgePackActivationRecord>, TrustStoreError> {
+        let db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let mut query = db.prepare(
+            "SELECT pack_version,payload_sha256,action,occurred_at
+             FROM knowledge_pack_activation_history
+             WHERE source_id=?1 AND pack_id=?2 ORDER BY id",
+        )?;
+        let rows = query.query_map(params![source_id, pack_id], |row| {
+            let action: String = row.get(2)?;
+            Ok(KnowledgePackActivationRecord {
+                pack_version: row.get(0)?,
+                payload_sha256: row.get(1)?,
+                action: match action.as_str() {
+                    "activate" => KnowledgeActivationAction::Activate,
+                    "deactivate" => KnowledgeActivationAction::Deactivate,
+                    "rollback" => KnowledgeActivationAction::Rollback,
+                    _ => return Err(rusqlite::Error::InvalidQuery),
+                },
+                occurred_at_unix: to_u64(row.get(3)?).map_err(|_| rusqlite::Error::InvalidQuery)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(TrustStoreError::from)
+    }
+
+    pub fn knowledge_pack_review_history(&self,source_id:&str,pack_id:&str,pack_version:&str,payload_sha256:&str)->Result<Vec<KnowledgePackReviewRecord>,TrustStoreError>{
+        if !valid_sha256(payload_sha256){return Err(TrustStoreError::InvalidKnowledgeReview);}
+        let db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
+        let mut query=db.prepare("SELECT decision,notes,reviewer_label,reviewed_at FROM knowledge_pack_review_history WHERE source_id=?1 AND pack_id=?2 AND pack_version=?3 AND payload_sha256=?4 ORDER BY id")?;
+        let rows=query.query_map(params![source_id,pack_id,pack_version,payload_sha256],|row|{
+            let decision:String=row.get(0)?;
+            Ok(KnowledgePackReviewRecord{decision:match decision.as_str(){"approved"=>KnowledgeReviewDecision::Approved,"rejected"=>KnowledgeReviewDecision::Rejected,_=>return Err(rusqlite::Error::InvalidQuery)},notes:row.get(1)?,reviewer_label:row.get(2)?,reviewed_at_unix:to_u64(row.get(3)?).map_err(|_|rusqlite::Error::InvalidQuery)?})
+        })?;
+        rows.collect::<Result<Vec<_>,_>>().map_err(TrustStoreError::from)
+    }
+
+    pub fn knowledge_pack_lifecycle_records(&self,source_id:Option<&str>)->Result<Vec<KnowledgePackLifecycleRecord>,TrustStoreError>{
+        let db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
+        let mut records=Vec::new();
+        if let Some(source)=source_id {
+            let mut query=db.prepare("SELECT p.source_id,p.pack_id,p.pack_version,p.sequence,p.payload_sha256,p.verified_at,p.expires_at,p.review_status,p.reviewer_label,p.reviewed_at,
+                EXISTS(SELECT 1 FROM knowledge_pack_active a WHERE a.source_id=p.source_id AND a.pack_id=p.pack_id AND a.pack_version=p.pack_version AND a.payload_sha256=p.payload_sha256),s.enabled
+                FROM knowledge_pack_versions p JOIN knowledge_sources s ON s.source_id=p.source_id WHERE p.source_id=?1 ORDER BY p.pack_id,p.sequence")?;
+            let rows=query.query_map([source],|row| lifecycle_record_from_row(row))?;
+            records.extend(rows.collect::<Result<Vec<_>,_>>()?);
+        }else{
+            let mut query=db.prepare("SELECT p.source_id,p.pack_id,p.pack_version,p.sequence,p.payload_sha256,p.verified_at,p.expires_at,p.review_status,p.reviewer_label,p.reviewed_at,
+                EXISTS(SELECT 1 FROM knowledge_pack_active a WHERE a.source_id=p.source_id AND a.pack_id=p.pack_id AND a.pack_version=p.pack_version AND a.payload_sha256=p.payload_sha256),s.enabled
+                FROM knowledge_pack_versions p JOIN knowledge_sources s ON s.source_id=p.source_id ORDER BY p.source_id,p.pack_id,p.sequence")?;
+            let rows=query.query_map([],|row| lifecycle_record_from_row(row))?;
+            records.extend(rows.collect::<Result<Vec<_>,_>>()?);
+        }
+        Ok(records)
+    }
+
+    /// Registers a community source. Imported metadata cannot promote itself to an official source;
+    /// this lifecycle currently accepts only explicitly registered community repositories.
+    pub fn register_community_source(&self, source: &KnowledgeSource, now_unix: u64) -> Result<(), TrustStoreError> {
+        source.validate().map_err(|_| TrustStoreError::InvalidKnowledgeReview)?;
+        if source.kind != SourceKind::CommunityRepository
+            || source.trust != TrustLevel::Unverified
+            || source.validation != ValidationStatus::SchemaValid {
+            return Err(TrustStoreError::UnsupportedKnowledgeSource);
+        }
+        let db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let source_count:i64=db.query_row("SELECT COUNT(*) FROM knowledge_sources",[],|row|row.get(0))?;
+        let already_registered:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM knowledge_sources WHERE source_id=?1)",[&source.source_id],|row|row.get(0))?;
+        if !already_registered && source_count>=MAX_COMMUNITY_SOURCES{return Err(TrustStoreError::KnowledgeStoreCapacity);}
+        let existing: Option<(String,String,String,Option<String>)> = db.query_row(
+            "SELECT display_name,kind,source_version,homepage FROM knowledge_sources WHERE source_id=?1",
+            [&source.source_id], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?))
+        ).optional()?;
+        if let Some((name,kind,version,homepage)) = existing {
+            if name != source.display_name || kind != "community_repository" || version != source.version || homepage != source.homepage {
+                return Err(TrustStoreError::InvalidKnowledgeReview);
+            }
+            return Ok(());
+        }
+        db.execute(
+            "INSERT INTO knowledge_sources(source_id,display_name,kind,source_version,homepage,enabled,registered_at)
+             VALUES(?1,?2,'community_repository',?3,?4,1,?5)",
+            params![source.source_id,source.display_name,source.version,source.homepage,to_i64(now_unix)?]
+        )?;
+        Ok(())
+    }
+
+    /// Disabling a source immediately deactivates all of its packs. Re-enabling never
+    /// reactivates packs automatically and cannot override a signed source revocation.
+    pub fn set_community_source_enabled(&self, source_id: &str, enabled: bool, now_unix: u64) -> Result<(), TrustStoreError> {
+        let mut db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let kind: Option<String> = tx.query_row(
+            "SELECT kind FROM knowledge_sources WHERE source_id=?1", [source_id], |row| row.get(0)
+        ).optional()?;
+        if kind.is_none() { return Err(TrustStoreError::KnowledgeSourceNotRegistered); }
+        if kind.as_deref() != Some("community_repository") { return Err(TrustStoreError::UnsupportedKnowledgeSource); }
+        if enabled {
+            let revoked: Option<i64> = tx.query_row(
+                "SELECT effective_sequence FROM source_revocations WHERE source_id=?1", [source_id], |row| row.get(0)
+            ).optional()?;
+            if revoked.is_some() { return Err(TrustStoreError::KnowledgePackRevoked); }
+        } else {
+            let mut query = tx.prepare("SELECT pack_id,pack_version,payload_sha256 FROM knowledge_pack_active WHERE source_id=?1")?;
+            let rows = query.query_map([source_id], |row| Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?)))?;
+            let active = rows.collect::<Result<Vec<_>,_>>()?;
+            drop(query);
+            for (pack_id,pack_version,digest) in active {
+                tx.execute(
+                    "INSERT INTO knowledge_pack_activation_history(source_id,pack_id,pack_version,payload_sha256,action,occurred_at)
+                     VALUES(?1,?2,?3,?4,'deactivate',?5)",
+                    params![source_id,pack_id,pack_version,digest,to_i64(now_unix)?]
+                )?;
+            }
+            tx.execute("DELETE FROM knowledge_pack_active WHERE source_id=?1", [source_id])?;
+        }
+        tx.execute("UPDATE knowledge_sources SET enabled=?1 WHERE source_id=?2",params![if enabled {1} else {0},source_id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Verifies a signed pack against the durable root/key/revocation state and stores its exact
+    /// payload as pending review in the same transaction as source anti-rollback advancement.
+    pub fn verify_and_store_community_pack(
+        &self, signed: &SignedKnowledgePack, payload: &[u8], now_unix: u64, client_version: &str,
+    ) -> Result<VerifiedKnowledgePack, TrustStoreError> {
+        let mut db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let ring = load_keyring(&tx)?;
+        let source_id = &signed.manifest.source_id;
+        let source: Option<(String,String,Option<String>,i64)> = tx.query_row(
+            "SELECT display_name,kind,homepage,enabled FROM knowledge_sources WHERE source_id=?1",
+            [source_id], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?))
+        ).optional()?;
+        let (display_name,kind,homepage,enabled) = source.ok_or(TrustStoreError::KnowledgeSourceNotRegistered)?;
+        if kind != "community_repository" { return Err(TrustStoreError::UnsupportedKnowledgeSource); }
+        if enabled != 1 { return Err(TrustStoreError::KnowledgeSourceDisabled); }
+
+        let snapshot: Option<(i64,i64,i64,i64)> = tx.query_row(
+            "SELECT sequence,issued_at,expires_at,last_checked_at FROM revocation_snapshot_state WHERE singleton=1",
+            [], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?))
+        ).optional()?;
+        let (snapshot_sequence,snapshot_issued,snapshot_expires,last_checked)=snapshot.ok_or(TrustStoreError::MissingSnapshot)?;
+        let snapshot_issued=to_u64(snapshot_issued)?; let snapshot_expires=to_u64(snapshot_expires)?;
+        if now_unix < to_u64(last_checked)? { return Err(TrustStoreError::ClockRollback); }
+        if snapshot_expires<=snapshot_issued || snapshot_expires-snapshot_issued>86_400
+            || now_unix<snapshot_issued || now_unix>=snapshot_expires || now_unix-snapshot_issued>86_400 {
+            return Err(TrustStoreError::StaleSnapshot);
+        }
+        let _ = to_u64(snapshot_sequence)?;
+        let high: Option<i64> = tx.query_row(
+            "SELECT sequence FROM source_sequences WHERE source_id=?1",[source_id],|row|row.get(0)
+        ).optional()?;
+        let revoked_at: Option<i64> = tx.query_row(
+            "SELECT effective_sequence FROM source_revocations WHERE source_id=?1",[source_id],|row|row.get(0)
+        ).optional()?;
+        if revoked_at.map(to_u64).transpose()?.is_some_and(|sequence| signed.manifest.sequence>=sequence) {
+            return Err(TrustStoreError::SourceRevoked);
+        }
+        let mut verified=verify_signed_pack(signed,payload,&ring,now_unix,client_version,high.map(to_u64).transpose()?)?;
+        verified.pack.source.kind=SourceKind::CommunityRepository;
+        verified.pack.source.display_name=display_name.clone();
+        verified.pack.source.homepage=homepage.clone();
+        verified.pack.source.trust=TrustLevel::Unverified;
+        verified.pack.source.validation=ValidationStatus::SignatureValid;
+        for profile in &mut verified.pack.profiles {
+            profile.source.kind=SourceKind::CommunityRepository;
+            profile.source.display_name=verified.pack.source.display_name.clone();
+            profile.source.homepage=verified.pack.source.homepage.clone();
+            profile.source.trust=TrustLevel::Unverified;
+            profile.source.validation=ValidationStatus::SignatureValid;
+        }
+        for package in &mut verified.pack.packages {
+            for evidence in &mut package.evidence {
+                evidence.trust=TrustLevel::Unverified;
+                evidence.validation=ValidationStatus::SignatureValid;
+            }
+        }
+        let payload_json=std::str::from_utf8(payload).map_err(|_|TrustStoreError::InvalidState)?;
+        let (pack_count,stored_bytes):(i64,i64)=tx.query_row("SELECT COUNT(*),COALESCE(SUM(length(payload_json)),0) FROM knowledge_pack_versions",[],|row|Ok((row.get(0)?,row.get(1)?)))?;
+        if pack_count>=MAX_STORED_COMMUNITY_PACKS||usize::try_from(stored_bytes).unwrap_or(usize::MAX).saturating_add(payload.len())>MAX_STORED_COMMUNITY_PACK_BYTES{return Err(TrustStoreError::KnowledgeStoreCapacity);}
+        let manifest_json=serde_json::to_string(signed).map_err(|_|TrustStoreError::InvalidState)?;
+        tx.execute(
+            "INSERT INTO knowledge_pack_versions(source_id,pack_id,pack_version,sequence,payload_sha256,payload_json,signed_manifest_json,verified_at,expires_at,review_status)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'pending')",
+            params![source_id,signed.manifest.pack_id,signed.manifest.pack_version,to_i64(signed.manifest.sequence)?,verified.payload_sha256,payload_json,manifest_json,to_i64(now_unix)?,to_i64(signed.manifest.expires_at_unix)?]
+        )?;
+        let changed=tx.execute(
+            "INSERT INTO source_sequences(source_id,sequence,payload_sha256,accepted_at)
+             VALUES(?1,?2,?3,?4)
+             ON CONFLICT(source_id) DO UPDATE SET sequence=excluded.sequence,payload_sha256=excluded.payload_sha256,accepted_at=excluded.accepted_at
+             WHERE excluded.sequence > source_sequences.sequence",
+            params![source_id,to_i64(signed.manifest.sequence)?,verified.payload_sha256,to_i64(now_unix)?]
+        )?;
+        if changed!=1 { return Err(TrustStoreError::InvalidState); }
+        tx.execute("UPDATE revocation_snapshot_state SET last_checked_at=?1 WHERE singleton=1",[to_i64(now_unix)?])?;
+        tx.commit()?;
+        Ok(verified)
+    }
+
+    /// Records an explicit local editorial decision for one exact verified payload digest.
+    /// Reviewer labels are descriptive only and are not authentication evidence.
+    pub fn review_community_pack(
+        &self, source_id:&str, pack_id:&str, pack_version:&str, payload_sha256:&str,
+        decision:KnowledgeReviewDecision, notes:Option<&str>, reviewer_label:Option<&str>, now_unix:u64,
+    )->Result<(),TrustStoreError>{
+        if !valid_sha256(payload_sha256) || notes.is_some_and(|value|value.len()>4000||value.chars().any(char::is_control))
+            || reviewer_label.is_some_and(|value|value.trim().is_empty()||value.len()>128||value.chars().any(char::is_control)) {
+            return Err(TrustStoreError::InvalidKnowledgeReview);
+        }
+        let mut db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
+        let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed=tx.execute(
+            "UPDATE knowledge_pack_versions SET review_status=?1,review_notes=?2,reviewer_label=?3,reviewed_at=?4
+             WHERE source_id=?5 AND pack_id=?6 AND pack_version=?7 AND payload_sha256=?8",
+            params![decision.as_str(),notes,reviewer_label,to_i64(now_unix)?,source_id,pack_id,pack_version,payload_sha256]
+        )?;
+        if changed!=1{return Err(TrustStoreError::KnowledgePackNotFound);}
+        tx.execute("INSERT INTO knowledge_pack_review_history(source_id,pack_id,pack_version,payload_sha256,decision,notes,reviewer_label,reviewed_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![source_id,pack_id,pack_version,payload_sha256,decision.as_str(),notes,reviewer_label,to_i64(now_unix)?])?;
+        if decision!=KnowledgeReviewDecision::Approved {
+            let active:Option<(String,String)>=tx.query_row(
+                "SELECT pack_version,payload_sha256 FROM knowledge_pack_active WHERE source_id=?1 AND pack_id=?2 AND pack_version=?3 AND payload_sha256=?4",
+                params![source_id,pack_id,pack_version,payload_sha256],|row|Ok((row.get(0)?,row.get(1)?))
+            ).optional()?;
+            if let Some((active_version,active_digest))=active {
+                tx.execute("INSERT INTO knowledge_pack_activation_history(source_id,pack_id,pack_version,payload_sha256,action,occurred_at) VALUES(?1,?2,?3,?4,'deactivate',?5)",
+                    params![source_id,pack_id,active_version,active_digest,to_i64(now_unix)?])?;
+                tx.execute("DELETE FROM knowledge_pack_active WHERE source_id=?1 AND pack_id=?2",params![source_id,pack_id])?;
+            }
+        }
+        tx.commit()?;Ok(())
+    }
+
+    /// Activates only a verified, unexpired, explicitly approved community pack.
+    pub fn activate_community_pack(
+        &self, source_id:&str,pack_id:&str,pack_version:&str,payload_sha256:&str,now_unix:u64,client_version:&str,
+    )->Result<(),TrustStoreError>{
+        if !valid_sha256(payload_sha256){return Err(TrustStoreError::InvalidKnowledgeReview);}
+        let mut db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
+        let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let source:Option<(String,i64)>=tx.query_row("SELECT kind,enabled FROM knowledge_sources WHERE source_id=?1",[source_id],|row|Ok((row.get(0)?,row.get(1)?))).optional()?;
+        let (kind,enabled)=source.ok_or(TrustStoreError::KnowledgeSourceNotRegistered)?;
+        if kind!="community_repository"{return Err(TrustStoreError::UnsupportedKnowledgeSource);}
+        if enabled!=1{return Err(TrustStoreError::KnowledgeSourceDisabled);}
+        let row:Option<(i64,String,String,String,String)>=tx.query_row(
+            "SELECT sequence,review_status,payload_json,signed_manifest_json,payload_sha256 FROM knowledge_pack_versions
+             WHERE source_id=?1 AND pack_id=?2 AND pack_version=?3 AND payload_sha256=?4",
+            params![source_id,pack_id,pack_version,payload_sha256],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?))
+        ).optional()?;
+        let (sequence,review,payload,manifest_json,digest)=row.ok_or(TrustStoreError::KnowledgePackNotFound)?;
+        if review=="rejected"{return Err(TrustStoreError::KnowledgePackRejected);}
+        if review!="approved"{return Err(TrustStoreError::KnowledgePackNotReviewed);}
+        let manifest:SignedKnowledgePack=serde_json::from_str(&manifest_json).map_err(|_|TrustStoreError::InvalidState)?;
+        if now_unix<manifest.manifest.created_at_unix||now_unix>=manifest.manifest.expires_at_unix{return Err(TrustStoreError::KnowledgePackExpired);}
+        let snapshot:Option<(i64,i64,i64,i64)>=tx.query_row("SELECT sequence,issued_at,expires_at,last_checked_at FROM revocation_snapshot_state WHERE singleton=1",[],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?))).optional()?;
+        let (snap_seq,snap_issued,snap_expires,last_checked)=snapshot.ok_or(TrustStoreError::MissingSnapshot)?;
+        let issued=to_u64(snap_issued)?;let expires=to_u64(snap_expires)?;
+        if now_unix<to_u64(last_checked)?{return Err(TrustStoreError::ClockRollback);}
+        if expires<=issued||expires-issued>86_400||now_unix<issued||now_unix>=expires||now_unix-issued>86_400{return Err(TrustStoreError::StaleSnapshot);}
+        let _=to_u64(snap_seq)?;
+        let revoked:Option<i64>=tx.query_row("SELECT effective_sequence FROM source_revocations WHERE source_id=?1",[source_id],|row|row.get(0)).optional()?;
+        if revoked.map(to_u64).transpose()?.is_some_and(|effective|to_u64(sequence).map_or(true,|seq|seq>=effective)){return Err(TrustStoreError::KnowledgePackRevoked);}
+        let ring=load_keyring(&tx)?;
+        let verified=verify_signed_pack(&manifest,payload.as_bytes(),&ring,now_unix,client_version,None)?;
+        if verified.payload_sha256!=digest||verified.manifest.sequence!=to_u64(sequence)?{return Err(TrustStoreError::InvalidState);}
+        let current:Option<(String,String,String)>=tx.query_row("SELECT pack_version,payload_sha256,source_id FROM knowledge_pack_active WHERE source_id=?1 AND pack_id=?2",params![source_id,pack_id],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?))).optional()?;
+        if current.as_ref().is_some_and(|(v,d,_)|v==pack_version&&d==payload_sha256){tx.commit()?;return Ok(());}
+        if let Some((old_version,old_digest,_))=current{
+            tx.execute("INSERT INTO knowledge_pack_activation_history(source_id,pack_id,pack_version,payload_sha256,action,occurred_at) VALUES(?1,?2,?3,?4,'deactivate',?5)",params![source_id,pack_id,old_version,old_digest,to_i64(now_unix)?])?;
+        }
+        tx.execute("INSERT INTO knowledge_pack_active(source_id,pack_id,pack_version,payload_sha256,activated_at) VALUES(?1,?2,?3,?4,?5)
+            ON CONFLICT(source_id,pack_id) DO UPDATE SET pack_version=excluded.pack_version,payload_sha256=excluded.payload_sha256,activated_at=excluded.activated_at",
+            params![source_id,pack_id,pack_version,payload_sha256,to_i64(now_unix)?])?;
+        tx.execute("INSERT INTO knowledge_pack_activation_history(source_id,pack_id,pack_version,payload_sha256,action,occurred_at) VALUES(?1,?2,?3,?4,'activate',?5)",params![source_id,pack_id,pack_version,payload_sha256,to_i64(now_unix)?])?;
+        tx.execute("UPDATE revocation_snapshot_state SET last_checked_at=?1 WHERE singleton=1",[to_i64(now_unix)?])?;
+        tx.commit()?;Ok(())
+    }
+
+    pub fn deactivate_community_pack(&self,source_id:&str,pack_id:&str,now_unix:u64)->Result<bool,TrustStoreError>{
+        let mut db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
+        let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current:Option<(String,String)>=tx.query_row("SELECT pack_version,payload_sha256 FROM knowledge_pack_active WHERE source_id=?1 AND pack_id=?2",params![source_id,pack_id],|row|Ok((row.get(0)?,row.get(1)?))).optional()?;
+        let Some((version,digest))=current else{tx.commit()?;return Ok(false);};
+        tx.execute("INSERT INTO knowledge_pack_activation_history(source_id,pack_id,pack_version,payload_sha256,action,occurred_at) VALUES(?1,?2,?3,?4,'deactivate',?5)",params![source_id,pack_id,version,digest,to_i64(now_unix)?])?;
+        tx.execute("DELETE FROM knowledge_pack_active WHERE source_id=?1 AND pack_id=?2",params![source_id,pack_id])?;
+        tx.commit()?;Ok(true)
+    }
+
+    /// Re-activates the most recently previously active version that remains reviewed and valid.
+    pub fn rollback_community_pack(&self,source_id:&str,pack_id:&str,now_unix:u64,client_version:&str)->Result<(),TrustStoreError>{
+        let db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
+        let current:Option<(String,String)>=db.query_row("SELECT pack_version,payload_sha256 FROM knowledge_pack_active WHERE source_id=?1 AND pack_id=?2",params![source_id,pack_id],|row|Ok((row.get(0)?,row.get(1)?))).optional()?;
+        if current.is_none(){return Err(TrustStoreError::KnowledgePackNotFound);}
+        let (current_version,current_digest)=current.as_ref().ok_or(TrustStoreError::KnowledgePackNotFound)?;
+        let candidate:Option<(String,String)>=db.query_row(
+            "SELECT h.pack_version,h.payload_sha256 FROM knowledge_pack_activation_history h
+             JOIN knowledge_pack_versions p ON p.source_id=h.source_id AND p.pack_id=h.pack_id AND p.pack_version=h.pack_version AND p.payload_sha256=h.payload_sha256
+             WHERE h.source_id=?1 AND h.pack_id=?2 AND h.action IN ('activate','rollback') AND p.review_status='approved'
+               AND NOT (h.pack_version=?3 AND h.payload_sha256=?4)
+             ORDER BY h.id DESC",params![source_id,pack_id,current_version,current_digest],|row|Ok((row.get(0)?,row.get(1)?))
+        ).optional()?;
+        let (version,digest)=candidate.ok_or(TrustStoreError::KnowledgePackNotFound)?;
+        drop(db);
+        // Activation replaces the current pointer and records its prior version atomically.
+        self.activate_community_pack(source_id,pack_id,&version,&digest,now_unix,client_version)?;
+        let db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
+        db.execute("UPDATE knowledge_pack_activation_history SET action='rollback' WHERE id=(SELECT MAX(id) FROM knowledge_pack_activation_history WHERE source_id=?1 AND pack_id=?2 AND pack_version=?3 AND payload_sha256=?4 AND action='activate')",params![source_id,pack_id,version,digest])?;
+        Ok(())
+    }
+
+    /// Loads the complete active set only if every active pack still passes signature,
+    /// expiry, source-revocation, source-enabled, and fresh-snapshot checks.
+    pub fn active_community_packs(&self,now_unix:u64,client_version:&str)->Result<Vec<KnowledgePack>,TrustStoreError>{
+        let mut db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
+        let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let snapshot:Option<(i64,i64,i64,i64)>=tx.query_row("SELECT sequence,issued_at,expires_at,last_checked_at FROM revocation_snapshot_state WHERE singleton=1",[],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?))).optional()?;
+        let (snap_seq,snap_issued,snap_expires,last_checked)=snapshot.ok_or(TrustStoreError::MissingSnapshot)?;
+        let issued=to_u64(snap_issued)?;let expires=to_u64(snap_expires)?;
+        if now_unix<to_u64(last_checked)?{return Err(TrustStoreError::ClockRollback);}
+        if expires<=issued||expires-issued>86_400||now_unix<issued||now_unix>=expires||now_unix-issued>86_400{return Err(TrustStoreError::StaleSnapshot);}
+        let _=to_u64(snap_seq)?;
+        let ring=load_keyring(&tx)?;
+        let mut query=tx.prepare(
+            "SELECT a.source_id,a.pack_id,a.pack_version,a.payload_sha256,p.sequence,p.payload_json,p.signed_manifest_json,p.review_status,s.display_name,s.homepage,s.enabled
+             FROM knowledge_pack_active a JOIN knowledge_pack_versions p ON p.source_id=a.source_id AND p.pack_id=a.pack_id AND p.pack_version=a.pack_version AND p.payload_sha256=a.payload_sha256
+             JOIN knowledge_sources s ON s.source_id=a.source_id ORDER BY a.source_id,a.pack_id"
+        )?;
+        let rows=query.query_map([],|row|Ok((
+            row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,String>(3)?,
+            row.get::<_,i64>(4)?,row.get::<_,String>(5)?,row.get::<_,String>(6)?,row.get::<_,String>(7)?,
+            row.get::<_,String>(8)?,row.get::<_,Option<String>>(9)?,row.get::<_,i64>(10)?
+        )))?;
+        let records=rows.collect::<Result<Vec<_>,_>>()?;drop(query);
+        let mut packs=Vec::with_capacity(records.len());
+        for (source_id,pack_id,version,digest,sequence,payload,manifest_json,review,name,homepage,enabled) in records{
+            if enabled!=1{return Err(TrustStoreError::KnowledgeSourceDisabled);}
+            if review!="approved"{return Err(if review=="rejected"{TrustStoreError::KnowledgePackRejected}else{TrustStoreError::KnowledgePackNotReviewed});}
+            let signed:SignedKnowledgePack=serde_json::from_str(&manifest_json).map_err(|_|TrustStoreError::InvalidState)?;
+            let revoked:Option<i64>=tx.query_row("SELECT effective_sequence FROM source_revocations WHERE source_id=?1",[&source_id],|row|row.get(0)).optional()?;
+            if revoked.map(to_u64).transpose()?.is_some_and(|effective|to_u64(sequence).map_or(true,|seq|seq>=effective)){return Err(TrustStoreError::KnowledgePackRevoked);}
+            let verified=verify_signed_pack(&signed,payload.as_bytes(),&ring,now_unix,client_version,None)?;
+            if verified.payload_sha256!=digest||verified.manifest.source_id!=source_id||verified.manifest.pack_id!=pack_id||verified.manifest.pack_version!=version||verified.manifest.sequence!=to_u64(sequence)?{return Err(TrustStoreError::InvalidState);}
+            let mut pack=verified.pack;
+            pack.source.kind=SourceKind::CommunityRepository;pack.source.display_name=name.clone();pack.source.homepage=homepage.clone();
+            pack.source.trust=TrustLevel::CommunityReviewed;pack.source.validation=ValidationStatus::SignatureValid;
+            for profile in &mut pack.profiles{profile.source.kind=SourceKind::CommunityRepository;profile.source.display_name=name.clone();profile.source.homepage=homepage.clone();profile.source.trust=TrustLevel::CommunityReviewed;profile.source.validation=ValidationStatus::SignatureValid;}
+            for package in &mut pack.packages{for evidence in &mut package.evidence{evidence.trust=TrustLevel::CommunityReviewed;evidence.validation=ValidationStatus::SignatureValid;}}
+            packs.push(pack);
+        }
+        tx.execute("UPDATE revocation_snapshot_state SET last_checked_at=?1 WHERE singleton=1",[to_i64(now_unix)?])?;
+        tx.commit()?;Ok(packs)
     }
 
     pub fn apply_rotation(&self, rotation: &KeyRotationStatement) -> Result<(), TrustStoreError> {
@@ -1391,4 +1869,141 @@ mod tests {
         let key=root();
         assert!(SqliteTrustStore::open_in_memory(vec![key.clone(),key]).is_err());
     }
+    #[test]
+    fn community_source_registry_is_explicit_and_never_accepts_self_asserted_official_kind() {
+        let store=SqliteTrustStore::open_in_memory(vec![root()]).unwrap();
+        let source=KnowledgeSource{
+            source_id:"community-fixture".into(),display_name:"Community Fixture".into(),
+            kind:SourceKind::CommunityRepository,trust:TrustLevel::Unverified,version:"1.0.0".into(),
+            validation:ValidationStatus::SchemaValid,updated_at_unix_ms:Some(100_000),homepage:Some("https://example.org/knowledge".into()),
+        };
+        store.register_community_source(&source,100).unwrap();
+        assert_eq!(store.knowledge_sources().unwrap().len(),1);
+        store.set_community_source_enabled("community-fixture",false,101).unwrap();
+        assert!(!store.knowledge_sources().unwrap()[0].enabled);
+        store.set_community_source_enabled("community-fixture",true,102).unwrap();
+        assert!(store.knowledge_sources().unwrap()[0].enabled);
+        let mut forged_official=source;
+        forged_official.kind=SourceKind::OfficialRepository;
+        assert!(matches!(store.register_community_source(&forged_official,103),Err(TrustStoreError::UnsupportedKnowledgeSource)));
+    }
+
+    #[test]
+    fn community_source_registration_is_idempotent_only_for_identical_metadata() {
+        let store=SqliteTrustStore::open_in_memory(vec![root()]).unwrap();
+        let source=KnowledgeSource{
+            source_id:"community-repeat".into(),display_name:"Community Repeat".into(),
+            kind:SourceKind::CommunityRepository,trust:TrustLevel::Unverified,version:"1.0.0".into(),
+            validation:ValidationStatus::SchemaValid,updated_at_unix_ms:None,homepage:None,
+        };
+        store.register_community_source(&source,100).unwrap();
+        store.register_community_source(&source,101).unwrap();
+        let mut changed=source;
+        changed.display_name="Impersonated Name".into();
+        assert!(matches!(store.register_community_source(&changed,102),Err(TrustStoreError::InvalidKnowledgeReview)));
+    }
+
+
+    #[test]
+    fn community_pack_must_be_reviewed_before_activation_and_rollback_revalidates_prior_version() {
+        use clean_your_phone_knowledge::{SignedKnowledgePack,SignedPackManifest,SignedSourceRevocationSnapshot};
+        use ed25519_dalek::Signer;
+
+        let root_signing=SigningKey::from_bytes(&[7;32]);
+        let release_signing=SigningKey::from_bytes(&[8;32]);
+        let store=SqliteTrustStore::open_in_memory(vec![root()]).unwrap();
+        let release_key=PinnedKey{
+            key_id:"community-release".into(),
+            public_key_hex:release_signing.verifying_key().to_bytes().iter().map(|b|format!("{b:02x}")).collect(),
+            role:KeyRole::Release,valid_from_sequence:1,revoked_at_sequence:None,
+        };
+        let mut rotation=KeyRotationStatement{root_key_id:"test-root".into(),sequence:1,new_key:release_key,signature_hex:String::new()};
+        rotation.signature_hex=root_signing.sign(&rotation.signing_bytes().unwrap()).to_bytes().iter().map(|b|format!("{b:02x}")).collect();
+        store.apply_rotation(&rotation).unwrap();
+
+        let source=KnowledgeSource{
+            source_id:"community-fixture".into(),display_name:"Community Fixture".into(),
+            kind:SourceKind::CommunityRepository,trust:TrustLevel::Unverified,version:"1.0.0".into(),
+            validation:ValidationStatus::SchemaValid,updated_at_unix_ms:None,homepage:Some("https://example.org/community".into()),
+        };
+        store.register_community_source(&source,100).unwrap();
+        let mut snapshot=SignedSourceRevocationSnapshot{
+            root_key_id:"test-root".into(),sequence:1,issued_at_unix:100,expires_at_unix:200,
+            statements:vec![],signature_hex:String::new(),
+        };
+        snapshot.signature_hex=root_signing.sign(&snapshot.signing_bytes().unwrap()).to_bytes().iter().map(|b|format!("{b:02x}")).collect();
+        store.apply_source_revocation_snapshot(&snapshot,110).unwrap();
+
+        let make_signed=|pack_version:&str,sequence:u64|{
+            let mut pack=clean_your_phone_knowledge::bundled_baseline().unwrap();
+            pack.source.source_id="community-fixture".into();
+            pack.source.display_name="Payload Claimed Name".into();
+            pack.source.kind=SourceKind::CommunityRepository;
+            pack.source.trust=TrustLevel::Unverified;
+            pack.source.validation=ValidationStatus::SchemaValid;
+            pack.pack_id="community-fixture-pack".into();
+            pack.pack_version=pack_version.into();
+            let bytes=serde_json::to_vec(&pack).unwrap();
+            let manifest=SignedPackManifest{
+                source_id:"community-fixture".into(),pack_id:"community-fixture-pack".into(),pack_version:pack_version.into(),
+                sequence,payload_sha256:sha256(&bytes),key_id:"community-release".into(),created_at_unix:100,
+                expires_at_unix:190,min_client_version:"0.1.0".into(),
+            };
+            let signature_hex=release_signing.sign(&manifest.signing_bytes().unwrap()).to_bytes().iter().map(|b|format!("{b:02x}")).collect();
+            (SignedKnowledgePack{manifest,signature_hex},bytes)
+        };
+
+        let (signed_v1,payload_v1)=make_signed("1.0.0",1);
+        let verified_v1=store.verify_and_store_community_pack(&signed_v1,&payload_v1,110,"0.1.0").unwrap();
+        assert!(matches!(store.activate_community_pack("community-fixture","community-fixture-pack","1.0.0",&verified_v1.payload_sha256,111,"0.1.0"),Err(TrustStoreError::KnowledgePackNotReviewed)));
+        store.review_community_pack("community-fixture","community-fixture-pack","1.0.0",&verified_v1.payload_sha256,KnowledgeReviewDecision::Approved,Some("Reviewed fixture"),Some("local reviewer"),112).unwrap();
+        assert_eq!(store.knowledge_pack_review_history("community-fixture","community-fixture-pack","1.0.0",&verified_v1.payload_sha256).unwrap().len(),1);
+        store.activate_community_pack("community-fixture","community-fixture-pack","1.0.0",&verified_v1.payload_sha256,113,"0.1.0").unwrap();
+
+        let (signed_v2,payload_v2)=make_signed("1.1.0",2);
+        let verified_v2=store.verify_and_store_community_pack(&signed_v2,&payload_v2,114,"0.1.0").unwrap();
+        store.review_community_pack("community-fixture","community-fixture-pack","1.1.0",&verified_v2.payload_sha256,KnowledgeReviewDecision::Approved,None,None,115).unwrap();
+        store.activate_community_pack("community-fixture","community-fixture-pack","1.1.0",&verified_v2.payload_sha256,116,"0.1.0").unwrap();
+        store.rollback_community_pack("community-fixture","community-fixture-pack",117,"0.1.0").unwrap();
+        let activation_history=store.knowledge_pack_activation_history("community-fixture","community-fixture-pack").unwrap();
+        assert_eq!(activation_history.last().unwrap().action,KnowledgeActivationAction::Rollback);
+        let active=store.active_community_packs(118,"0.1.0").unwrap();
+        assert_eq!(active.len(),1);
+        assert_eq!(active[0].pack_version,"1.0.0");
+        assert_eq!(active[0].source.trust,TrustLevel::CommunityReviewed);
+
+        store.review_community_pack("community-fixture","community-fixture-pack","1.0.0",&verified_v1.payload_sha256,KnowledgeReviewDecision::Rejected,Some("Reject test"),Some("local reviewer"),119).unwrap();
+        assert!(store.active_community_packs(120,"0.1.0").unwrap().is_empty());
+        assert_eq!(store.knowledge_pack_review_history("community-fixture","community-fixture-pack","1.0.0",&verified_v1.payload_sha256).unwrap().len(),2);
+        store.review_community_pack("community-fixture","community-fixture-pack","1.0.0",&verified_v1.payload_sha256,KnowledgeReviewDecision::Approved,None,None,121).unwrap();
+        store.activate_community_pack("community-fixture","community-fixture-pack","1.0.0",&verified_v1.payload_sha256,122,"0.1.0").unwrap();
+        store.set_community_source_enabled("community-fixture",false,123).unwrap();
+        assert!(store.active_community_packs(124,"0.1.0").unwrap().is_empty());
+        store.set_community_source_enabled("community-fixture",true,125).unwrap();
+        assert!(store.active_community_packs(126,"0.1.0").unwrap().is_empty());
+    }
+
+
+    #[test]
+    fn schema_v8_migrates_to_persistent_knowledge_lifecycle_v9() {
+        let root=root();
+        let db=Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE trust_meta(k TEXT PRIMARY KEY,v TEXT NOT NULL);
+            INSERT INTO trust_meta(k,v) VALUES('schema','8');
+            CREATE TABLE signing_keys(key_id TEXT PRIMARY KEY,public_key_hex TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN ('root','release')),valid_from INTEGER NOT NULL CHECK(valid_from>0),revoked_at INTEGER NULL);
+        ").unwrap();
+        db.execute("INSERT INTO signing_keys(key_id,public_key_hex,role,valid_from,revoked_at) VALUES(?1,?2,'root',?3,NULL)",
+            params![root.key_id,root.public_key_hex,to_i64(root.valid_from_sequence).unwrap()]).unwrap();
+        let store=SqliteTrustStore::initialize(db,vec![root]).unwrap();
+        assert!(store.knowledge_sources().unwrap().is_empty());
+        let source=KnowledgeSource{
+            source_id:"migrated-community".into(),display_name:"Migrated Community".into(),
+            kind:SourceKind::CommunityRepository,trust:TrustLevel::Unverified,version:"1.0.0".into(),
+            validation:ValidationStatus::SchemaValid,updated_at_unix_ms:None,homepage:None,
+        };
+        store.register_community_source(&source,100).unwrap();
+        assert_eq!(store.knowledge_sources().unwrap().len(),1);
+    }
+
+
 }

@@ -38,6 +38,8 @@ cargo run -p clean-your-phone -- analyze --serial <DEVICE_SERIAL>
 
 `repository-refresh` is an explicit network operation for signed trust metadata. It requires a user-selected SQLite trust database path and an HTTPS repository origin; optional relative endpoints default to `trust/root-rotations.json`, `trust/revocations.json`, and `index.json`. The command uses the pinned production root, applies root rotations before revocations and the repository index, and never activates knowledge packs. The default app-managed Unix trust directory/file use 0700/0600; Windows uses APPDATA inherited ACLs without verification. For a custom path, the database file is restricted on Unix but the parent directory's permissions are left unchanged—choose a private directory. Ordinary CLI commands do not perform network refreshes automatically.
 
+The trust-store/application API now supports persistent community-source registration, signature-verified pack staging, explicit digest-bound review, activation/deactivation, and rollback to a previously reviewed version. It stores lifecycle state in SQLite schema v9 and rechecks signatures, expiry, source revocation, and revocation-snapshot freshness before loading active packs. This lifecycle is not exposed as a CLI or MCP tool yet; current analysis continues to use the bundled baseline only. See `docs/KNOWLEDGE_LIFECYCLE.md`.
+
 Select a device explicitly using the serial reported by `devices`. Add `--json` for machine-readable output or `--adb-path <PATH>` to select ADB. These commands inspect only; they do not clean or modify the phone.
 
 ## Current Rust workspace
