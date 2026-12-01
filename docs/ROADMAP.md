@@ -62,6 +62,7 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - A real local authentication provider and trusted human-confirmation UI/OS boundary (the orchestration seam exists; production adapters do not).
 - Durable approval/session storage with crash consistency, retention, and recovery policy.
 - [x] Add a read-only preflight snapshot bound to an approval record, exact plan, selected device/build identity, and target package observations; reject drift on revalidation.
+- [x] Add a trusted pre-execution guard that revalidates principal/receipt/session and device preconditions before each future bounded batch, with a configurable evidence-age limit.
 - Approval records bound to live device state and revalidated execution preconditions, including package version/signature state where observable.
 - Reversible disable/enable where supported.
 - Approved permission changes where supported.
