@@ -81,9 +81,9 @@ Each phase must produce testable deliverables. No phase silently expands the app
 
 ## Phase 5 — Community Ecosystem
 - Official signed data repository and update metadata.
-- Implement cryptographic signature verification, pinned maintainer keys, key rotation, and signed revocation state.
+- Cryptographic signature verification, pinned maintainer keys, key rotation, and signed revocation state.
 - Community data-pack schema and validation CLI.
-- Trusted source registry, key rotation, and revocation.
+- Trusted source registry with explicit activation, revocation, and key-rotation policy.
 - Device test submissions and compatibility evidence.
 - Review workflow and contributor documentation.
 - Later: reviewed plugin SDK, permission declaration, and isolation.
