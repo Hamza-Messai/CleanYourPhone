@@ -2,7 +2,7 @@ use std::{env, path::PathBuf};
 
 use anyhow::Result;
 use clean_your_phone_adb::AdbClient;
-use clean_your_phone_app::{InspectionService, repository_runtime::{refresh_production_repository, RepositoryRuntimeConfig}};
+use clean_your_phone_app::{InspectionService, repository_runtime::{refresh_production_repository, RepositoryRuntimeConfig}, repository_storage::default_trust_database_path};
 use clean_your_phone_apk::{analyze_apk_input, ApkInputAnalysis};
 use clean_your_phone_core::{DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
@@ -283,7 +283,9 @@ fn configured_repository_runtime() -> Result<RepositoryRuntimeConfig, String> {
     let trust_database_path = env::var_os("CLEANYOURPHONE_TRUST_DATABASE")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-        .ok_or_else(|| "CLEANYOURPHONE_TRUST_DATABASE is not configured".to_owned())?;
+        .map(Ok)
+        .unwrap_or_else(default_trust_database_path)
+        .map_err(|error| format!("could not resolve per-user trust database path: {error}"))?;
     let repository_base_url = env::var("CLEANYOURPHONE_REPOSITORY_URL")
         .map_err(|_| "CLEANYOURPHONE_REPOSITORY_URL is not configured".to_owned())?;
     Ok(RepositoryRuntimeConfig {
@@ -307,6 +309,20 @@ fn configured_adb() -> AdbClient {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // Opt-in startup refresh is deliberately fail-closed and completes before the MCP
+    // protocol starts. Normal startup remains offline unless the operator sets the flag.
+    if env::var("CLEANYOURPHONE_REFRESH_ON_STARTUP").as_deref() == Ok("1") {
+        let config = configured_repository_runtime()
+            .map_err(anyhow::Error::msg)?;
+        let now_unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .context("system clock is before the Unix epoch; startup trust refresh is blocked")?
+            .as_secs();
+        refresh_production_repository(&config, now_unix)
+            .await
+            .context("opt-in startup trust refresh failed; MCP server was not started")?;
+    }
+
     // MCP stdio reserves stdout for protocol messages. Diagnostics must go to stderr.
     let service = CleanYourPhoneMcp::new(configured_adb())
         .serve(stdio())
