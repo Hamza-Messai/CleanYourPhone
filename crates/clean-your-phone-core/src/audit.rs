@@ -13,6 +13,7 @@ pub enum AuditEventKind {
     DeviceInspectionCompleted,
     PackageInventoryCompleted { package_count: usize },
     PackagePermissionsInspected { permission_count: usize },
+    PackageAppOpsInspected { operation_count: usize },
 }
 
 /// A timestamped event before the audit sink assigns its local sequence.
