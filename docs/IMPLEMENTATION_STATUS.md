@@ -3,7 +3,7 @@
 Updated: 2026-12-01 (per-user trust storage, root-loss policy, and opt-in MCP startup refresh added)
 
 ### Repository refresh host integration (Gate A partial)
-- The shared application crate exposes a production refresh entrypoint using the pinned root and SQLite trust state. The default database path is per-user and platform-specific; the app-managed Unix trust directory/file are restricted to 0700/0600 and symlink database targets/parent directories are rejected. Custom Unix database files are mode 0600 without changing their parent directory. Windows uses APPDATA and inherited ACLs without verification.
+- The shared application crate exposes a production refresh entrypoint using the pinned root and SQLite trust state. The default database path is per-user and platform-specific; the app-managed Unix trust directory/file are restricted to 0700/0600 and symlink database targets/direct parent directories are rejected. Custom Unix database files are mode 0600 without changing their parent directory. Windows uses APPDATA and inherited ACLs without verification.
 - CLI exposes the explicit `repository-refresh` command. MCP exposes `refresh_repository_metadata`; startup refresh is opt-in via `CLEANYOURPHONE_REFRESH_ON_STARTUP=1` and fails closed before serving if configured refresh fails. Normal startup and inspection remain offline.
 - Root rotations are applied before revocations and the signed index. No knowledge pack is activated.
 - Lost-root policy is documented: no unsigned reset or remote root replacement; recovery requires a separately reviewed application release with a newly pinned root. Automated recovery is not implemented.
