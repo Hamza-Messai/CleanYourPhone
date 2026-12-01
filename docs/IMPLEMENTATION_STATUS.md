@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated: 2026-12-01 (PR #70, #71, and #73 merged; PR #74 proposes a fail-closed host trust adapter boundary)
+Updated: 2026-12-01 (PR #70, #71, #73, and #74 merged; PR #75 documents the native host trust integration plan)
 
 ### Repository refresh host integration (Gate A partial)
 - The shared application crate exposes a production refresh entrypoint using the pinned root and SQLite trust state. The default database path is per-user and platform-specific; the app-managed Unix trust directory/file are restricted to 0700/0600 and symlink database targets/direct parent directories are rejected. Custom Unix database files are mode 0600 without changing their parent directory. Windows uses APPDATA and inherited ACLs without verification.
@@ -16,7 +16,8 @@ Updated: 2026-12-01 (PR #70, #71, and #73 merged; PR #74 proposes a fail-closed 
 - The complete serialized cleanup-plan digest and selected device remain bound to the confirmation challenge; the plan digest also commits to the proposed operation list.
 - PR #73 adds an immutable `TrustedConfirmationView` bound to the plan digest and selected device; it carries the exact plan items, proposed operations, rationale, and preconditions to the confirmation provider. A cancellation decision exits before creating an approval record.
 - PR #74 adds compile-time host identification, an explicit capability report, and a default provider that rejects authentication and confirmation until reviewed native adapters are installed. Host detection is informational and never proves user identity.
-- **Still not implemented:** production Windows/macOS/Linux authentication adapters, an actual trusted app-owned confirmation window, window-close integration, durable challenge consumption across restart, and authenticated reviewer identity. Test providers remain test-only. The fail-closed provider is not a mock success path. Gate B is incomplete; no approval workflow or mutation path is enabled.
+- PR #75 documents the platform integration contract: Windows desktop UserConsentVerifier interop requires an owning HWND; macOS uses LocalAuthentication policy evaluation; Linux requires a supported interactive desktop/authentication-agent path. It also defines exact-plan UI requirements and splits implementation into desktop shell (#76), native authentication (#77), and trusted confirmation wiring (#78).
+- **Still not implemented:** production Windows/macOS/Linux authentication adapters, an actual trusted app-owned confirmation window, window-close integration, durable challenge consumption across restart, and authenticated reviewer identity. PR #75 is specification only; it does not add a desktop shell or claim Gate B completion. Test providers remain test-only. The fail-closed provider is not a mock success path. Gate B is incomplete; no approval workflow or mutation path is enabled.
 
 ## Active phase
 
