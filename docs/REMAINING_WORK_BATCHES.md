@@ -31,6 +31,8 @@ The project is **not authorized or ready to mutate Android devices**. Production
 
 Batch scopes may be split if implementation size or security review warrants it. They may be combined only when dependency boundaries and acceptance criteria remain independently reviewable.
 
+**Batch 1 split note:** PR #59 is the first slice only: source-pinned production root material, fingerprint validation, and an explicit trust-store bootstrap entrypoint. Batch 1 remains open until durable ETag/cache binding, repository freshness/refresh scheduling, and the remaining root lifecycle requirements are implemented and reviewed. Batch 2 must not begin merely because PR #59 is merged.
+
 ## Security gates and hard dependencies
 
 - **Gate A — Signed knowledge:** cryptographic verification, pinned root trust, key rotation/revocation, freshness and anti-rollback, repository retrieval integrity, and explicit reviewed activation.
