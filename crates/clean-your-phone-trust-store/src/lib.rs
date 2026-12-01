@@ -6,7 +6,7 @@ use clean_your_phone_knowledge::{verify_signed_pack, KeyRevocationStatement, Key
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use thiserror::Error;
 
-const SCHEMA: i64 = 3;
+const SCHEMA: i64 = 4;
 
 #[derive(Debug, Error)]
 pub enum TrustStoreError {
@@ -21,6 +21,7 @@ pub enum TrustStoreError {
     #[error("no verified revocation snapshot is available")] MissingSnapshot,
     #[error("verified revocation snapshot is stale or expired")] StaleSnapshot,
     #[error("snapshot conflicts with an existing source revocation")] SnapshotConflict,
+    #[error("local clock moved backwards relative to the last trust check")] ClockRollback,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -89,6 +90,14 @@ impl SqliteTrustStore {
                     )?;
                     version = 3;
                 }
+                if version == 3 {
+                    db.execute_batch(
+                        "ALTER TABLE revocation_snapshot_state ADD COLUMN last_checked_at INTEGER NOT NULL DEFAULT 0 CHECK(last_checked_at >= 0);
+                         UPDATE revocation_snapshot_state SET last_checked_at=issued_at;
+                         UPDATE trust_meta SET v='4' WHERE k='schema';"
+                    )?;
+                    version = 4;
+                }
                 if version != SCHEMA { return Err(TrustStoreError::UnsupportedSchema(version)); }
             }
             None => {
@@ -112,7 +121,8 @@ impl SqliteTrustStore {
                        singleton INTEGER PRIMARY KEY CHECK(singleton=1),
                        sequence INTEGER NOT NULL CHECK(sequence > 0),
                        issued_at INTEGER NOT NULL CHECK(issued_at > 0),
-                       expires_at INTEGER NOT NULL CHECK(expires_at > issued_at));"
+                       expires_at INTEGER NOT NULL CHECK(expires_at > issued_at),
+                       last_checked_at INTEGER NOT NULL CHECK(last_checked_at >= issued_at));"
                 )?;
                 tx.commit()?;
             }
@@ -127,14 +137,17 @@ impl SqliteTrustStore {
         let mut db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
         let tx = db.transaction()?;
         let ring = load_keyring(&tx)?;
-        let snapshot_state: Option<(i64, i64, i64)> = tx.query_row(
-            "SELECT sequence,issued_at,expires_at FROM revocation_snapshot_state WHERE singleton=1",
-            [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        let snapshot_state: Option<(i64, i64, i64, i64)> = tx.query_row(
+            "SELECT sequence,issued_at,expires_at,last_checked_at FROM revocation_snapshot_state WHERE singleton=1",
+            [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
         ).optional()?;
-        let (snapshot_sequence, snapshot_issued, snapshot_expires) =
+        let (snapshot_sequence, snapshot_issued, snapshot_expires, last_checked) =
             snapshot_state.ok_or(TrustStoreError::MissingSnapshot)?;
         let snapshot_issued = to_u64(snapshot_issued)?;
         let snapshot_expires = to_u64(snapshot_expires)?;
+        if now < to_u64(last_checked)? {
+            return Err(TrustStoreError::ClockRollback);
+        }
         if snapshot_expires <= snapshot_issued || snapshot_expires - snapshot_issued > 86_400
             || now < snapshot_issued || now >= snapshot_expires || now - snapshot_issued > 86_400 {
             return Err(TrustStoreError::StaleSnapshot);
@@ -161,6 +174,7 @@ impl SqliteTrustStore {
             params![signed.manifest.source_id, to_i64(signed.manifest.sequence)?, verified.payload_sha256, to_i64(now)?]
         )?;
         if changed != 1 { return Err(TrustStoreError::InvalidState); }
+        tx.execute("UPDATE revocation_snapshot_state SET last_checked_at=?1 WHERE singleton=1", [to_i64(now)?])?;
         tx.commit()?;
         Ok(verified)
     }
@@ -228,11 +242,14 @@ impl SqliteTrustStore {
         let tx = db.transaction()?;
         let ring = load_keyring(&tx)?;
         ring.verify_source_revocation_snapshot(snapshot, now_unix)?;
-        let previous: Option<(i64, i64)> = tx.query_row(
-            "SELECT sequence,issued_at FROM revocation_snapshot_state WHERE singleton=1",
-            [], |row| Ok((row.get(0)?, row.get(1)?))
+        let previous: Option<(i64, i64, i64)> = tx.query_row(
+            "SELECT sequence,issued_at,last_checked_at FROM revocation_snapshot_state WHERE singleton=1",
+            [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))
         ).optional()?;
-        if let Some((sequence, issued)) = previous {
+        if let Some((sequence, issued, last_checked)) = previous {
+            if now_unix < to_u64(last_checked)? {
+                return Err(TrustStoreError::ClockRollback);
+            }
             if snapshot.sequence <= to_u64(sequence)?
                 || snapshot.issued_at_unix <= to_u64(issued)? {
                 return Err(TrustStoreError::SnapshotRollback);
@@ -265,11 +282,12 @@ impl SqliteTrustStore {
             }
         }
         tx.execute(
-            "INSERT INTO revocation_snapshot_state(singleton,sequence,issued_at,expires_at)
-             VALUES(1,?1,?2,?3)
+            "INSERT INTO revocation_snapshot_state(singleton,sequence,issued_at,expires_at,last_checked_at)
+             VALUES(1,?1,?2,?3,?4)
              ON CONFLICT(singleton) DO UPDATE SET sequence=excluded.sequence,
-               issued_at=excluded.issued_at, expires_at=excluded.expires_at",
-            params![to_i64(snapshot.sequence)?, to_i64(snapshot.issued_at_unix)?, to_i64(snapshot.expires_at_unix)?]
+               issued_at=excluded.issued_at, expires_at=excluded.expires_at,
+               last_checked_at=excluded.last_checked_at",
+            params![to_i64(snapshot.sequence)?, to_i64(snapshot.issued_at_unix)?, to_i64(snapshot.expires_at_unix)?, to_i64(now_unix)?]
         )?;
         tx.commit()?;
         Ok(RevocationSnapshotStatus {
@@ -280,24 +298,35 @@ impl SqliteTrustStore {
     }
 
     /// Fails closed when no verified snapshot exists or its 24-hour validity window elapsed.
+    /// Fails closed on missing/stale snapshots and records the latest observed wall clock.
     pub fn require_fresh_revocation_snapshot(&self, now_unix: u64) -> Result<RevocationSnapshotStatus, TrustStoreError> {
-        let db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
-        let state: Option<(i64, i64, i64)> = db.query_row(
-            "SELECT sequence,issued_at,expires_at FROM revocation_snapshot_state WHERE singleton=1",
-            [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        let mut db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let tx = db.transaction()?;
+        let state: Option<(i64, i64, i64, i64)> = tx.query_row(
+            "SELECT sequence,issued_at,expires_at,last_checked_at FROM revocation_snapshot_state WHERE singleton=1",
+            [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
         ).optional()?;
-        let (sequence, issued, expires) = state.ok_or(TrustStoreError::MissingSnapshot)?;
+        let (sequence, issued, expires, last_checked) = state.ok_or(TrustStoreError::MissingSnapshot)?;
         let status = RevocationSnapshotStatus {
             sequence: to_u64(sequence)?,
             issued_at_unix: to_u64(issued)?,
             expires_at_unix: to_u64(expires)?,
         };
+        let last_checked = to_u64(last_checked)?;
+        if now_unix < last_checked {
+            return Err(TrustStoreError::ClockRollback);
+        }
         if status.expires_at_unix <= status.issued_at_unix
             || status.expires_at_unix - status.issued_at_unix > 86_400
             || now_unix < status.issued_at_unix || now_unix >= status.expires_at_unix
             || now_unix - status.issued_at_unix > 86_400 {
             return Err(TrustStoreError::StaleSnapshot);
         }
+        tx.execute(
+            "UPDATE revocation_snapshot_state SET last_checked_at=?1 WHERE singleton=1",
+            [to_i64(now_unix)?]
+        )?;
+        tx.commit()?;
         Ok(status)
     }
 
