@@ -309,3 +309,7 @@ impl AaptClient {
 
 mod signing;
 pub use signing::{ApkSignatureReport, ApkSignatureScheme, ApkSignerCertificate, ApkSignerClient, ApkSignerError, parse_apksigner_output};
+
+
+mod components;
+pub use components::{ApkComponent, ApkComponentError, ApkComponentInventory, AaptComponentClient, parse_component_inventory};
