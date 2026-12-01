@@ -3,6 +3,7 @@
 
 use async_trait::async_trait;
 use clean_your_phone_core::{DeviceId, LocalOperatorId};
+use crate::analysis::{CleanupPlan, CleanupPlanItem};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
@@ -138,9 +139,58 @@ impl HumanConfirmationReceipt {
     }
 }
 
+/// Immutable, application-created presentation data for the exact plan a trusted UI must show.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TrustedConfirmationView {
+    device_id: DeviceId,
+    plan_digest_sha256: String,
+    items: Vec<CleanupPlanItem>,
+    is_executable: bool,
+}
+
+impl TrustedConfirmationView {
+    pub(crate) fn for_plan(plan: &CleanupPlan, challenge: &HumanConfirmationChallenge) -> Result<Self, TrustBoundaryError> {
+        let digest = crate::approval::plan_digest(plan)
+            .map_err(|_| TrustBoundaryError::ConfirmationViewMismatch)?;
+        if plan.device_id != *challenge.device_id()
+            || digest != challenge.plan_digest_sha256()
+            || plan.items.is_empty()
+        {
+            return Err(TrustBoundaryError::ConfirmationViewMismatch);
+        }
+        Ok(Self {
+            device_id: plan.device_id.clone(),
+            plan_digest_sha256: digest,
+            items: plan.items.clone(),
+            is_executable: plan.is_executable,
+        })
+    }
+
+    pub fn device_id(&self) -> &DeviceId { &self.device_id }
+    pub fn plan_digest_sha256(&self) -> &str { &self.plan_digest_sha256 }
+    /// Exact proposed package operations and their reviewed rationale/preconditions.
+    pub fn items(&self) -> &[CleanupPlanItem] { &self.items }
+    /// Current plans are non-executable. A UI must not imply that approval executes them.
+    pub fn is_executable(&self) -> bool { self.is_executable }
+}
+
+/// Explicit human decision. Cancellation is not a confirmation and carries no receipt.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum HumanConfirmationDecision {
+    Confirmed(HumanConfirmationReceipt),
+    Cancelled,
+}
+
 #[async_trait]
 pub trait HumanConfirmationProvider: Send + Sync {
-    async fn confirm(&self, challenge: &HumanConfirmationChallenge, principal: &AuthenticatedPrincipal) -> Result<HumanConfirmationReceipt, TrustBoundaryError>;
+    /// The provider must display this exact immutable view in a trusted, app-owned surface.
+    /// It must not accept a decision from CLI/MCP/agent-controlled input.
+    async fn confirm(
+        &self,
+        view: &TrustedConfirmationView,
+        challenge: &HumanConfirmationChallenge,
+        principal: &AuthenticatedPrincipal,
+    ) -> Result<HumanConfirmationDecision, TrustBoundaryError>;
 }
 
 #[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
@@ -151,6 +201,7 @@ pub enum TrustBoundaryError {
     #[error("authentication or confirmation evidence has expired")] Expired,
     #[error("confirmation does not match the trusted challenge")] ChallengeMismatch,
     #[error("operating-system randomness is unavailable")] RandomnessUnavailable,
+    #[error("confirmation presentation does not match the exact plan and challenge")] ConfirmationViewMismatch,
 }
 
 fn sha256_hex(bytes: &[u8]) -> String { Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect() }

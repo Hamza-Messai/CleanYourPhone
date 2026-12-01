@@ -27,10 +27,11 @@ Provider adapters that mint opaque evidence must live inside the trusted applica
 
 ## Next integration requirements
 
-PR #71 hardens the existing contract with cryptographically random nonce binding. It does not complete Gate B. The next step is to implement and threat-model platform-native user verification and a trusted app-owned confirmation surface for supported hosts, with explicit cancellation and fail-closed unsupported-host behavior.
+PR #71 (merged) hardens evidence with cryptographically random nonce binding. PR #73 adds an immutable exact-plan presentation contract and explicit cancellation; it still does not implement a trusted UI. The remaining Gate B work is platform-native user verification and a real app-owned confirmation surface on supported hosts, with close/cancel handling and fail-closed unsupported-host behavior.
 
-1. Select and threat-model the supported local authentication mechanism(s).
-2. Implement a trusted provider inside the application boundary.
+1. Build the confirmation presentation from the exact approved plan, including selected device, every proposed package operation, rationale, and preconditions; show that approval alone does not execute it.
+2. Select and threat-model the supported local authentication mechanism(s).
+3. Implement a trusted provider inside the application boundary.
 3. Route approval creation through that provider and bind approvals to principal and receipt.
 4. Ensure CLI/MCP agents can request a challenge but cannot forge or bypass its completion.
 5. Define durable storage, crash consistency, key protection, retention, and recovery before persistence is introduced.
