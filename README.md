@@ -4,7 +4,7 @@
 
 CleanYourPhone helps users inspect Android devices, understand installed packages and privacy exposure, prepare explainable cleanup plans, approve changes, execute them safely through ADB, and verify the results.
 
-> **Project status:** Phase 2 — Device Intelligence is in progress. The read-only implementation now includes a versioned data-only knowledge pack, provenance-aware package classification, exact device-profile matching, dependency/service signals, and non-executable cleanup proposals. No install, uninstall, disable, enable, permission mutation, reset, or other device-changing command is implemented.
+> **Project status:** Phase 2 — Device Intelligence has been merged. Phase 3 — Privacy and APK Analysis has started with read-only per-package permission inspection, grant-state parsing, and local sensitivity labels. No device-changing command or executor is implemented. No install, uninstall, disable, enable, permission mutation, reset, or other device-changing command is implemented.
 
 ## Principles
 
@@ -27,10 +27,10 @@ CleanYourPhone helps users inspect Android devices, understand installed package
 ## Current Rust workspace
 
 - **clean-your-phone-core:** validated device/package models, read-only backend contracts, risk tiers, and centralized safety decisions.
-- **clean-your-phone-app:** shared inspection and analysis use cases, deterministic findings, dependency signals, and non-executable cleanup plans.
+- **clean-your-phone-app:** shared inspection, package intelligence, permission privacy findings, deterministic analysis, dependency signals, and non-executable cleanup plans.
 - **clean-your-phone-knowledge:** versioned data-only package intelligence, device profiles, compatibility scopes, provenance, confidence, risk, and a conservative bundled baseline.
-- **clean-your-phone-adb:** bounded, read-only adapter for official ADB, device build-property queries, and package inventory.
-- **clean-your-phone:** CLI host diagnostics, device listing, device-property inspection, and package inventory.
+- **clean-your-phone-adb:** bounded, read-only adapter for official ADB, device build-property queries, package inventory, and package permission diagnostics.
+- **clean-your-phone:** CLI host diagnostics, device listing, device-property inspection, package inventory, and permission inspection.
 - **clean-your-phone-mcp:** stdio MCP server exposing read-only device, property, and package inspection tools.
 
 ### CLI
@@ -45,7 +45,7 @@ cargo run -p clean-your-phone -- packages --serial <DEVICE_SERIAL>
 cargo run -p clean-your-phone -- analyze --serial <DEVICE_SERIAL>
 ```
 
-Pass `--json` for machine-readable output or `--adb-path <PATH>` to select a specific ADB executable. Device information is limited to an allow-list of Android build/product properties. Package inventory uses the read-only package listing query.
+Pass `--json` for machine-readable output or `--adb-path <PATH>` to select a specific ADB executable. Device information is limited to an allow-list of Android build/product properties. Package inventory uses the read-only package listing query. The `permissions` command uses `dumpsys package` for one validated package identifier and reports requested/grant state plus local capability sensitivity; it does not infer actual app access.
 
 ### MCP server
 
@@ -55,7 +55,7 @@ Run the stdio server with:
 cargo run -p clean-your-phone-mcp
 ```
 
-The server exposes `list_devices`, `inspect_device`, `list_installed_packages`, and `analyze_device_packages`. The analysis tool returns a read-only report and a non-executable proposal. Set `CLEANYOURPHONE_ADB` to use a specific ADB executable. MCP tool results provide structured JSON. Protocol messages use stdout; diagnostics must use stderr.
+The server exposes `list_devices`, `inspect_device`, `list_installed_packages`, `inspect_package_permissions`, and `analyze_device_packages`. The analysis tool returns a read-only report and a non-executable proposal. Set `CLEANYOURPHONE_ADB` to use a specific ADB executable. MCP tool results provide structured JSON. Protocol messages use stdout; diagnostics must use stderr.
 
 ### Manual quality checks
 
@@ -71,7 +71,7 @@ The repository intentionally does not configure GitHub Actions CI workflows.
 
 ## Safety boundary
 
-The current code has no device mutation API. Package listing, property inspection, and intelligence analysis are read-only. Generated cleanup proposals are explicitly non-executable and require later engine-enforced approval and precondition revalidation. The central policy classifies future operations by risk and distinguishes read-only actions, changes requiring explicit approval, and prohibited actions. A policy decision requiring approval is not an approval token and does not authorize execution.
+The current code has no device mutation API. Package listing, property inspection, intelligence analysis, and permission inspection are read-only. Generated cleanup proposals are explicitly non-executable and require later engine-enforced approval and precondition revalidation. The central policy classifies future operations by risk and distinguishes read-only actions, changes requiring explicit approval, and prohibited actions. A policy decision requiring approval is not an approval token and does not authorize execution.
 
 The in-memory audit trail records event counts and timestamps only. It does not persist across process runs and omits package names, APK paths, and raw device serials.
 

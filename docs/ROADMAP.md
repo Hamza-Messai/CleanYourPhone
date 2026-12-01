@@ -18,7 +18,7 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - Core policy framework and audit events.
 **Exit:** reliable read-only scans.
 
-## Phase 2 — Device Intelligence (implementation in progress)
+## Phase 2 — Device Intelligence (initial implementation merged)
 - [x] Versioned local knowledge schema and bundled baseline.
 - [x] Exact device/ROM profile matching with ambiguity handling.
 - [x] Package classifications, provenance, compatibility, confidence, and risk.

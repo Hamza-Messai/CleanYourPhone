@@ -2,7 +2,7 @@
 
 ## Mission and active stage
 
-Develop CleanYourPhone according to the approved specifications. The active implementation stage is **Phase 2 — Device Intelligence**. The current code is read-only.
+Develop CleanYourPhone according to the approved specifications. The active implementation stage is **Phase 3 — Privacy and APK Analysis**. The current code is read-only.
 
 ## Read first
 
@@ -18,7 +18,7 @@ Read relevant module specifications and tests for each task.
 
 - Never execute an ADB command against a real Android device during development, validation, or testing unless the user separately and explicitly asks for that device interaction.
 - The user has authorized Rust code development but has not authorized device operations. Keep all development checks offline and host-only.
-- Do not add or invoke install, uninstall, disable, enable, reboot, permission mutation, data reset, or other device-changing commands in Phase 2. Plans are proposals only; no executor exists.
+- Do not add or invoke install, uninstall, disable, enable, reboot, permission mutation, data reset, or other device-changing commands in Phase 3. Permission work is inspection-only; plans are proposals and no executor exists.
 - Unknown packages remain non-actionable by default.
 - Never run root commands, modify system partitions, flash firmware, or delete application data in the initial scope.
 - Never execute commands, scripts, or hooks from community data packs.
@@ -56,4 +56,4 @@ Read relevant module specifications and tests for each task.
 
 Discover → Inspect → Analyze → Plan → Explain → Request approval → Revalidate → Execute small batches → Verify → Report.
 
-Analysis and non-executable plan generation are implemented. Approval lifecycle, execution, verification, and recovery are not implemented. Do not improvise a device-mutating workaround.
+Package intelligence and non-executable plan generation are implemented. Permission inspection is read-only. Approval lifecycle, device-changing execution, verification, and recovery are not implemented. Do not improvise a device-mutating workaround.
