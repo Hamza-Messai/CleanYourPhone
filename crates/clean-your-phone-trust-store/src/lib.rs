@@ -278,6 +278,29 @@ impl SqliteTrustStore {
         Ok(())
     }
 
+    /// Returns the latest integrity-checked, unexpired validator for an origin/path pair.
+    /// Its signed binding must still be checked by the caller before reuse after a 304.
+    pub fn latest_cached_repository_response(
+        &self, origin: &str, path: &str, now_unix: u64,
+    ) -> Result<Option<CachedRepositoryResponse>, TrustStoreError> {
+        if origin.len()>2048 || !origin.starts_with("https://") || path.is_empty()
+            || path.starts_with('/') || path.split('/').any(|s|s.is_empty()||s=="."||s==".."||!s.bytes().all(|b|b.is_ascii_alphanumeric()||b"-_.".contains(&b))) {
+            return Err(TrustStoreError::InvalidRepositoryCache);
+        }
+        let db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
+        let row:Option<(String,Vec<u8>,String,String,i64,i64)>=db.query_row(
+            "SELECT etag,body,body_sha256,binding_sha256,sequence,expires_at FROM repository_response_cache WHERE repository_origin=?1 AND relative_path=?2",
+            params![origin,path],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))
+        ).optional()?;
+        let Some((etag,body,body_sha256,binding_sha256,sequence,expires_at))=row else { return Ok(None); };
+        if body.is_empty() || body.len()>MAX_CACHED_REPOSITORY_RESPONSE_BYTES || sha256(&body)!=body_sha256
+            || etag.is_empty() || etag.len()>MAX_CACHED_ETAG_BYTES || etag.bytes().any(|b|b.is_ascii_control())
+            || now_unix>=to_u64(expires_at)? {
+            return Err(TrustStoreError::InvalidCachedRepositoryResponse);
+        }
+        Ok(Some(CachedRepositoryResponse{etag,body,body_sha256,binding_sha256,sequence:to_u64(sequence)?,expires_at_unix:to_u64(expires_at)?}))
+    }
+
     /// Loads an integrity-checked, unexpired response by its exact conditional validator.
     /// The caller must still compare the stored signed binding with current trusted metadata.
     pub fn load_cached_repository_response(
