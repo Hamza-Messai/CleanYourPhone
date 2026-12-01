@@ -10,7 +10,7 @@ pub mod ports;
 pub use audit::{AuditEvent, AuditEventKind, AuditRecord};
 pub use error::CleanYourPhoneError;
 pub use models::{
-    AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, DeviceConnectionState,
+    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, DeviceConnectionState,
     DeviceId, PackageName, PackageOrigin,
 };
 pub use policy::{
