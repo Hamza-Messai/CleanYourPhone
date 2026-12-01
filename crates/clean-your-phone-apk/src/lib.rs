@@ -415,3 +415,6 @@ pub use sdk::{ApkSdkAnalysis, SdkLevel, SdkObservation, SdkObservationCode, anal
 
 mod trackers;
 pub use trackers::{TRACKER_CATALOG_VERSION, TrackerAnalysis, TrackerCategory, TrackerEvidence, TrackerMatch, analyze_trackers};
+
+mod apk_set;
+pub use apk_set::{ApkSetEntry, ApkSetEntryRole, ApkSetError, ApkSetInventory, inspect_apk_set, parse_apk_set_zip};

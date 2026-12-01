@@ -38,7 +38,8 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Local APK signing-certificate verification and fingerprint extraction via bounded `apksigner`.
 - [x] Local APK component inventory (activities, aliases, services, receivers, providers, explicit exported/enabled flags, permissions, and intent-filter presence) via bounded `aapt dump xmltree`.
 - [x] Initial SDK compatibility observations from minSdk/targetSdk declarations, including API 30 project-baseline comparison and legacy permission/background behavior notes.
-- Device APK extraction and user-provided APK/split import.
+- [x] Safe metadata-only inventory of user-provided APK Set (.apks) archives, including base/split classification and size reporting without extraction.
+- Device APK extraction and user-provided APK/split import, including manifest analysis for each split.
 - [x] Initial tracker/ad/analytics SDK component signatures with a versioned, conservative exact-match catalog and evidence output.
 - [x] Consolidated local APK audit report in Markdown, JSON, and self-contained HTML.
 **Exit:** locally analyzed, source-attributed privacy findings with qualified limitations.
