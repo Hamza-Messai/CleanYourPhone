@@ -21,6 +21,7 @@ Updated: 2026-12-01
 - Bundled data-only baseline and a generic exact-match device profile.
 - Imported pack parser downgrades self-declared trust/signature claims to unverified/schema-valid; only the bundled baseline receives bundled trust in code.
 - Deterministic exact profile matching with explicit ambiguity.
+- Knowledge-pack validation rejects duplicate profile identifiers within a single pack while still surfacing equal matches across separate sources as ambiguity.
 - Package resolution that excludes incompatible records, skips invalid/revoked sources, preserves contradictory classification/risk records, and binds evidence provenance to the actual pack source.
 - Read-only package analysis with conservative candidate rules, system/unknown-origin exclusion, dependency and service-consumer protection; proposals require complete reviewed dependency coverage for the entire selected inventory.
 - Non-executable cleanup proposal generation with exact targets, evidence, risk/confidence, preconditions, and approval-required policy decisions.
