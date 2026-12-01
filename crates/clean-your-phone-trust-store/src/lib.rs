@@ -1811,7 +1811,7 @@ mod tests {
         assert!(store.knowledge_sources().unwrap()[0].enabled);
         let mut forged_official=source;
         forged_official.kind=SourceKind::OfficialRepository;
-        assert_eq!(store.register_community_source(&forged_official,103).unwrap_err(),TrustStoreError::UnsupportedKnowledgeSource);
+        assert!(matches!(store.register_community_source(&forged_official,103),Err(TrustStoreError::UnsupportedKnowledgeSource)));
     }
 
     #[test]
@@ -1826,7 +1826,7 @@ mod tests {
         store.register_community_source(&source,101).unwrap();
         let mut changed=source;
         changed.display_name="Impersonated Name".into();
-        assert_eq!(store.register_community_source(&changed,102).unwrap_err(),TrustStoreError::InvalidKnowledgeReview);
+        assert!(matches!(store.register_community_source(&changed,102),Err(TrustStoreError::InvalidKnowledgeReview)));
     }
 
 
