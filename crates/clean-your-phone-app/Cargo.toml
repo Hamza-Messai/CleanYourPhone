@@ -11,6 +11,7 @@ getrandom = "0.3"
 clean-your-phone-core = { path = "../clean-your-phone-core" }
 clean-your-phone-knowledge = { path = "../clean-your-phone-knowledge" }
 clean-your-phone-trust-store = { path = "../clean-your-phone-trust-store" }
+serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }

@@ -697,6 +697,8 @@ impl SqliteTrustStore {
 
     /// Persists a bounded repository representation only after the caller has verified its
     /// signature/index binding. The body digest is recomputed here before the transaction.
+    // Keep the signed-cache tuple explicit at the call boundary; each field has independent validation.
+    #[allow(clippy::too_many_arguments)]
     pub fn store_verified_repository_response(
         &self,
         origin: &str,
@@ -821,6 +823,15 @@ impl SqliteTrustStore {
         if origin.len() > 2048
             || !origin.starts_with("https://")
             || path.is_empty()
+            || path.starts_with('/')
+            || path.split('/').any(|segment| {
+                segment.is_empty()
+                    || segment == "."
+                    || segment == ".."
+                    || !segment
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+            })
             || expected_etag.is_empty()
             || expected_etag.len() > MAX_CACHED_ETAG_BYTES
             || expected_etag.bytes().any(|b| b.is_ascii_control())
@@ -853,6 +864,34 @@ impl SqliteTrustStore {
             sequence: to_u64(sequence)?,
             expires_at_unix: to_u64(expires_at)?,
         })
+    }
+
+    /// Loads a cached response only when its signed-index binding and sequence still match.
+    /// Integrity, expiry, and ETag checks are performed by the lower-level cache accessor.
+    pub fn load_verified_repository_response(
+        &self,
+        origin: &str,
+        path: &str,
+        expected_etag: &str,
+        expected_binding_sha256: &str,
+        expected_sequence: u64,
+        now_unix: u64,
+    ) -> Result<CachedRepositoryResponse, TrustStoreError> {
+        if !valid_sha256(expected_binding_sha256) || expected_sequence == 0 {
+            return Err(TrustStoreError::InvalidRepositoryCache);
+        }
+        let cached = self.load_cached_repository_response(
+            origin,
+            path,
+            expected_etag,
+            now_unix,
+        )?;
+        if cached.binding_sha256 != expected_binding_sha256
+            || cached.sequence != expected_sequence
+        {
+            return Err(TrustStoreError::InvalidCachedRepositoryResponse);
+        }
+        Ok(cached)
     }
 
     /// Checks a cached index against the already persisted anti-rollback checkpoint without
@@ -1220,13 +1259,13 @@ impl SqliteTrustStore {
             let mut query=db.prepare("SELECT p.source_id,p.pack_id,p.pack_version,p.sequence,p.payload_sha256,p.verified_at,p.expires_at,p.review_status,p.reviewer_label,p.reviewed_at,
                 EXISTS(SELECT 1 FROM knowledge_pack_active a WHERE a.source_id=p.source_id AND a.pack_id=p.pack_id AND a.pack_version=p.pack_version AND a.payload_sha256=p.payload_sha256),s.enabled
                 FROM knowledge_pack_versions p JOIN knowledge_sources s ON s.source_id=p.source_id WHERE p.source_id=?1 ORDER BY p.pack_id,p.sequence")?;
-            let rows = query.query_map([source], |row| lifecycle_record_from_row(row))?;
+            let rows = query.query_map([source], lifecycle_record_from_row)?;
             records.extend(rows.collect::<Result<Vec<_>, _>>()?);
         } else {
             let mut query=db.prepare("SELECT p.source_id,p.pack_id,p.pack_version,p.sequence,p.payload_sha256,p.verified_at,p.expires_at,p.review_status,p.reviewer_label,p.reviewed_at,
                 EXISTS(SELECT 1 FROM knowledge_pack_active a WHERE a.source_id=p.source_id AND a.pack_id=p.pack_id AND a.pack_version=p.pack_version AND a.payload_sha256=p.payload_sha256),s.enabled
                 FROM knowledge_pack_versions p JOIN knowledge_sources s ON s.source_id=p.source_id ORDER BY p.source_id,p.pack_id,p.sequence")?;
-            let rows = query.query_map([], |row| lifecycle_record_from_row(row))?;
+            let rows = query.query_map([], lifecycle_record_from_row)?;
             records.extend(rows.collect::<Result<Vec<_>, _>>()?);
         }
         Ok(records)
@@ -1495,6 +1534,8 @@ impl SqliteTrustStore {
 
     /// Records an explicit local editorial decision for one exact verified payload digest.
     /// Reviewer labels are descriptive only and are not authentication evidence.
+    // Review identity, decision, optional annotations, and trusted timestamp remain explicit.
+    #[allow(clippy::too_many_arguments)]
     pub fn review_community_pack(
         &self,
         source_id: &str,
@@ -2214,16 +2255,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn production_root_identity_is_retained_even_after_a_signed_rotation() {
+    fn production_root_anchors_must_remain_present_with_an_active_successor() {
         let expected = clean_your_phone_knowledge::production_root_keys().unwrap();
-        assert!(contains_exact_active_roots(&expected, &expected));
-        assert!(!contains_exact_active_roots(&[], &expected));
+        assert!(contains_compiled_root_anchors(&expected, &expected));
+        assert!(!contains_compiled_root_anchors(&[], &expected));
+
         let mut revoked = expected.clone();
         revoked[0].revoked_at_sequence = Some(2);
-        assert!(contains_exact_active_roots(&revoked, &expected));
+        assert!(!contains_compiled_root_anchors(&revoked, &expected));
+
+        let mut rotated = revoked;
+        rotated.push(PinnedKey {
+            key_id: "rotated-root".into(),
+            public_key_hex: "11".repeat(32),
+            role: KeyRole::Root,
+            valid_from_sequence: 2,
+            revoked_at_sequence: None,
+        });
+        assert!(contains_compiled_root_anchors(&rotated, &expected));
+
         let mut substituted = expected.clone();
         substituted[0].public_key_hex = "00".repeat(32);
-        assert!(!contains_exact_active_roots(&substituted, &expected));
+        assert!(!contains_compiled_root_anchors(&substituted, &expected));
     }
     use ed25519_dalek::SigningKey;
 
@@ -2451,7 +2504,7 @@ mod tests {
 
     #[test]
     fn migrates_schema_five_to_eight_without_replacing_roots() {
-        let mut db = Connection::open_in_memory().unwrap();
+        let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE trust_meta(k TEXT PRIMARY KEY,v TEXT NOT NULL);
              CREATE TABLE signing_keys(key_id TEXT PRIMARY KEY,public_key_hex TEXT NOT NULL,role TEXT NOT NULL,valid_from INTEGER NOT NULL,revoked_at INTEGER NULL);
@@ -2567,7 +2620,7 @@ mod tests {
 
     #[test]
     fn verifies_and_persists_source_sequence_atomically() {
-        use clean_your_phone_knowledge::bundled_baseline;
+        use clean_your_phone_knowledge::{bundled_baseline, SignedPackManifest};
         use ed25519_dalek::{Signer, SigningKey};
         use sha2::{Digest, Sha256};
 
@@ -2689,7 +2742,7 @@ mod tests {
 
     #[test]
     fn migrates_schema_one_without_replacing_existing_root_keys() {
-        let mut db = Connection::open_in_memory().unwrap();
+        let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE trust_meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
              CREATE TABLE signing_keys(
@@ -2715,7 +2768,7 @@ mod tests {
 
     #[test]
     fn migrates_schema_two_to_six_without_changing_trust_keys() {
-        let mut db = Connection::open_in_memory().unwrap();
+        let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE trust_meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
              CREATE TABLE signing_keys(
@@ -2744,7 +2797,7 @@ mod tests {
 
     #[test]
     fn migrates_schema_four_to_six_without_replacing_roots() {
-        let mut db = Connection::open_in_memory().unwrap();
+        let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE trust_meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
              CREATE TABLE signing_keys(
@@ -2774,7 +2827,7 @@ mod tests {
 
     #[test]
     fn migrates_schema_three_to_six_and_preserves_clock_tracking() {
-        let mut db = Connection::open_in_memory().unwrap();
+        let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE trust_meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
              CREATE TABLE signing_keys(

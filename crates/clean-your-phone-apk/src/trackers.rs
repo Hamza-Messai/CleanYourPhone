@@ -218,7 +218,7 @@ fn normalize_component_name(name: &str, package_name: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ApkMetadata;
+    use crate::{ApkComponent, ApkMetadata};
 
     fn metadata(package_name: &str) -> ApkMetadata {
         ApkMetadata {

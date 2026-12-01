@@ -14,7 +14,7 @@ use crate::analysis::{
 use clean_your_phone_knowledge::{DeviceFacts, KnowledgePack, resolve_profiles};
 
 use clean_your_phone_core::{
-    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, AuditEvent,
+    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AuditEvent,
     AuditEventKind, AuditRecord, AuditSink, CleanYourPhoneError, DeviceBackend, DeviceId,
     PackageName,
 };
@@ -23,7 +23,7 @@ use clean_your_phone_core::{
 ///
 /// The log stores only event counts and timestamps. It deliberately excludes package names,
 /// APK paths, raw device serials, and other personal device data. It is not durable across runs.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct InMemoryAuditLog {
     state: Arc<Mutex<AuditLogState>>,
     capacity: usize,
@@ -40,7 +40,7 @@ impl Default for InMemoryAuditLog {
     }
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct AuditLogState {
     next_sequence: u64,
     records: Vec<AuditRecord>,
