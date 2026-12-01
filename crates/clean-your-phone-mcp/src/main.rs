@@ -91,6 +91,25 @@ impl CleanYourPhoneMcp {
         }
     }
     #[tool(
+        description = "Read-only inspection of package-scoped Android AppOps modes for one explicitly selected package. Returns reported policy modes without changing them; mode metadata is not proof of actual data access."
+    )]
+    async fn inspect_package_app_ops(
+        &self,
+        Parameters(args): Parameters<PackagePermissionArgs>,
+    ) -> Result<CallToolResult, McpError> {
+        let device_id = DeviceId::new(args.serial)
+            .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
+        let package_name = clean_your_phone_core::PackageName::new(args.package)
+            .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
+        match self.inspection.inspect_package_app_ops(&device_id, &package_name).await {
+            Ok(operations) => Ok(json_tool_result(&operations)),
+            Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                "Package AppOps inspection failed: {error}"
+            ))])),
+        }
+    }
+
+    #[tool(
         description = "Read-only inspection of requested Android permissions and grant states for one explicitly selected package. Labels capability sensitivity locally; it does not prove app data access or transmission."
     )]
     async fn inspect_package_permissions(
