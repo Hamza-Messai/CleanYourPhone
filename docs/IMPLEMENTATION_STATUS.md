@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated: 2026-12-01 (PR #70 and #71 merged; PR #72 adds exact-plan confirmation presentation and explicit cancellation contracts)
+Updated: 2026-12-01 (PR #70, #71, and #73 merged; PR #74 proposes a fail-closed host trust adapter boundary)
 
 ### Repository refresh host integration (Gate A partial)
 - The shared application crate exposes a production refresh entrypoint using the pinned root and SQLite trust state. The default database path is per-user and platform-specific; the app-managed Unix trust directory/file are restricted to 0700/0600 and symlink database targets/direct parent directories are rejected. Custom Unix database files are mode 0600 without changing their parent directory. Windows uses APPDATA and inherited ACLs without verification.
@@ -15,7 +15,8 @@ Updated: 2026-12-01 (PR #70 and #71 merged; PR #72 adds exact-plan confirmation 
 - Human-confirmation receipts retain and validate the exact confirmation nonce, preventing replay against a newly issued challenge with identical visible fields.
 - The complete serialized cleanup-plan digest and selected device remain bound to the confirmation challenge; the plan digest also commits to the proposed operation list.
 - PR #73 adds an immutable `TrustedConfirmationView` bound to the plan digest and selected device; it carries the exact plan items, proposed operations, rationale, and preconditions to the confirmation provider. A cancellation decision exits before creating an approval record.
-- **Still not implemented:** production Windows/macOS/Linux authentication adapters, an actual trusted app-owned confirmation window, window-close integration, durable challenge consumption across restart, and authenticated reviewer identity. Test providers remain test-only. Test providers remain test-only. Gate B is incomplete; no approval workflow or mutation path is enabled.
+- PR #74 adds compile-time host identification, an explicit capability report, and a default provider that rejects authentication and confirmation until reviewed native adapters are installed. Host detection is informational and never proves user identity.
+- **Still not implemented:** production Windows/macOS/Linux authentication adapters, an actual trusted app-owned confirmation window, window-close integration, durable challenge consumption across restart, and authenticated reviewer identity. Test providers remain test-only. The fail-closed provider is not a mock success path. Gate B is incomplete; no approval workflow or mutation path is enabled.
 
 ## Active phase
 
