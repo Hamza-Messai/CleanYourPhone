@@ -364,7 +364,8 @@ impl SignedSourceRevocationSnapshot {
         put_u32(&mut out, u32::try_from(self.statements.len()).map_err(|_| SignatureError::InvalidRevocationSnapshot)?);
         let mut previous: Option<&str> = None;
         for statement in &self.statements {
-            if previous.is_some_and(|value| value >= statement.source_id.as_str()) {
+            if previous.is_some_and(|value| value >= statement.source_id.as_str())
+                || statement.issued_at_unix > self.issued_at_unix {
                 return Err(SignatureError::InvalidRevocationSnapshot);
             }
             previous = Some(&statement.source_id);
