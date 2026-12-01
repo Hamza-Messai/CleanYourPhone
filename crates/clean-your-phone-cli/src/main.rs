@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use clean_your_phone_adb::AdbClient;
-use clean_your_phone_apk::{AaptClient, AaptComponentClient, ApkComponentInventory, ApkFeature, ApkMetadata, ApkSignatureReport, ApkSignerClient, ApkSdkAnalysis, TrackerAnalysis, analyze_sdk_compatibility, analyze_trackers};
+use clean_your_phone_apk::{AaptClient, AaptComponent, AaptComponentClient, ApkComponentInventory, ApkFeature, ApkMetadata, ApkSignatureReport, ApkSignerClient, ApkSdkAnalysis, TrackerAnalysis, analyze_sdk_compatibility, analyze_trackers};
 use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport, privacy::{self, PermissionFinding}};
 use clean_your_phone_core::{AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
@@ -134,10 +134,30 @@ struct ApkAuditReport {
     metadata: ApkMetadata,
     signature: ApkSignatureReport,
     components: ApkComponentInventory,
+    component_exposure_findings: Vec<ApkComponentExposureFinding>,
     sdk_compatibility: ApkSdkAnalysis,
     tracker_analysis: TrackerAnalysis,
     permission_findings: Vec<PermissionFinding>,
     scope: Vec<&'static str>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ComponentExposureAssessment {
+    NotExported,
+    ExportedWithComponentPermission,
+    ExportedPermissionInheritanceUnknown,
+    ExportedStateUnknown,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+struct ApkComponentExposureFinding {
+    kind: String,
+    name: String,
+    exported: Option<bool>,
+    has_intent_filter: bool,
+    component_permission: Option<String>,
+    assessment: ComponentExposureAssessment,
 }
 
 #[derive(Serialize)]
@@ -311,11 +331,13 @@ async fn main() -> Result<()> {
                 .context("could not verify local APK signature for audit report")?;
 
             let permission_findings = assess_apk_manifest_permissions(&metadata);
+            let component_exposure_findings = assess_component_exposure(&components);
             let report = ApkAuditReport {
-                schema_version: "1.1.0",
+                schema_version: "1.2.0",
                 sdk_compatibility: analyze_sdk_compatibility(&metadata),
                 tracker_analysis: analyze_trackers(&metadata, &components),
                 permission_findings,
+                component_exposure_findings,
                 metadata,
                 signature,
                 components,
@@ -324,6 +346,8 @@ async fn main() -> Result<()> {
                     "No APK code execution, device connection, ADB command, network access, or upload.",
                     "Permission declarations are not runtime grant state or proof of data access.",
                     "Permission sensitivity rules are conservative and non-exhaustive; unknown permissions remain unclassified.",
+                    "Exported component findings are manifest indicators, not vulnerability or exploitability verdicts.",
+                    "Application-level permission inheritance and runtime component reachability are not evaluated.",
                     "Signature verification does not establish publisher trust.",
                     "Tracker signatures are partial indicators, not proof of SDK activity or data transmission.",
                 ],
@@ -381,6 +405,25 @@ fn current_unix_ms() -> u64 {
         .unwrap_or(u64::MAX)
 }
 
+
+fn assess_component_exposure(inventory: &ApkComponentInventory) -> Vec<ApkComponentExposureFinding> {
+    inventory.components.iter().map(|component| {
+        let assessment = match (component.exported, component.permission.is_some()) {
+            (Some(false), _) => ComponentExposureAssessment::NotExported,
+            (Some(true), true) => ComponentExposureAssessment::ExportedWithComponentPermission,
+            (Some(true), false) => ComponentExposureAssessment::ExportedPermissionInheritanceUnknown,
+            (None, _) => ComponentExposureAssessment::ExportedStateUnknown,
+        };
+        ApkComponentExposureFinding {
+            kind: component.kind.clone(),
+            name: component.name.clone(),
+            exported: component.exported,
+            has_intent_filter: component.has_intent_filter,
+            component_permission: component.permission.clone(),
+            assessment,
+        }
+    }).collect()
+}
 
 fn assess_apk_manifest_permissions(metadata: &ApkMetadata) -> Vec<PermissionFinding> {
     let permissions = metadata.requested_permissions.iter().cloned().map(|name| AndroidPermission {
@@ -470,6 +513,31 @@ fn render_apk_audit_markdown(report: &ApkAuditReport) -> String {
                 component.has_intent_filter));
         }
     }
+
+    output.push_str("\n## Exported component exposure review\n\n");
+    if report.component_exposure_findings.is_empty() {
+        output.push_str("- No component declarations were available for review\n");
+    } else {
+        for finding in &report.component_exposure_findings {
+            let assessment = match finding.assessment {
+                ComponentExposureAssessment::NotExported => "explicitly not exported",
+                ComponentExposureAssessment::ExportedWithComponentPermission => "exported with a component-level permission declaration",
+                ComponentExposureAssessment::ExportedPermissionInheritanceUnknown => "exported; application-level permission inheritance was not evaluated",
+                ComponentExposureAssessment::ExportedStateUnknown => "exported state not explicitly declared",
+            };
+            output.push_str(&format!(
+                "- **{}** — {} ({}; intent filter: {})\n",
+                markdown_escape(&finding.kind),
+                markdown_escape(&finding.name),
+                assessment,
+                finding.has_intent_filter
+            ));
+            if let Some(permission) = finding.component_permission.as_deref() {
+                output.push_str(&format!("  - Component permission: {}\n", markdown_escape(permission)));
+            }
+        }
+    }
+    output.push_str("\nExported declarations identify an externally addressable manifest surface, not a vulnerability. A missing component-level permission may inherit an application-level permission, which this analysis does not inspect.\n");
 
     output.push_str("\n## SDK compatibility observations\n\n");
     for level in [report.sdk_compatibility.min_sdk.as_ref(), report.sdk_compatibility.target_sdk.as_ref()].into_iter().flatten() {
@@ -773,6 +841,53 @@ mod tests {
         let unknown = findings.iter().find(|finding| finding.name == "com.vendor.permission.PRIVATE").unwrap();
         assert_eq!(unknown.sensitivity, clean_your_phone_app::privacy::PermissionSensitivity::Unclassified);
         assert_eq!(unknown.granted, None);
+    }
+
+    #[test]
+    fn component_exposure_review_preserves_unknown_and_permission_inheritance() {
+        let inventory = ApkComponentInventory {
+            components: vec![
+                ApkComponent {
+                    kind: "activity".to_owned(),
+                    name: "com.example.PublicActivity".to_owned(),
+                    exported: Some(true),
+                    enabled: Some(true),
+                    permission: None,
+                    has_intent_filter: true,
+                },
+                ApkComponent {
+                    kind: "service".to_owned(),
+                    name: "com.example.ProtectedService".to_owned(),
+                    exported: Some(true),
+                    enabled: Some(true),
+                    permission: Some("com.example.ACCESS".to_owned()),
+                    has_intent_filter: false,
+                },
+                ApkComponent {
+                    kind: "receiver".to_owned(),
+                    name: "com.example.PrivateReceiver".to_owned(),
+                    exported: Some(false),
+                    enabled: Some(true),
+                    permission: None,
+                    has_intent_filter: false,
+                },
+                ApkComponent {
+                    kind: "provider".to_owned(),
+                    name: "com.example.UnknownProvider".to_owned(),
+                    exported: None,
+                    enabled: None,
+                    permission: None,
+                    has_intent_filter: false,
+                },
+            ],
+        };
+        let findings = assess_component_exposure(&inventory);
+        assert_eq!(findings.len(), 4);
+        assert_eq!(findings[0].assessment, ComponentExposureAssessment::ExportedPermissionInheritanceUnknown);
+        assert!(findings[0].has_intent_filter);
+        assert_eq!(findings[1].assessment, ComponentExposureAssessment::ExportedWithComponentPermission);
+        assert_eq!(findings[2].assessment, ComponentExposureAssessment::NotExported);
+        assert_eq!(findings[3].assessment, ComponentExposureAssessment::ExportedStateUnknown);
     }
 
     #[test]
