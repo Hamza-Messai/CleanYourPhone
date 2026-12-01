@@ -28,7 +28,7 @@ pub fn default_trust_database_path() -> Result<PathBuf, TrustStorageError> {
         env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| {
             env::var_os("HOME").map(|home| PathBuf::from(home).join(".local").join("share"))
         })
-    }.ok_or(TrustStorageError::NoUserDataDirectory)?;
+    }.filter(|path| path.is_absolute()).ok_or(TrustStorageError::NoUserDataDirectory)?;
 
     Ok(root.join("CleanYourPhone").join("trust").join("trust.sqlite"))
 }
@@ -74,6 +74,40 @@ pub fn prepare_trust_database_path(path: &Path) -> Result<PathBuf, TrustStorageE
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn temp_path(name: &str) -> PathBuf {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        env::temp_dir().join(format!("clean-your-phone-storage-{}-{stamp}-{name}", std::process::id()))
+    }
+
+    #[test]
+    fn prepares_private_unix_directory_and_database_permissions() {
+        let root = temp_path("permissions");
+        let db = root.join("trust.sqlite");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&db, b"test").unwrap();
+        prepare_trust_database_path(&db).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&root).unwrap().permissions().mode() & 0o777, 0o700);
+            assert_eq!(fs::metadata(&db).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlink_parent_directory() {
+        use std::os::unix::fs::symlink;
+        let root = temp_path("symlink");
+        let target = root.join("target");
+        let link = root.join("link");
+        fs::create_dir_all(&target).unwrap();
+        symlink(&target, &link).unwrap();
+        assert!(matches!(prepare_trust_database_path(&link.join("trust.sqlite")), Err(TrustStorageError::UnsafeDirectory(_))));
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn default_database_path_is_platform_specific_and_has_database_filename() {
