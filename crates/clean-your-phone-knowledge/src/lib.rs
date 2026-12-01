@@ -472,6 +472,42 @@ mod tests {
     }
 
     #[test]
+    fn imported_evidence_cannot_self_assert_source_or_trust() {
+        let mut value: serde_json::Value = serde_json::from_str(include_str!("../data/baseline.v1.json")).unwrap();
+        value["packages"][0]["evidence"][0]["source_id"] = serde_json::Value::String("forged-source".into());
+        value["packages"][0]["evidence"][0]["trust"] = serde_json::Value::String("official_reviewed".into());
+        value["packages"][0]["evidence"][0]["validation"] = serde_json::Value::String("signature_valid".into());
+        let imported = parse_pack(&value.to_string()).unwrap();
+        let evidence = &imported.packages[0].evidence[0];
+        assert_eq!(evidence.source_id, imported.source.source_id);
+        assert_eq!(evidence.source_version, imported.source.version);
+        assert_eq!(evidence.trust, TrustLevel::Unverified);
+        assert_eq!(evidence.validation, ValidationStatus::SchemaValid);
+    }
+
+    #[test]
+    fn rejects_invalid_pack_metadata_and_evidence_identifiers() {
+        let mut pack = bundled_baseline().unwrap();
+        pack.pack_id = "../unsafe".into();
+        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidPackId(_))));
+
+        let mut pack = bundled_baseline().unwrap();
+        pack.packages[0].evidence[0].record_id = "../record".into();
+        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidEvidenceReference(_))));
+    }
+
+    #[test]
+    fn rejects_self_referential_and_duplicate_dependencies() {
+        let mut pack = bundled_baseline().unwrap();
+        pack.packages[0].dependencies = vec!["com.android.settings".into()];
+        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidMetadata(_))));
+
+        let mut pack = bundled_baseline().unwrap();
+        pack.packages[0].dependencies = vec!["com.example.dep".into(), "com.example.dep".into()];
+        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidMetadata(_))));
+    }
+
+    #[test]
     fn compatibility_is_conservative_when_required_facts_are_unknown() {
         let scope = CompatibilityScope { min_api: Some(30), max_api: None, manufacturers: vec![], device_codenames: vec![], fingerprint_prefixes: vec![] };
         assert!(!scope.matches(None, None, None, None));
