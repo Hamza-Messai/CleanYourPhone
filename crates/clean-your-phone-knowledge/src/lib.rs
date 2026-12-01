@@ -315,6 +315,16 @@ mod tests {
     }
 
     #[test]
+    fn imported_pack_cannot_self_assert_official_trust_or_signature() {
+        let mut value: serde_json::Value = serde_json::from_str(include_str!("../data/baseline.v1.json")).unwrap();
+        value["source"]["trust"] = serde_json::Value::String("official_reviewed".into());
+        value["source"]["validation"] = serde_json::Value::String("signature_valid".into());
+        let imported = parse_pack(&value.to_string()).unwrap();
+        assert_eq!(imported.source.trust, TrustLevel::Unverified);
+        assert_eq!(imported.source.validation, ValidationStatus::SchemaValid);
+    }
+
+    #[test]
     fn rejects_invalid_package_and_duplicate_records() {
         let mut pack = bundled_baseline().unwrap();
         pack.packages[0].package_name = "not a package".into();

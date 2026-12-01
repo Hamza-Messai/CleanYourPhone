@@ -18,12 +18,14 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - Core policy framework and audit events.
 **Exit:** reliable read-only scans.
 
-## Phase 2 — Device Intelligence
-- Versioned local knowledge schema and bundled baseline.
-- Device/ROM profile matching.
-- Package classifications, provenance, compatibility, confidence, and risk.
-- Dependency/service relationship signals.
-- Explainable plan generation without mutation.
+## Phase 2 — Device Intelligence (implementation in progress)
+- [x] Versioned local knowledge schema and bundled baseline.
+- [x] Exact device/ROM profile matching with ambiguity handling.
+- [x] Package classifications, provenance, compatibility, confidence, and risk.
+- [x] Dependency/service relationship signals.
+- [x] Explainable non-executable plan generation.
+- [ ] Expand and review device/package knowledge coverage.
+- [ ] Complete maintainer-side offline validation and tests.
 **Exit:** deterministic plans with clear evidence and unknown-safe behavior.
 
 ## Phase 3 — Privacy and APK Analysis

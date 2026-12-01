@@ -13,7 +13,7 @@ use serde::Serialize;
     name = "clean-your-phone",
     version,
     about = "Local-first Android debloating and privacy auditing",
-    long_about = "CleanYourPhone is currently in its read-only foundation phase. This CLI only provides host diagnostics, device discovery, device-property inspection, and package inventory. It does not modify Android devices."
+    long_about = "CleanYourPhone provides read-only host diagnostics, device discovery, device-property inspection, package inventory, and local package intelligence with non-executable cleanup proposals. It does not modify Android devices."
 )]
 struct Cli {
     /// Optional path to the official Android Debug Bridge executable.
