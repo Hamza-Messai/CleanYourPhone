@@ -290,11 +290,13 @@ mod tests {
         target.risk = PackageRisk::Low;
         target.confidence = 95;
         target.dependency_analysis_complete = true;
+        target.service_analysis_complete = true;
         target.evidence[0].record_id = "target".into();
         let mut consumer = pack.packages[1].clone();
         consumer.package_name = "com.example.consumer".into();
         consumer.dependencies = vec!["com.example.target".into()];
         consumer.dependency_analysis_complete = true;
+        consumer.service_analysis_complete = true;
         consumer.classification = PackageClassification::Essential;
         consumer.evidence[0].record_id = "consumer".into();
         pack.packages.extend([target, consumer]);
