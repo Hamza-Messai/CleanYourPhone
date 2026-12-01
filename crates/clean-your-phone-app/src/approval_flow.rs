@@ -289,6 +289,39 @@ mod tests {
         ));
     }
 
+    struct CancelConfirmer;
+
+    #[async_trait]
+    impl HumanConfirmationProvider for CancelConfirmer {
+        async fn confirm(
+            &self,
+            _view: &TrustedConfirmationView,
+            _challenge: &HumanConfirmationChallenge,
+            _principal: &AuthenticatedPrincipal,
+        ) -> Result<HumanConfirmationDecision, TrustBoundaryError> {
+            Ok(HumanConfirmationDecision::Cancelled)
+        }
+    }
+
+    #[tokio::test]
+    async fn cancellation_does_not_create_an_approval_record() {
+        let approvals = PlanApprovalService::default();
+        let (plan, operator, session_id) = fixture();
+        let session = LocalOperatorSession::new(
+            session_id.clone(), operator.id().clone(), 100, 900,
+        ).unwrap();
+        approvals.start_session(operator.clone(), session, 200).unwrap();
+        let flow = TrustedApprovalCoordinator::new(approvals, TestAuthenticator, CancelConfirmer);
+
+        assert_eq!(
+            flow.approve(
+                &plan, "approval-cancelled", "auth-cancelled", "confirm-cancelled",
+                200, 600, 500, 450, &operator, &session_id,
+            ).await.unwrap_err(),
+            TrustedApprovalFlowError::UserCancelled,
+        );
+    }
+
     #[tokio::test]
     async fn trusted_flow_rejects_an_authentication_result_outside_its_challenge() {
         struct OverlongAuthenticator;
