@@ -20,6 +20,14 @@ struct DeviceArgs {
     serial: String,
 }
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct PackagePermissionArgs {
+    /// Exact serial returned by list_devices.
+    serial: String,
+    /// Validated Android application package identifier.
+    package: String,
+}
+
 #[derive(Clone)]
 struct CleanYourPhoneMcp {
     inspection: InspectionService<AdbClient>,
@@ -82,6 +90,25 @@ impl CleanYourPhoneMcp {
             ))])),
         }
     }
+    #[tool(
+        description = "Read-only inspection of requested Android permissions and grant states for one explicitly selected package. Labels capability sensitivity locally; it does not prove app data access or transmission."
+    )]
+    async fn inspect_package_permissions(
+        &self,
+        Parameters(args): Parameters<PackagePermissionArgs>,
+    ) -> Result<CallToolResult, McpError> {
+        let device_id = DeviceId::new(args.serial)
+            .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
+        let package_name = clean_your_phone_core::PackageName::new(args.package)
+            .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
+        match self.inspection.inspect_package_permissions(&device_id, &package_name).await {
+            Ok(findings) => Ok(json_tool_result(&findings)),
+            Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                "Package permission inspection failed: {error}"
+            ))])),
+        }
+    }
+
     #[tool(
         description = "Read-only package intelligence analysis for one explicitly selected Android device. Returns classifications, provenance, dependency signals, and a non-executable cleanup proposal. Does not modify the device."
     )]

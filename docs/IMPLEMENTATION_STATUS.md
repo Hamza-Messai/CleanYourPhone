@@ -4,7 +4,7 @@ Updated: 2026-12-01
 
 ## Active phase
 
-**Phase 2 — Device Intelligence**
+**Phase 3 — Privacy and APK Analysis (permission-inspection slice)**
 
 ## Implemented source areas
 
@@ -27,11 +27,19 @@ Updated: 2026-12-01
 - Shared application analysis workflow used by CLI and MCP.
 - CLI `analyze --serial` and MCP `analyze_device_packages`.
 
+### Phase 3 — Privacy and APK Analysis (initial slice)
+- Validated package identifier type to prevent unsafe remote-shell argument values.
+- Read-only `dumpsys package <package>` query through bounded ADB process execution.
+- Parser for requested permissions and install/runtime grant states; unknown grant states remain unknown.
+- Local sensitivity/domain classification for common location, camera, microphone, contacts, messages, call-log, phone, calendar, sensor, media, nearby-device, notification, network, and storage permissions.
+- Shared application service with count-only audit event; CLI `permissions` command and MCP `inspect_package_permissions` tool.
+- Findings explicitly distinguish capability/permission metadata from proof of actual access or data transmission.
+
 ## Explicitly not implemented
 
 - Any device-changing ADB operation or execution engine.
 - Approval-token lifecycle, plan signing/immutability, precondition revalidation during execution, batching, verification, or recovery.
-- Permission/AppOps inspection, APK analysis, tracking SDK detection, or broad manufacturer-specific knowledge packs.
+- AppOps inspection, APK manifest/components/signing/SDK analysis, device APK extraction/import, tracker signatures, Markdown/HTML reports, and broader permission rule coverage.
 - Knowledge repository networking, signature verification/key management, source activation/update UI, or community pack import command.
 - GUI.
 

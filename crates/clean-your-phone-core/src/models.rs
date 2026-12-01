@@ -54,6 +54,54 @@ impl FromStr for DeviceId {
     }
 }
 
+
+/// Validated Android application package identifier used as a single ADB argument.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(transparent)]
+pub struct PackageName(String);
+
+impl PackageName {
+    pub fn new(value: impl Into<String>) -> Result<Self, CleanYourPhoneError> {
+        let value = value.into();
+        let valid = value.len() <= 255
+            && value.split('.').count() >= 2
+            && value.split('.').all(|segment| {
+                !segment.is_empty()
+                    && segment.as_bytes()[0].is_ascii_alphabetic()
+                    && segment.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+            });
+        if !valid {
+            return Err(CleanYourPhoneError::InvalidPackageName(value));
+        }
+        Ok(Self(value))
+    }
+
+    pub fn as_str(&self) -> &str { &self.0 }
+}
+
+impl<'de> Deserialize<'de> for PackageName {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where D: Deserializer<'de> {
+        let value = String::deserialize(deserializer)?;
+        Self::new(value).map_err(serde::de::Error::custom)
+    }
+}
+
+impl fmt::Display for PackageName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+/// Read-only permission state reported by Android package diagnostics.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct AndroidPermission {
+    pub name: String,
+    pub requested: bool,
+    /// Missing grant state means the device output did not expose it.
+    pub granted: Option<bool>,
+}
+
 /// State reported by the ADB devices listing.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -138,6 +186,22 @@ pub struct AndroidPackage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    fn validates_package_names_before_remote_shell_use() {
+        assert_eq!(PackageName::new("com.example.app").unwrap().as_str(), "com.example.app");
+        assert!(PackageName::new("").is_err());
+        assert!(PackageName::new("single").is_err());
+        assert!(PackageName::new("com..broken").is_err());
+        assert!(PackageName::new("com.example;reboot").is_err());
+        assert!(PackageName::new("-com.example").is_err());
+    }
+
+    #[test]
+    fn package_name_deserialization_cannot_bypass_validation() {
+        assert!(serde_json::from_str::<PackageName>("\"com.example;danger\"").is_err());
+    }
 
     #[test]
     fn validates_usb_and_wireless_serials() {

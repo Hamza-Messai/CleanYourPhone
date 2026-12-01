@@ -6,6 +6,9 @@ pub enum CleanYourPhoneError {
     #[error("invalid Android device serial: {0}")]
     InvalidDeviceId(String),
 
+    #[error("invalid Android package name: {0}")]
+    InvalidPackageName(String),
+
     #[error("ADB executable was not found: {0}")]
     AdbNotFound(String),
 
