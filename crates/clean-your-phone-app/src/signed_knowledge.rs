@@ -9,7 +9,7 @@ use clean_your_phone_knowledge::{
     KeyRevocationStatement, KeyRotationStatement, KnowledgePack, KnowledgeSource, RootRotationStatement, SignedKnowledgePack,
     SignedSourceRevocationSnapshot, SignedKnowledgeRepositoryIndex, SourceRevocationStatement, VerifiedKnowledgePack,
 };
-use clean_your_phone_trust_store::{CachedRepositoryResponse, KnowledgeReviewDecision, RepositoryIndexStatus, RepositoryRefreshAttempt, RepositoryRefreshKind, RevocationSnapshotStatus, SqliteTrustStore, TrustStoreError};
+use clean_your_phone_trust_store::{CachedRepositoryResponse, KnowledgePackLifecycleRecord, KnowledgeReviewDecision, KnowledgeSourceStatus, RepositoryIndexStatus, RepositoryRefreshAttempt, RepositoryRefreshKind, RevocationSnapshotStatus, SqliteTrustStore, TrustStoreError};
 
 #[derive(Clone)]
 pub struct SignedKnowledgeService {
@@ -78,6 +78,9 @@ impl SignedKnowledgeService {
         self.store.verify_and_accept(signed, payload, now_unix, client_version)
     }
 
+
+    pub fn knowledge_sources(&self)->Result<Vec<KnowledgeSourceStatus>,TrustStoreError>{self.store.knowledge_sources()}
+    pub fn knowledge_pack_lifecycle_records(&self,source_id:Option<&str>)->Result<Vec<KnowledgePackLifecycleRecord>,TrustStoreError>{self.store.knowledge_pack_lifecycle_records(source_id)}
 
     /// Registers a community source with unverified editorial trust. Official status cannot be
     /// asserted by repository metadata; the bundled baseline remains application-controlled.
