@@ -94,7 +94,7 @@ A future repository client must:
 - Avoid telemetry and never upload local device inventory or package data.
 - Expose the exact source, version, digest, signer key ID, expiry, and review state to the local operator.
 
-No network client is included in the current implementation.
+A bounded HTTPS repository client is now included. It is configured with one HTTPS base origin, disables redirects, applies connection/total timeouts, rejects traversal/absolute endpoint paths, and streams snapshot and payload responses under strict size limits. Root-signed snapshots are passed to `SignedKnowledgeService` for signature, sequence, and freshness validation. Payload downloads are checked against the expected SHA-256 and staged in the content-addressed cache; successful staging does not mean signature verification or activation. Signed repository index discovery, ETag/conditional refresh, retry/backoff, and automatic scheduling remain unimplemented.
 
 ## 7. Local trust database
 

@@ -1,0 +1,216 @@
+//! HTTPS-only, bounded transport for signed knowledge repository metadata and payloads.
+//! Network bytes remain untrusted until the caller verifies signatures and policy.
+use std::{path::Path, time::Duration};
+use clean_your_phone_trust_store::{RevocationSnapshotStatus, TrustStoreError};
+use reqwest::{redirect::Policy, Client, StatusCode, Url};
+use sha2::{Digest, Sha256};
+use thiserror::Error;
+use crate::signed_knowledge::SignedKnowledgeService;
+use crate::signed_knowledge::repository_cache::{stage_payload, StagedKnowledgePayload, RepositoryCacheError, MAX_KNOWLEDGE_PAYLOAD_BYTES};
+use clean_your_phone_knowledge::SignedSourceRevocationSnapshot;
+
+const MAX_SNAPSHOT_BYTES: usize = 2 * 1024 * 1024;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
+
+#[derive(Debug, Error)]
+pub enum RepositoryClientError {
+    #[error("invalid repository base URL or endpoint path")]
+    InvalidUrl,
+    #[error("HTTPS client construction failed: {0}")]
+    Client(#[from] reqwest::Error),
+    #[error("repository returned HTTP status {0}")]
+    HttpStatus(StatusCode),
+    #[error("repository response exceeded the configured size limit")]
+    ResponseTooLarge,
+    #[error("repository response omitted or misreported content length")]
+    InvalidContentLength,
+    #[error("payload SHA-256 does not match the signed descriptor")]
+    DigestMismatch,
+    #[error("expected SHA-256 must be 64 lowercase hexadecimal characters")]
+    InvalidDigest,
+    #[error("repository response was empty")]
+    EmptyResponse,
+    #[error("repository response JSON is invalid: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("cache staging failed: {0}")]
+    Cache(#[from] RepositoryCacheError),
+    #[error("signed revocation snapshot was rejected: {0}")]
+    Trust(#[from] TrustStoreError),
+}
+
+#[derive(Clone)]
+pub struct KnowledgeRepositoryClient {
+    base_url: Url,
+    http: Client,
+}
+
+impl KnowledgeRepositoryClient {
+    /// Configure one HTTPS origin. Redirects are disabled; credentials, query, and fragments
+    /// are rejected. The base path is retained as a fixed repository prefix.
+    pub fn new(base_url: &str) -> Result<Self, RepositoryClientError> {
+        let parsed = Url::parse(base_url).map_err(|_| RepositoryClientError::InvalidUrl)?;
+        if parsed.scheme() != "https"
+            || parsed.host_str().is_none()
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+            || parsed.query().is_some()
+            || parsed.fragment().is_some()
+            || parsed.cannot_be_a_base()
+        {
+            return Err(RepositoryClientError::InvalidUrl);
+        }
+        let mut base_url = parsed;
+        if !base_url.path().ends_with('/') {
+            let path = format!("{}/", base_url.path());
+            base_url.set_path(&path);
+        }
+        let http = Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(REQUEST_TIMEOUT)
+            .redirect(Policy::none())
+            .https_only(true)
+            .build()?;
+        Ok(Self { base_url, http })
+    }
+
+    /// Fetch and atomically apply a root-signed revocation snapshot.
+    /// A failed fetch, parse, signature, sequence, or freshness check returns an error.
+    pub async fn refresh_revocations(
+        &self,
+        service: &SignedKnowledgeService,
+        relative_path: &str,
+        now_unix: u64,
+    ) -> Result<RevocationSnapshotStatus, RepositoryClientError> {
+        let bytes = self.fetch_bounded(relative_path, MAX_SNAPSHOT_BYTES).await?;
+        let snapshot: SignedSourceRevocationSnapshot = serde_json::from_slice(&bytes)?;
+        Ok(service.apply_revocation_snapshot(&snapshot, now_unix)?)
+    }
+
+    /// Fetch exact payload bytes and stage them only after checking the signed descriptor digest.
+    /// The returned item is staged, not verified or activated.
+    pub async fn fetch_payload_to_cache(
+        &self,
+        relative_path: &str,
+        expected_sha256: &str,
+        cache_root: impl AsRef<Path>,
+    ) -> Result<StagedKnowledgePayload, RepositoryClientError> {
+        validate_sha256(expected_sha256)?;
+        let bytes = self.fetch_bounded(relative_path, MAX_KNOWLEDGE_PAYLOAD_BYTES).await?;
+        let actual = sha256_hex(&bytes);
+        if actual != expected_sha256 {
+            return Err(RepositoryClientError::DigestMismatch);
+        }
+        Ok(stage_payload(cache_root, &bytes, expected_sha256)?)
+    }
+
+    async fn fetch_bounded(&self, relative_path: &str, limit: usize) -> Result<Vec<u8>, RepositoryClientError> {
+        let url = self.endpoint(relative_path)?;
+        let response = self.http.get(url).send().await?;
+        if response.status().is_redirection() {
+            return Err(RepositoryClientError::HttpStatus(response.status()));
+        }
+        if !response.status().is_success() {
+            return Err(RepositoryClientError::HttpStatus(response.status()));
+        }
+        if let Some(length) = response.content_length() {
+            if length == 0 {
+                return Err(RepositoryClientError::EmptyResponse);
+            }
+            if length > limit as u64 {
+                return Err(RepositoryClientError::ResponseTooLarge);
+            }
+        }
+        let mut response = response;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            if chunk.is_empty() {
+                continue;
+            }
+            if bytes.len().saturating_add(chunk.len()) > limit {
+                return Err(RepositoryClientError::ResponseTooLarge);
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        if bytes.is_empty() {
+            return Err(RepositoryClientError::EmptyResponse);
+        }
+        Ok(bytes)
+    }
+
+    fn endpoint(&self, relative_path: &str) -> Result<Url, RepositoryClientError> {
+        if relative_path.is_empty()
+            || relative_path.starts_with('/')
+            || relative_path.contains('\\')
+            || relative_path.contains('?')
+            || relative_path.contains('#')
+        {
+            return Err(RepositoryClientError::InvalidUrl);
+        }
+        let mut url = self.base_url.clone();
+        {
+            let mut segments = url.path_segments_mut().map_err(|_| RepositoryClientError::InvalidUrl)?;
+            segments.pop_if_empty();
+            for segment in relative_path.split('/') {
+                if segment.is_empty()
+                    || segment == "."
+                    || segment == ".."
+                    || !segment.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+                {
+                    return Err(RepositoryClientError::InvalidUrl);
+                }
+                segments.push(segment);
+            }
+        }
+        if url.scheme() != "https" || url.host_str() != self.base_url.host_str() || url.port_or_known_default() != self.base_url.port_or_known_default() {
+            return Err(RepositoryClientError::InvalidUrl);
+        }
+        Ok(url)
+    }
+}
+
+fn validate_sha256(value: &str) -> Result<(), RepositoryClientError> {
+    if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        return Err(RepositoryClientError::InvalidDigest);
+    }
+    Ok(())
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut output = String::with_capacity(64);
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(output, "{byte:02x}");
+    }
+    output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_only_https_repository_origins_without_credentials_or_query() {
+        assert!(KnowledgeRepositoryClient::new("https://updates.example.org/clean/").is_ok());
+        assert!(matches!(KnowledgeRepositoryClient::new("http://updates.example.org/"), Err(RepositoryClientError::InvalidUrl)));
+        assert!(matches!(KnowledgeRepositoryClient::new("https://user:pass@updates.example.org/"), Err(RepositoryClientError::InvalidUrl)));
+        assert!(matches!(KnowledgeRepositoryClient::new("https://updates.example.org/?token=x"), Err(RepositoryClientError::InvalidUrl)));
+    }
+
+    #[test]
+    fn endpoint_rejects_traversal_absolute_paths_and_url_components() {
+        let client = KnowledgeRepositoryClient::new("https://updates.example.org/base/").unwrap();
+        assert!(client.endpoint("v1/revocations/snapshot.json").is_ok());
+        for path in ["../secret", "/outside", "v1/../secret", "https://evil.example/x", "v1/file.json?x=1", "v1\\file"] {
+            assert!(matches!(client.endpoint(path), Err(RepositoryClientError::InvalidUrl)), "accepted {path}");
+        }
+    }
+
+    #[test]
+    fn sha256_descriptor_is_strict_lowercase_hex() {
+        assert!(validate_sha256(&"a".repeat(64)).is_ok());
+        assert!(validate_sha256(&"A".repeat(64)).is_err());
+        assert!(validate_sha256(&"g".repeat(64)).is_err());
+    }
+}
