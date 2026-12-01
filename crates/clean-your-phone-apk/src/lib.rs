@@ -68,7 +68,7 @@ pub fn parse_badging(input: &str) -> Result<ApkMetadata, ApkParseError> {
             metadata.launchable_activity = parse_quoted_fields(line).get("name").cloned();
         } else if line.starts_with("uses-permission:") || line.starts_with("uses-permission-sdk-23:") {
             if let Some(name) = parse_quoted_fields(line).get("name") {
-                if name.len() <= 256 && name.starts_with("android.permission.") {
+                if name.len() <= 256 && is_valid_package_name(name) {
                     permissions.insert(name.clone());
                 }
             }
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn ignores_unknown_lines_and_unsupported_permission_records() {
         let parsed = parse_badging("package: name='org.example.app'\nunknown-record: value\nuses-permission: name='com.vendor.permission'\n").unwrap();
-        assert!(parsed.requested_permissions.is_empty());
+        assert_eq!(parsed.requested_permissions, vec!["com.vendor.permission"]);
     }
 }
 
