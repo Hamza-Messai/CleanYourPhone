@@ -75,7 +75,7 @@ pub fn parse_component_inventory(input: &str) -> Result<ApkComponentInventory, A
         let start = line.find(attribute)? + attribute.len();
         let rest = &line[start..];
         let marker = rest.find("=(type 0x12)")?;
-        let value = rest[marker + 11..].trim();
+        let value = rest[marker + "=(type 0x12)".len()..].trim();
         match value.split_whitespace().next()? {
             "0xffffffff" | "0x00000001" | "0x1" => Some(true),
             "0x00000000" | "0x0" => Some(false),
