@@ -1,0 +1,12 @@
+[package]
+name = "clean-your-phone-apk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Local read-only Android APK metadata inspection."
+
+[dependencies]
+serde.workspace = true
+
+[lints]
+workspace = true
