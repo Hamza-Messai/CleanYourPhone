@@ -244,7 +244,7 @@ impl KnowledgeRepositoryClient {
 
 fn validate_etag(value: &str) -> Result<HeaderValue, RepositoryClientError> {
     if value.is_empty() || value.len() > MAX_ETAG_BYTES
-        || value.bytes().any(|byte| byte == b'\\r' || byte == b'\\n')
+        || value.bytes().any(|byte| byte == b'\r' || byte == b'\n')
     {
         return Err(RepositoryClientError::InvalidEtag);
     }
@@ -276,7 +276,7 @@ mod tests {
     fn etag_validator_rejects_empty_oversized_and_header_injection_values() {
         assert!(validate_etag("\"revision-1\"").is_ok());
         assert!(validate_etag("").is_err());
-        assert!(validate_etag("bad\\r\\nIf-None-Match: *").is_err());
+        assert!(validate_etag("bad\r\nIf-None-Match: *").is_err());
         assert!(validate_etag(&"x".repeat(MAX_ETAG_BYTES + 1)).is_err());
     }
 
