@@ -13,6 +13,7 @@ use crate::{parse_pack, KnowledgePack, TrustLevel, ValidationStatus};
 const MANIFEST_DOMAIN: &[u8] = b"CleanYourPhone knowledge manifest v1\0";
 const ROTATION_DOMAIN: &[u8] = b"CleanYourPhone release-key rotation v1\0";
 const REVOCATION_DOMAIN: &[u8] = b"CleanYourPhone key revocation v1\0";
+const SOURCE_REVOCATION_DOMAIN: &[u8] = b"CleanYourPhone source revocation v1\0";
 const MAX_PACK_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Error, Clone, Eq, PartialEq)]
@@ -37,6 +38,7 @@ pub enum SignatureError {
     #[error("key rotation statement is invalid")] InvalidRotation,
     #[error("key revocation statement is invalid")] InvalidRevocation,
     #[error("the final active root key cannot be revoked")] LastRootKey,
+    #[error("source revocation statement is invalid")] InvalidSourceRevocation,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -114,6 +116,13 @@ impl Keyring {
         let mut next = self.clone();
         next.keys.insert(statement.new_key.key_id.clone(), statement.new_key.clone());
         Ok(next)
+    }
+
+    /// Verifies a root-signed source revocation statement without changing key state.
+    pub fn verify_source_revocation(&self, statement: &SourceRevocationStatement) -> Result<(), SignatureError> {
+        let message = statement.signing_bytes()?;
+        self.verify(&statement.root_key_id, KeyRole::Root, statement.effective_sequence, &message, &statement.signature_hex)
+            .map_err(|_| SignatureError::InvalidSourceRevocation)
     }
 
     /// Applies a root-authorized key revocation. The effective sequence is inclusive.
@@ -263,6 +272,35 @@ impl KeyRevocationStatement {
         let mut out = REVOCATION_DOMAIN.to_vec();
         put_field(&mut out, &self.root_key_id)?;
         put_field(&mut out, &self.revoked_key_id)?;
+        out.extend_from_slice(&self.effective_sequence.to_be_bytes());
+        out.extend_from_slice(&self.issued_at_unix.to_be_bytes());
+        put_field(&mut out, &self.reason)?;
+        Ok(out)
+    }
+}
+
+/// Root-authorized revocation of a knowledge source from an inclusive sequence onward.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct SourceRevocationStatement {
+    pub root_key_id: String,
+    pub source_id: String,
+    pub effective_sequence: u64,
+    pub issued_at_unix: u64,
+    pub reason: String,
+    pub signature_hex: String,
+}
+
+impl SourceRevocationStatement {
+    pub fn signing_bytes(&self) -> Result<Vec<u8>, SignatureError> {
+        if !valid_key_id(&self.root_key_id) || !valid_slug(&self.source_id)
+            || self.effective_sequence == 0 || self.issued_at_unix == 0
+            || self.reason.trim().is_empty() || self.reason.len() > 256
+            || self.reason.chars().any(char::is_control) {
+            return Err(SignatureError::InvalidSourceRevocation);
+        }
+        let mut out = SOURCE_REVOCATION_DOMAIN.to_vec();
+        put_field(&mut out, &self.root_key_id)?;
+        put_field(&mut out, &self.source_id)?;
         out.extend_from_slice(&self.effective_sequence.to_be_bytes());
         out.extend_from_slice(&self.issued_at_unix.to_be_bytes());
         put_field(&mut out, &self.reason)?;
