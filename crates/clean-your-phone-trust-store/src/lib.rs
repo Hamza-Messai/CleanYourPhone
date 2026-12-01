@@ -87,7 +87,7 @@ pub struct CachedRepositoryResponse {
 }
 
 
-# [derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KnowledgeReviewDecision { Approved, Rejected }
 impl KnowledgeReviewDecision {
     fn as_str(self)->&'static str { match self {Self::Approved=>"approved",Self::Rejected=>"rejected"} }
