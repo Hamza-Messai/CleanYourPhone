@@ -44,6 +44,8 @@ pub struct PlanApprovalRecord {
 pub enum ApprovalError {
     #[error("approval identifier is invalid")]
     InvalidApprovalId,
+    #[error("cleanup plan identifier is invalid")]
+    InvalidPlanId,
     #[error("cleanup plan is empty, executable, or not approval-gated")]
     InvalidPlan,
     #[error("approval expiry must be later than its approval time")]
@@ -120,13 +122,11 @@ impl PlanApprovalService {
         expires_at_unix_ms: u64,
     ) -> Result<PlanApprovalRecord, ApprovalError> {
         let approval_id = approval_id.into();
-        if approval_id.is_empty()
-            || approval_id.len() > 128
-            || !approval_id.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')
-            })
-        {
+        if !is_valid_identifier(&approval_id) {
             return Err(ApprovalError::InvalidApprovalId);
+        }
+        if !is_valid_identifier(&plan.plan_id) {
+            return Err(ApprovalError::InvalidPlanId);
         }
         if expires_at_unix_ms <= approved_at_unix_ms {
             return Err(ApprovalError::InvalidExpiry);
@@ -224,6 +224,14 @@ impl PlanApprovalService {
     }
 }
 
+fn is_valid_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
 /// SHA-256 over the complete Serde representation, including plan identity and all item evidence.
 pub fn plan_digest(plan: &CleanupPlan) -> Result<String, ApprovalError> {
     let bytes = serde_json::to_vec(plan).map_err(|_| ApprovalError::PlanSerialization)?;
@@ -293,6 +301,40 @@ mod tests {
         assert_eq!(
             service.validate("approval-1", &plan, &other_device, 300),
             Err(ApprovalError::DeviceMismatch)
+        );
+    }
+
+    #[test]
+    fn malformed_cleanup_plan_identifiers_are_rejected() {
+        let service = PlanApprovalService::default();
+        for (index, invalid_id) in [
+            "",
+            "   ",
+            "plan id",
+            "plan/../other",
+            "plan\nsecond-line",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut invalid_plan = plan();
+            invalid_plan.plan_id = invalid_id.to_owned();
+            assert_eq!(
+                service.approve(
+                    &invalid_plan,
+                    format!("approval-plan-id-{index}"),
+                    200,
+                    500
+                ),
+                Err(ApprovalError::InvalidPlanId)
+            );
+        }
+
+        let mut oversized = plan();
+        oversized.plan_id = "p".repeat(129);
+        assert_eq!(
+            service.approve(&oversized, "approval-oversized-plan-id", 200, 500),
+            Err(ApprovalError::InvalidPlanId)
         );
     }
 
