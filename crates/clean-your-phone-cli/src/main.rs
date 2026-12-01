@@ -54,6 +54,7 @@ enum Commands {
         package: String,
     },
     /// Inspect package-scoped AppOps modes without changing them.
+    #[command(name = "appops")]
     AppOps {
         #[arg(long, value_name = "SERIAL")]
         serial: String,
