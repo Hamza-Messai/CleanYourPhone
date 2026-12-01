@@ -79,6 +79,10 @@ Updated: 2026-12-01
 - Knowledge repository networking, signature verification/key management, source activation/update UI, or community pack import command.
 - GUI.
 
+## Preflight and audit regression coverage
+
+The current test suite includes additional negative-path fixtures for read-only preflight: missing target package, duplicate inventory entries, an unauthorized/not-ready device state, approval expiry at the exact boundary, and plan changes between capture and revalidation. Audit-log tests also cover sequence ordering across cloned handles and confirm that serialized preflight events expose only declared count/outcome fields rather than package, serial, or challenge identifiers. These tests are source additions; they have not been executed in the authoring environment.
+
 ## Verification
 
 - Rust/Cargo tooling was unavailable in the authoring environment; `cargo fmt`, Clippy, and tests were not run.
