@@ -6,10 +6,10 @@
 use std::sync::Arc;
 
 use clean_your_phone_knowledge::{
-    KeyRevocationStatement, KeyRotationStatement, RootRotationStatement, SignedKnowledgePack,
+    KeyRevocationStatement, KeyRotationStatement, KnowledgePack, KnowledgeSource, RootRotationStatement, SignedKnowledgePack,
     SignedSourceRevocationSnapshot, SignedKnowledgeRepositoryIndex, SourceRevocationStatement, VerifiedKnowledgePack,
 };
-use clean_your_phone_trust_store::{CachedRepositoryResponse, RepositoryIndexStatus, RepositoryRefreshAttempt, RepositoryRefreshKind, RevocationSnapshotStatus, SqliteTrustStore, TrustStoreError};
+use clean_your_phone_trust_store::{CachedRepositoryResponse, KnowledgeReviewDecision, RepositoryIndexStatus, RepositoryRefreshAttempt, RepositoryRefreshKind, RevocationSnapshotStatus, SqliteTrustStore, TrustStoreError};
 
 #[derive(Clone)]
 pub struct SignedKnowledgeService {
@@ -76,6 +76,45 @@ impl SignedKnowledgeService {
         client_version: &str,
     ) -> Result<VerifiedKnowledgePack, TrustStoreError> {
         self.store.verify_and_accept(signed, payload, now_unix, client_version)
+    }
+
+
+    /// Registers a community source with unverified editorial trust. Official status cannot be
+    /// asserted by repository metadata; the bundled baseline remains application-controlled.
+    pub fn register_community_source(&self, source:&KnowledgeSource, now_unix:u64)->Result<(),TrustStoreError>{
+        self.store.register_community_source(source,now_unix)
+    }
+
+    pub fn set_community_source_enabled(&self,source_id:&str,enabled:bool,now_unix:u64)->Result<(),TrustStoreError>{
+        self.store.set_community_source_enabled(source_id,enabled,now_unix)
+    }
+
+    /// Signature-verifies and stores a community pack as pending review. This operation does
+    /// not mark it reviewed or active.
+    pub fn verify_and_store_community_pack(&self,signed:&SignedKnowledgePack,payload:&[u8],now_unix:u64,client_version:&str)->Result<VerifiedKnowledgePack,TrustStoreError>{
+        self.store.verify_and_store_community_pack(signed,payload,now_unix,client_version)
+    }
+
+    pub fn review_community_pack(&self,source_id:&str,pack_id:&str,pack_version:&str,payload_sha256:&str,decision:KnowledgeReviewDecision,notes:Option<&str>,reviewer_label:Option<&str>,now_unix:u64)->Result<(),TrustStoreError>{
+        self.store.review_community_pack(source_id,pack_id,pack_version,payload_sha256,decision,notes,reviewer_label,now_unix)
+    }
+
+    pub fn activate_community_pack(&self,source_id:&str,pack_id:&str,pack_version:&str,payload_sha256:&str,now_unix:u64,client_version:&str)->Result<(),TrustStoreError>{
+        self.store.activate_community_pack(source_id,pack_id,pack_version,payload_sha256,now_unix,client_version)
+    }
+
+    pub fn deactivate_community_pack(&self,source_id:&str,pack_id:&str,now_unix:u64)->Result<bool,TrustStoreError>{
+        self.store.deactivate_community_pack(source_id,pack_id,now_unix)
+    }
+
+    pub fn rollback_community_pack(&self,source_id:&str,pack_id:&str,now_unix:u64,client_version:&str)->Result<(),TrustStoreError>{
+        self.store.rollback_community_pack(source_id,pack_id,now_unix,client_version)
+    }
+
+    /// Returns only the currently active, reviewed community packs. Any stale snapshot,
+    /// expired pack, disabled/revoked source, or signature failure blocks the entire set.
+    pub fn active_community_packs(&self,now_unix:u64,client_version:&str)->Result<Vec<KnowledgePack>,TrustStoreError>{
+        self.store.active_community_packs(now_unix,client_version)
     }
 
     /// Applies an offline root-authorized root-key rotation and persists its signed lineage.
