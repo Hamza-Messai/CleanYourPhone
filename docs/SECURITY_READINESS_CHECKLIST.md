@@ -368,7 +368,7 @@ Do not merge a later-stage PR merely because it compiles. Each gate requires its
 - [x] Refresh revocations before indexes; fail the refresh operation on either failure and keep activation blocked.
 - [x] Apply root rotations before revocation snapshots and the signed repository index on each coordinator invocation.
 - [x] Provide explicit CLI and MCP entrypoints with operator-supplied repository configuration; ordinary startup remains offline.
-- [x] Add a per-user platform default trust database path and restrictive Unix directory/file permissions; reject symlink database targets. Windows uses APPDATA inherited ACLs, not programmatically verified.
+- [x] Add a per-user platform default trust database path and restrictive Unix permissions for the app-managed directory/file; reject symlink database targets/parent directories. Custom parent permissions are not changed. Windows uses APPDATA inherited ACLs, not programmatically verified.
 - [x] Add opt-in, fail-closed MCP startup refresh (CLEANYOURPHONE_REFRESH_ON_STARTUP=1); CLI remains explicit. No background or OS resume scheduler.
 - [x] Persist independent retry state and capped exponential backoff; return an explicit fail-closed deferral while a retry is not yet due.
 - [x] Define and implement continuity-preserving root rotation with an ordered signed statement log and production-open lineage replay.
