@@ -110,6 +110,11 @@ impl SignedKnowledgeService {
         self.store.require_fresh_revocation_snapshot(now_unix)
     }
 
+    /// Reads the persisted signed revocation snapshot checkpoint without changing freshness state.
+    pub fn revocation_snapshot_status(&self) -> Result<Option<RevocationSnapshotStatus>, TrustStoreError> {
+        self.store.revocation_snapshot_status()
+    }
+
     pub fn accepted_sequence(&self, source_id: &str) -> Result<Option<u64>, TrustStoreError> {
         self.store.highest_accepted_sequence(source_id)
     }
