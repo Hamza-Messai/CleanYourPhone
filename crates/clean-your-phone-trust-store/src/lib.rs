@@ -2,11 +2,11 @@
 //! Stores public keys and revocation digests only; no private key material or network/device I/O.
 
 use std::{path::Path, sync::Mutex};
-use clean_your_phone_knowledge::{verify_signed_pack, KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, PinnedKey, SignatureError, SignedKnowledgePack, SignedPackManifest, SignedSourceRevocationSnapshot, SignedKnowledgeRepositoryIndex, SourceRevocationStatement, VerifiedKnowledgePack};
+use clean_your_phone_knowledge::{verify_signed_pack, KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, PinnedKey, RootRotationStatement, SignatureError, SignedKnowledgePack, SignedPackManifest, SignedSourceRevocationSnapshot, SignedKnowledgeRepositoryIndex, SourceRevocationStatement, VerifiedKnowledgePack};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use thiserror::Error;
 
-const SCHEMA: i64 = 7;
+const SCHEMA: i64 = 8;
 const MAX_CACHED_REPOSITORY_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_CACHED_ETAG_BYTES: usize = 1024;
 
@@ -15,7 +15,7 @@ pub enum TrustStoreError {
     #[error("SQLite error: {0}")] Database(#[from] rusqlite::Error),
     #[error("trust store lock is poisoned")] LockPoisoned,
     #[error("invalid initial root key set: {0}")] InvalidRoots(String),
-    #[error("production trust database does not contain the compiled active root set")] ProductionRootMismatch,
+    #[error("production trust database root lineage does not match the compiled root and signed rotations")] ProductionRootMismatch,
     #[error("signature verification error: {0}")] Verification(#[from] SignatureError),
     #[error("unsupported trust store schema: {0}")] UnsupportedSchema(i64),
     #[error("persisted trust state is invalid")] InvalidState,
@@ -80,15 +80,14 @@ pub struct CachedRepositoryResponse {
 pub struct SqliteTrustStore { connection: Mutex<Connection> }
 
 fn contains_exact_active_roots(persisted: &[PinnedKey], expected: &[PinnedKey]) -> bool {
-    !expected.is_empty() && expected.iter().all(|wanted| {
-        persisted.iter().any(|actual| {
+    !expected.is_empty()
+        && expected.iter().all(|wanted| persisted.iter().any(|actual| {
             actual.key_id == wanted.key_id
                 && actual.public_key_hex == wanted.public_key_hex
                 && actual.role == KeyRole::Root
                 && actual.valid_from_sequence == wanted.valid_from_sequence
-                && actual.revoked_at_sequence.is_none()
-        })
-    })
+        }))
+        && persisted.iter().any(|key| key.role == KeyRole::Root && key.revoked_at_sequence.is_none())
 }
 
 impl SqliteTrustStore {
@@ -104,12 +103,13 @@ impl SqliteTrustStore {
 
     /// Opens the trust store using the compiled, fingerprint-checked production root bundle.
     /// Existing databases are never rewritten: they must already contain every compiled
-    /// production root as an active, byte-for-byte matching root or opening fails closed.
+    /// production root as a byte-for-byte matching root in the signed rotation lineage, with at least one active successor root, or opening fails closed.
     pub fn open_production(path: impl AsRef<Path>) -> Result<Self, TrustStoreError> {
         let expected = clean_your_phone_knowledge::production_root_keys()?;
         let store = Self::open(path, expected.clone())?;
         let persisted = store.public_keys()?;
-        if !contains_exact_active_roots(&persisted, &expected) {
+        if !contains_exact_active_roots(&persisted, &expected)
+            || store.verify_root_rotation_lineage(&expected).is_err() {
             return Err(TrustStoreError::ProductionRootMismatch);
         }
         Ok(store)
@@ -210,6 +210,16 @@ impl SqliteTrustStore {
                     )?;
                     version = 7;
                 }
+                if version == 7 {
+                    db.execute_batch(
+                        "CREATE TABLE IF NOT EXISTS root_rotation_log(
+                           effective_sequence INTEGER PRIMARY KEY CHECK(effective_sequence > 0),
+                           statement_json TEXT NOT NULL,
+                           statement_sha256 TEXT NOT NULL);
+                         UPDATE trust_meta SET v='8' WHERE k='schema';"
+                    )?;
+                    version = 8;
+                }
                 if version != SCHEMA { return Err(TrustStoreError::UnsupportedSchema(version)); }
             }
             None => {
@@ -252,7 +262,11 @@ impl SqliteTrustStore {
                        kind TEXT PRIMARY KEY CHECK(kind IN ('revocations','index')),
                        consecutive_failures INTEGER NOT NULL CHECK(consecutive_failures > 0),
                        last_attempt_at INTEGER NOT NULL CHECK(last_attempt_at > 0),
-                       next_attempt_at INTEGER NOT NULL CHECK(next_attempt_at >= last_attempt_at));"
+                       next_attempt_at INTEGER NOT NULL CHECK(next_attempt_at >= last_attempt_at));
+                     CREATE TABLE root_rotation_log(
+                       effective_sequence INTEGER PRIMARY KEY CHECK(effective_sequence > 0),
+                       statement_json TEXT NOT NULL,
+                       statement_sha256 TEXT NOT NULL);"
                 )?;
                 tx.commit()?;
             }
@@ -260,6 +274,75 @@ impl SqliteTrustStore {
         let store = Self { connection: Mutex::new(db) };
         store.load_keyring()?;
         Ok(store)
+    }
+
+    /// Applies a root-authorized root rotation and records its signed statement atomically.
+    pub fn apply_root_rotation(&self, statement: &RootRotationStatement) -> Result<(), TrustStoreError> {
+        let mut db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current = load_keyring(&tx)?;
+        let updated = current.apply_root_rotation(statement)?;
+        let previous: Option<i64> = tx.query_row(
+            "SELECT MAX(effective_sequence) FROM root_rotation_log", [],
+            |row| row.get(0),
+        )?;
+        if previous.is_some_and(|sequence| {
+            u64::try_from(sequence).map_or(true, |value| statement.effective_sequence <= value)
+        }) {
+            return Err(TrustStoreError::InvalidState);
+        }
+        let old = current.keys().find(|key| key.key_id == statement.old_root_key_id)
+            .ok_or(TrustStoreError::InvalidState)?;
+        let changed = tx.execute(
+            "UPDATE signing_keys SET revoked_at=?1 WHERE key_id=?2 AND role='root' AND revoked_at IS NULL",
+            params![to_i64(statement.effective_sequence)?, old.key_id],
+        )?;
+        if changed != 1 { return Err(TrustStoreError::InvalidState); }
+        let new_root = updated.keys().find(|key| key.key_id == statement.new_root.key_id)
+            .ok_or(TrustStoreError::InvalidState)?;
+        insert_key(&tx, new_root)?;
+        let json = serde_json::to_string(statement).map_err(|_| TrustStoreError::InvalidState)?;
+        let digest = sha256(&statement.signing_bytes()?);
+        tx.execute(
+            "INSERT INTO root_rotation_log(effective_sequence,statement_json,statement_sha256) VALUES(?1,?2,?3)",
+            params![to_i64(statement.effective_sequence)?, json, digest],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Replays the signed root-rotation chain from compiled roots and compares the result
+    /// with persisted root rows. This prevents an unrecorded database root from becoming trusted.
+    fn verify_root_rotation_lineage(&self, compiled_roots: &[PinnedKey]) -> Result<(), TrustStoreError> {
+        let mut ring = Keyring::new(compiled_roots.to_vec())?;
+        let db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let mut query = db.prepare(
+            "SELECT effective_sequence,statement_json,statement_sha256 FROM root_rotation_log ORDER BY effective_sequence"
+        )?;
+        let rows = query.query_map([], |row| Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+        )))?;
+        let mut previous = 0_u64;
+        for row in rows {
+            let (effective, json, digest) = row?;
+            let statement: RootRotationStatement =
+                serde_json::from_str(&json).map_err(|_| TrustStoreError::InvalidState)?;
+            let effective = to_u64(effective)?;
+            if effective <= previous || statement.effective_sequence != effective
+                || sha256(&statement.signing_bytes()?) != digest {
+                return Err(TrustStoreError::InvalidState);
+            }
+            ring = ring.apply_root_rotation(&statement)?;
+            previous = effective;
+        }
+        let mut expected: Vec<_> = ring.keys().filter(|key| key.role == KeyRole::Root).cloned().collect();
+        let mut actual: Vec<_> = read_keys(&db)?.into_iter().filter(|key| key.role == KeyRole::Root).collect();
+        expected.sort_by(|a, b| a.key_id.cmp(&b.key_id));
+        actual.sort_by(|a, b| a.key_id.cmp(&b.key_id));
+        if expected != actual { return Err(TrustStoreError::InvalidState); }
+        Ok(())
     }
 
     /// Verifies a root-signed repository index and durably advances its anti-rollback
