@@ -731,7 +731,8 @@ mod tests {
         assert_eq!(truncate("short", 10), "short");
     }
 
-    #[test]\n    fn doctor_report_explicitly_states_no_device_mutations() {
+    #[test]
+    fn doctor_report_explicitly_states_no_device_mutations() {
         let report = DoctorReport {
             adb_version: "Android Debug Bridge version 1.0.41".to_owned(),
             device_operations_performed: false,
