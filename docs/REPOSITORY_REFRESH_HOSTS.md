@@ -2,7 +2,7 @@
 
 ## Scope
 
-The shared application crate exposes `refresh_production_repository` as a host entrypoint. It uses the compiled production root bundle and durable SQLite trust store. The default database path is under the current user's platform data directory; Unix directory/file permissions are restricted to 0700/0600 and symlink database targets are rejected. Windows uses APPDATA and inherited ACLs, which this implementation does not inspect or rewrite. Custom paths remain operator-selected.
+The shared application crate exposes `refresh_production_repository` as a host entrypoint. It uses the compiled production root bundle and durable SQLite trust store. The default database path is under the current user's platform data directory; the app-managed Unix trust directory/file are restricted to 0700/0600 and symlink database targets/parent directories are rejected. Windows uses APPDATA and inherited ACLs, which this implementation does not inspect or rewrite. For a custom path, the Unix database file is mode 0600 but its parent permissions are not changed; operators must choose a private parent.
 
 ## CLI
 
@@ -14,7 +14,7 @@ cargo run -p clean-your-phone -- repository-refresh \
   --repository-url https://repo.example.org/
 ```
 
-The trust database parent directory is created as needed and prepared with restrictive permissions where supported. An explicit custom path is accepted; the repository origin must pass HTTPS-only client validation.
+The trust database parent directory is created as needed. The app-managed default directory receives restrictive Unix permissions; custom parent permissions are not changed. The repository origin must pass HTTPS-only client validation.
 
 Optional relative endpoint arguments:
 
@@ -48,5 +48,5 @@ Every explicit refresh applies root rotations first, then refreshes signed revoc
 - No private signing key is read, requested, or stored.
 - No knowledge payload is activated and no Android device command is executed.
 - CLI refresh remains an explicit command. MCP startup refresh is opt-in and fail-closed; there is no background daemon or OS resume scheduler.
-- Unix default storage permissions are restricted; Windows relies on inherited APPDATA ACLs without validation. OS key-store integration, authenticated backup, tamper-evident audit, and automated lost-root recovery remain outstanding. See `docs/ROOT_RECOVERY_POLICY.md`.
+- Unix default storage permissions are restricted; custom parent directories are not chmodded. Windows relies on inherited APPDATA ACLs without validation. OS key-store integration, authenticated backup, tamper-evident audit, and automated lost-root recovery remain outstanding. See `docs/ROOT_RECOVERY_POLICY.md`.
 - The shared runtime creates/prepares the configured database parent and restricts Unix permissions. It does not verify Windows ACLs or protect a custom path's ancestors against every possible filesystem race.
