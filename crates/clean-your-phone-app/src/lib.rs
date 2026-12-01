@@ -372,3 +372,4 @@ pub mod session;
 pub mod trust;
 pub mod approval_flow;
 pub mod preflight;
+pub mod pre_execution_guard;
