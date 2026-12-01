@@ -155,7 +155,8 @@ impl Keyring {
             || statement.new_root.role != KeyRole::Root
             || statement.new_root.revoked_at_sequence.is_some()
             || statement.new_root.valid_from_sequence != statement.effective_sequence
-            || self.keys.contains_key(&statement.new_root.key_id) {
+            || self.keys.contains_key(&statement.new_root.key_id)
+            || self.keys.values().any(|key| key.public_key_hex == statement.new_root.public_key_hex) {
             return Err(SignatureError::InvalidRootRotation);
         }
         statement.new_root.public_key().map_err(|_| SignatureError::InvalidRootRotation)?;
