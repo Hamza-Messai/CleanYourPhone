@@ -27,7 +27,7 @@ impl Render for DesktopShell {
             .child(Label::new("Desktop workspace"))
             .child(Label::new(SHELL_NOTICE))
             .child(Label::new(
-                "The trusted review component is available to application-owned wiring.                  Authentication, approval, and execution are not connected.",
+                "The trusted review component is available to application-owned wiring. Authentication, approval, and execution are not connected.",
             ))
     }
 }

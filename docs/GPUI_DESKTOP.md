@@ -14,7 +14,7 @@ CleanYourPhone uses [GPUI Kit](https://gpui-kit.com/) as its cross-platform Rust
 - `gpui-shell` and its JavaScript extension runtime are intentionally excluded.
 - GPUI Fast is not enabled until the default backend is validated and benchmarked.
 
-The v0.12.0 release is a minor release with breaking changes from v0.11.0. The exact version pin prevents an unreviewed minor update from changing the desktop API.
+The v0.12.0 release is a minor release with breaking changes from v0.11.0. The exact version pin prevents an unreviewed GPUI Kit release from changing the direct desktop API. It does not lock transitive dependencies. This repository does not currently track a `Cargo.lock`; generate and commit one after resolving the desktop dependency graph on a supported build host, before relying on reproducible desktop builds.
 
 ## Workspace boundaries
 
