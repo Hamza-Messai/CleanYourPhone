@@ -333,6 +333,48 @@ impl SourceRevocationStatement {
     }
 }
 
+/// Root-signed, monotonically sequenced snapshot of source revocations.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignedSourceRevocationSnapshot {
+    pub root_key_id: String,
+    pub sequence: u64,
+    pub issued_at_unix: u64,
+    pub expires_at_unix: u64,
+    pub statements: Vec<SourceRevocationStatement>,
+    pub signature_hex: String,
+}
+
+impl SignedSourceRevocationSnapshot {
+    /// Canonical bytes bind the ordered statement contents and their individual signatures.
+    pub fn signing_bytes(&self) -> Result<Vec<u8>, SignatureError> {
+        if !valid_key_id(&self.root_key_id) || self.sequence == 0
+            || self.issued_at_unix == 0 || self.expires_at_unix <= self.issued_at_unix
+            || self.expires_at_unix - self.issued_at_unix > 86_400
+            || self.statements.len() > 10_000 {
+            return Err(SignatureError::InvalidRevocationSnapshot);
+        }
+        let mut out = REVOCATION_SNAPSHOT_DOMAIN.to_vec();
+        put_field(&mut out, &self.root_key_id)?;
+        out.extend_from_slice(&self.sequence.to_be_bytes());
+        out.extend_from_slice(&self.issued_at_unix.to_be_bytes());
+        out.extend_from_slice(&self.expires_at_unix.to_be_bytes());
+        put_u32(&mut out, u32::try_from(self.statements.len()).map_err(|_| SignatureError::InvalidRevocationSnapshot)?);
+        let mut previous: Option<&str> = None;
+        for statement in &self.statements {
+            if previous.is_some_and(|value| value >= statement.source_id.as_str()) {
+                return Err(SignatureError::InvalidRevocationSnapshot);
+            }
+            previous = Some(&statement.source_id);
+            let bytes = statement.signing_bytes()?;
+            put_u32(&mut out, u32::try_from(bytes.len()).map_err(|_| SignatureError::InvalidRevocationSnapshot)?);
+            out.extend_from_slice(&bytes);
+            put_field(&mut out, &statement.signature_hex)?;
+        }
+        Ok(out)
+    }
+}
+
 fn put_field(out: &mut Vec<u8>, value: &str) -> Result<(), SignatureError> {
     let len = u32::try_from(value.len()).map_err(|_| SignatureError::InvalidManifest)?;
     put_u32(out, len);
