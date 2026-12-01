@@ -39,7 +39,8 @@ pub enum SignatureError {
     #[error("key rotation statement is invalid")] InvalidRotation,
     #[error("key revocation statement is invalid")] InvalidRevocation,
     #[error("the final active root key cannot be revoked")] LastRootKey,
-    #[error("source revocation statement is invalid")] InvalidSourceRevocation,\n    #[error("revocation snapshot is invalid")] InvalidRevocationSnapshot,
+    #[error("source revocation statement is invalid")] InvalidSourceRevocation,
+    #[error("revocation snapshot is invalid")] InvalidRevocationSnapshot,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
