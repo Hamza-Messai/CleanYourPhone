@@ -212,6 +212,29 @@ mod tests {
     }
 
     #[test]
+    fn receipt_cannot_be_replayed_against_a_fresh_nonce_with_same_visible_fields() {
+        let operator = LocalOperatorId::new("operator-replay").unwrap();
+        let auth = AuthenticationChallenge::new("auth-replay", operator, 100, 1_000).unwrap();
+        let principal = AuthenticatedPrincipal::verified(
+            "principal-replay".into(), &auth, AuthenticationMethod::OperatingSystem, 100, 1_000,
+        ).unwrap();
+        let device = DeviceId::new("device-replay").unwrap();
+        let digest = "d".repeat(64);
+        let first = HumanConfirmationChallenge::new(
+            "same-visible-id", &principal, digest.clone(), device.clone(), 150, 500,
+        ).unwrap();
+        let second = HumanConfirmationChallenge::new(
+            "same-visible-id", &principal, digest.clone(), device.clone(), 150, 500,
+        ).unwrap();
+        let receipt = HumanConfirmationReceipt::verified(&first, &principal, 200).unwrap();
+        assert_ne!(first.nonce(), second.nonce());
+        assert_eq!(
+            receipt.validate_for(&second, &principal, &digest, &device, 250),
+            Err(TrustBoundaryError::ChallengeMismatch),
+        );
+    }
+
+    #[test]
     fn receipt_is_bound_to_principal_plan_device_and_expiry() {
         let operator = LocalOperatorId::new("operator-1").unwrap();
         let auth = AuthenticationChallenge::new("auth-1", operator, 100, 1_000).unwrap();
