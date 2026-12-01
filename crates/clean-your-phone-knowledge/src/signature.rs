@@ -686,6 +686,32 @@ mod tests {
         assert_eq!(verify_signed_pack(&unknown,&bytes,&keys,500,"0.1.0",None).unwrap_err(),SignatureError::UnknownKey);
     }
     #[test]
+    fn root_rotation_requires_outgoing_root_signature_and_transfers_at_effective_sequence() {
+        let (_, _, keys, old_root) = fixture();
+        let next_root = sk(44);
+        let mut statement = RootRotationStatement {
+            old_root_key_id: "root-1".into(),
+            sequence: 2,
+            effective_sequence: 3,
+            new_root: record("root-2", KeyRole::Root, &next_root, 3),
+            signature_hex: String::new(),
+        };
+        statement.signature_hex = hex(&old_root.sign(&statement.signing_bytes().unwrap()).to_bytes());
+
+        let rotated = keys.apply_root_rotation(&statement).unwrap();
+        assert!(!rotated.keys().find(|key| key.key_id == "root-1").unwrap().valid_for(3));
+        assert!(rotated.keys().find(|key| key.key_id == "root-2").unwrap().valid_for(3));
+
+        let forged = RootRotationStatement { signature_hex: "00".repeat(64), ..statement.clone() };
+        assert_eq!(keys.apply_root_rotation(&forged).unwrap_err(), SignatureError::InvalidRootRotation);
+
+        let mut bad_overlap = statement;
+        bad_overlap.effective_sequence = 2;
+        bad_overlap.new_root.valid_from_sequence = 2;
+        assert_eq!(bad_overlap.signing_bytes().unwrap_err(), SignatureError::InvalidRootRotation);
+    }
+
+    #[test]
     fn root_can_rotate_and_revoke_release_keys() {
         let (_,_,keys,root)=fixture(); let next=sk(33);
         let mut rotation=KeyRotationStatement { root_key_id:"root-1".into(), sequence:2, new_key:record("release-2",KeyRole::Release,&next,2), signature_hex:String::new() };
