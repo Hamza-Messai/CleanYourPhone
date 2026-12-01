@@ -134,15 +134,15 @@ mod tests {
     #[test]
     fn parses_manifest_metadata_and_deduplicates_permissions() {
         let input = concat!(
-            "package: name='org.example.app' versionCode='42' versionName='2.4.1'\\n",
-            "application-label:'Example App'\\n",
-            "sdkVersion:'23'\\n",
-            "targetSdkVersion:'35'\\n",
-            "launchable-activity: name='org.example.app.MainActivity'\\n",
-            "uses-permission: name='android.permission.CAMERA'\\n",
-            "uses-permission: name='android.permission.CAMERA'\\n",
-            "uses-permission-sdk-23: name='android.permission.RECORD_AUDIO'\\n",
-            "native-code: 'arm64-v8a' 'armeabi-v7a'\\n",
+            "package: name='org.example.app' versionCode='42' versionName='2.4.1'\n",
+            "application-label:'Example App'\n",
+            "sdkVersion:'23'\n",
+            "targetSdkVersion:'35'\n",
+            "launchable-activity: name='org.example.app.MainActivity'\n",
+            "uses-permission: name='android.permission.CAMERA'\n",
+            "uses-permission: name='android.permission.CAMERA'\n",
+            "uses-permission-sdk-23: name='android.permission.RECORD_AUDIO'\n",
+            "native-code: 'arm64-v8a' 'armeabi-v7a'\n",
         );
         let metadata = parse_badging(input).unwrap();
         assert_eq!(metadata.package_name.as_deref(), Some("org.example.app"));
@@ -160,7 +160,134 @@ mod tests {
 
     #[test]
     fn ignores_unknown_lines_and_unsupported_permission_records() {
-        let parsed = parse_badging("package: name='org.example.app'\\nunknown-record: value\\nuses-permission: name='com.vendor.permission'\\n").unwrap();
+        let parsed = parse_badging("package: name='org.example.app'\nunknown-record: value\nuses-permission: name='com.vendor.permission'\n").unwrap();
         assert!(parsed.requested_permissions.is_empty());
+    }
+}
+
+/// Errors from invoking the local Android SDK `aapt` metadata reader.
+#[derive(Debug)]
+pub enum AaptError {
+    Io(std::io::Error),
+    ToolNotFound(String),
+    TimedOut,
+    OutputLimitExceeded,
+    Failed(String),
+    Parse(ApkParseError),
+}
+
+impl fmt::Display for AaptError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => write!(formatter, "aapt I/O error: {error}"),
+            Self::ToolNotFound(path) => write!(formatter, "aapt executable not found: {path}"),
+            Self::TimedOut => formatter.write_str("aapt metadata inspection timed out"),
+            Self::OutputLimitExceeded => formatter.write_str("aapt output exceeded the configured size limit"),
+            Self::Failed(stderr) => write!(formatter, "aapt failed: {stderr}"),
+            Self::Parse(error) => write!(formatter, "could not parse aapt badging output: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for AaptError {}
+
+impl From<ApkParseError> for AaptError {
+    fn from(error: ApkParseError) -> Self { Self::Parse(error) }
+}
+
+/// Executes the local Android SDK Build Tools `aapt dump badging` command.
+/// The APK is treated as untrusted input; no APK code is executed and no network is used.
+#[derive(Clone, Debug)]
+pub struct AaptClient {
+    executable: std::path::PathBuf,
+    timeout: std::time::Duration,
+    output_limit: usize,
+}
+
+impl Default for AaptClient {
+    fn default() -> Self { Self::new() }
+}
+
+impl AaptClient {
+    pub fn new() -> Self {
+        Self {
+            executable: std::path::PathBuf::from("aapt"),
+            timeout: std::time::Duration::from_secs(30),
+            output_limit: 4 * 1024 * 1024,
+        }
+    }
+
+    pub fn with_executable(mut self, path: impl AsRef<std::path::Path>) -> Self {
+        self.executable = path.as_ref().to_path_buf();
+        self
+    }
+
+    pub fn with_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    pub fn with_output_limit(mut self, bytes: usize) -> Self {
+        self.output_limit = bytes;
+        self
+    }
+
+    pub async fn inspect(&self, apk_path: impl AsRef<std::path::Path>) -> Result<ApkMetadata, AaptError> {
+        use std::process::Stdio;
+        use tokio::{io::{AsyncRead, AsyncReadExt}, process::Command, time::timeout};
+
+        let path = std::fs::canonicalize(apk_path).map_err(AaptError::Io)?;
+        if !path.is_file() {
+            return Err(AaptError::Failed("input path is not a regular file".to_owned()));
+        }
+
+        let mut command = Command::new(&self.executable);
+        command
+            .arg("dump")
+            .arg("badging")
+            .arg(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+
+        let mut child = command.spawn().map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                AaptError::ToolNotFound(self.executable.display().to_string())
+            } else {
+                AaptError::Io(error)
+            }
+        })?;
+        let stdout = child.stdout.take().ok_or_else(|| AaptError::Failed("stdout pipe unavailable".into()))?;
+        let stderr = child.stderr.take().ok_or_else(|| AaptError::Failed("stderr pipe unavailable".into()))?;
+        let limit = self.output_limit;
+
+        async fn read_bounded<R: AsyncRead + Unpin>(mut reader: R, limit: usize) -> Result<Vec<u8>, AaptError> {
+            let mut result = Vec::new();
+            let mut buffer = [0_u8; 8192];
+            loop {
+                let count = reader.read(&mut buffer).await.map_err(AaptError::Io)?;
+                if count == 0 { break; }
+                if result.len().saturating_add(count) > limit { return Err(AaptError::OutputLimitExceeded); }
+                result.extend_from_slice(&buffer[..count]);
+            }
+            Ok(result)
+        }
+
+        let execution = async {
+            tokio::try_join!(
+                async { child.wait().await.map_err(AaptError::Io) },
+                read_bounded(stdout, limit),
+                read_bounded(stderr, limit)
+            )
+        };
+        let (status, output, errors) = timeout(self.timeout, execution)
+            .await
+            .map_err(|_| AaptError::TimedOut)??;
+        if !status.success() {
+            return Err(AaptError::Failed(String::from_utf8_lossy(&errors).trim().to_owned()));
+        }
+        let text = String::from_utf8(output).map_err(|error| AaptError::Failed(error.to_string()))?;
+        parse_badging(&text).map_err(AaptError::Parse)
     }
 }
