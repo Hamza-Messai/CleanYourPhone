@@ -31,9 +31,12 @@ Install Rust (stable) and Android SDK Platform Tools. For APK analysis, install 
 ```sh
 cargo run -p clean-your-phone -- doctor
 cargo run -p clean-your-phone -- devices
+cargo run -p clean-your-phone -- repository-refresh --trust-database ./data/trust.sqlite --repository-url https://repo.example.org/
 cargo run -p clean-your-phone -- packages --serial <DEVICE_SERIAL>
 cargo run -p clean-your-phone -- analyze --serial <DEVICE_SERIAL>
 ```
+
+`repository-refresh` is an explicit network operation for signed trust metadata. It requires a user-selected SQLite trust database path and an HTTPS repository origin; optional relative endpoints default to `trust/root-rotations.json`, `trust/revocations.json`, and `index.json`. The database parent directory must already exist. The command uses the pinned production root, applies root rotations before revocations and the repository index, and never activates knowledge packs. Ordinary CLI commands do not perform network refreshes automatically.
 
 Select a device explicitly using the serial reported by `devices`. Add `--json` for machine-readable output or `--adb-path <PATH>` to select ADB. These commands inspect only; they do not clean or modify the phone.
 
@@ -81,7 +84,7 @@ Run the stdio server with:
 cargo run -p clean-your-phone-mcp
 ```
 
-The server exposes `list_devices`, `inspect_device`, `list_installed_packages`, `inspect_package_permissions`, `inspect_package_app_ops`, and `analyze_device_packages`. The analysis tool returns a read-only report and a non-executable proposal. Set `CLEANYOURPHONE_ADB` to use a specific ADB executable. MCP tool results provide structured JSON. Protocol messages use stdout; diagnostics must use stderr.
+The server exposes `list_devices`, `inspect_device`, `list_installed_packages`, `inspect_package_permissions`, `inspect_package_app_ops`, `analyze_device_packages`, and the explicitly invoked `refresh_repository_metadata` tool. The refresh tool is disabled until `CLEANYOURPHONE_TRUST_DATABASE` and `CLEANYOURPHONE_REPOSITORY_URL` are configured in the MCP server environment. Optional endpoint variables are `CLEANYOURPHONE_ROOT_ROTATIONS_PATH`, `CLEANYOURPHONE_REVOCATIONS_PATH`, and `CLEANYOURPHONE_REPOSITORY_INDEX_PATH` (defaults: `trust/root-rotations.json`, `trust/revocations.json`, `index.json`). It performs no refresh at MCP startup and never activates knowledge packs. The analysis tool returns a read-only report and a non-executable proposal. Set `CLEANYOURPHONE_ADB` to use a specific ADB executable. MCP tool results provide structured JSON. Protocol messages use stdout; diagnostics must use stderr.
 
 ### Manual quality checks
 
