@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use clean_your_phone_adb::AdbClient;
-use clean_your_phone_apk::{AaptClient, AaptComponent, AaptComponentClient, ApkComponentInventory, ApkFeature, ApkMetadata, ApkSignatureReport, ApkSignerClient, ApkSdkAnalysis, ApkSetAnalysis, ApkSetInventory, TrackerAnalysis, analyze_apk_set, analyze_sdk_compatibility, analyze_trackers, inspect_apk_set};
+use clean_your_phone_apk::{AaptClient, AaptComponent, AaptComponentClient, ApkComponentInventory, ApkFeature, ApkMetadata, ApkSignatureReport, ApkSignerClient, ApkSdkAnalysis, ApkInputInventory, ApkSetAnalysis, ApkSetInventory, TrackerAnalysis, analyze_apk_set, analyze_sdk_compatibility, analyze_trackers, inspect_apk_input, inspect_apk_set};
 use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport, privacy::{self, PermissionFinding}};
 use clean_your_phone_core::{AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
@@ -119,6 +119,12 @@ enum Commands {
         /// Path to a user-selected local APK Set archive.
         #[arg(long, value_name = "APKS")]
         archive: PathBuf,
+    },
+    /// Inventory a local APK, .apks archive, or recursive split-APK directory.
+    ApkImportInspect {
+        /// User-selected local .apk, .apks, or directory path.
+        #[arg(long, value_name = "PATH")]
+        input: PathBuf,
     },
     /// Extract each APK Set entry temporarily and analyze its manifest metadata locally.
     ApkSetAnalyze {
@@ -403,6 +409,15 @@ async fn main() -> Result<()> {
                 print_apk_set_inventory(&inventory);
             }
         }
+        Commands::ApkImportInspect { input } => {
+            let inventory = inspect_apk_input(&input)
+                .context("could not inspect local APK import input")?;
+            if cli.json {
+                print_json(&inventory)?;
+            } else {
+                print_apk_input_inventory(&inventory);
+            }
+        }
         Commands::ApkSetAnalyze { archive, aapt_path } => {
             let report = analyze_apk_set(&archive, aapt_path.as_deref()).await
                 .context("could not analyze APK Set split manifests")?;
@@ -441,6 +456,17 @@ async fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+fn print_apk_input_inventory(inventory: &ApkInputInventory) {
+    println!("Local APK input: {:?}", inventory.kind);
+    println!("Source: {}", inventory.source);
+    println!("APK files: {}", inventory.apk_count);
+    println!("Combined APK size: {} bytes", inventory.total_apk_bytes);
+    for entry in &inventory.entries {
+        println!("- {:?}: {} ({} bytes)", entry.role, entry.path, entry.size_bytes);
+    }
+    for limitation in &inventory.limitations { println!("Note: {limitation}"); }
 }
 
 fn print_apk_set_inventory(inventory: &ApkSetInventory) {
