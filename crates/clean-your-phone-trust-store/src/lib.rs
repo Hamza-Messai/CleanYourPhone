@@ -1,0 +1,249 @@
+//! SQLite-backed persistence for signed-knowledge trust state.
+//! Stores public keys and revocation digests only; no private key material or network/device I/O.
+
+use std::{path::Path, sync::Mutex};
+use clean_your_phone_knowledge::{verify_signed_pack, KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, PinnedKey, SignatureError, SignedKnowledgePack, SignedPackManifest, VerifiedKnowledgePack};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use thiserror::Error;
+
+const SCHEMA: i64 = 1;
+
+#[derive(Debug, Error)]
+pub enum TrustStoreError {
+    #[error("SQLite error: {0}")] Database(#[from] rusqlite::Error),
+    #[error("trust store lock is poisoned")] LockPoisoned,
+    #[error("invalid initial root key set: {0}")] InvalidRoots(String),
+    #[error("signature verification error: {0}")] Verification(#[from] SignatureError),
+    #[error("unsupported trust store schema: {0}")] UnsupportedSchema(i64),
+    #[error("persisted trust state is invalid")] InvalidState,
+}
+
+pub struct SqliteTrustStore { connection: Mutex<Connection> }
+
+impl SqliteTrustStore {
+    /// Initial roots are used only when creating an empty database. Existing roots are immutable
+    /// through this parameter and can change only through a root-authorized rotation workflow.
+    pub fn open(path: impl AsRef<Path>, roots: Vec<PinnedKey>) -> Result<Self, TrustStoreError> {
+        Self::initialize(Connection::open(path)?, roots)
+    }
+
+    pub fn open_in_memory(roots: Vec<PinnedKey>) -> Result<Self, TrustStoreError> {
+        Self::initialize(Connection::open_in_memory()?, roots)
+    }
+
+    fn initialize(mut db: Connection, roots: Vec<PinnedKey>) -> Result<Self, TrustStoreError> {
+        db.pragma_update(None, "journal_mode", "WAL")?;
+        db.pragma_update(None, "synchronous", "FULL")?;
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS trust_meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS signing_keys(
+               key_id TEXT PRIMARY KEY, public_key_hex TEXT NOT NULL,
+               role TEXT NOT NULL CHECK(role IN ('root','release')),
+               valid_from INTEGER NOT NULL CHECK(valid_from > 0),
+               revoked_at INTEGER NULL CHECK(revoked_at IS NULL OR revoked_at > 0));
+             CREATE TABLE IF NOT EXISTS source_sequences(
+               source_id TEXT PRIMARY KEY, sequence INTEGER NOT NULL CHECK(sequence > 0),
+               payload_sha256 TEXT NOT NULL, accepted_at INTEGER NOT NULL CHECK(accepted_at > 0));
+             CREATE TABLE IF NOT EXISTS revocation_log(
+               key_id TEXT PRIMARY KEY, effective_sequence INTEGER NOT NULL,
+               statement_digest TEXT NOT NULL);"
+        )?;
+        let version: Option<String> = db.query_row("SELECT v FROM trust_meta WHERE k='schema'", [], |r| r.get(0)).optional()?;
+        match version {
+            Some(v) => {
+                let v = v.parse::<i64>().map_err(|_| TrustStoreError::UnsupportedSchema(-1))?;
+                if v != SCHEMA { return Err(TrustStoreError::UnsupportedSchema(v)); }
+            }
+            None => {
+                if roots.is_empty() || roots.iter().any(|k| k.role != KeyRole::Root || k.revoked_at_sequence.is_some()) {
+                    return Err(TrustStoreError::InvalidRoots("an empty database requires active root public keys only".into()));
+                }
+                Keyring::new(roots.clone()).map_err(TrustStoreError::Verification)?;
+                let tx = db.transaction()?;
+                for key in &roots { insert_key(&tx, key)?; }
+                tx.execute("INSERT INTO trust_meta(k,v) VALUES('schema',?1)", [SCHEMA.to_string()])?;
+                tx.commit()?;
+            }
+        }
+        let store = Self { connection: Mutex::new(db) };
+        store.load_keyring()?;
+        Ok(store)
+    }
+
+    /// Verifies the exact payload and advances its source sequence in the same transaction.
+    pub fn verify_and_accept(&self, signed: &SignedKnowledgePack, payload: &[u8], now: u64, client: &str) -> Result<VerifiedKnowledgePack, TrustStoreError> {
+        let mut db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let tx = db.transaction()?;
+        let ring = load_keyring(&tx)?;
+        let high: Option<i64> = tx.query_row(
+            "SELECT sequence FROM source_sequences WHERE source_id=?1",
+            [&signed.manifest.source_id], |r| r.get(0)
+        ).optional()?;
+        let verified = verify_signed_pack(signed, payload, &ring, now, client, high.map(to_u64).transpose()?)?;
+        let changed = tx.execute(
+            "INSERT INTO source_sequences(source_id,sequence,payload_sha256,accepted_at)
+             VALUES(?1,?2,?3,?4)
+             ON CONFLICT(source_id) DO UPDATE SET sequence=excluded.sequence,
+               payload_sha256=excluded.payload_sha256, accepted_at=excluded.accepted_at
+             WHERE excluded.sequence > source_sequences.sequence",
+            params![signed.manifest.source_id, to_i64(signed.manifest.sequence)?, verified.payload_sha256, to_i64(now)?]
+        )?;
+        if changed != 1 { return Err(TrustStoreError::InvalidState); }
+        tx.commit()?;
+        Ok(verified)
+    }
+
+    pub fn apply_rotation(&self, rotation: &KeyRotationStatement) -> Result<(), TrustStoreError> {
+        let mut db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let tx = db.transaction()?;
+        let updated = load_keyring(&tx)?.apply_rotation(rotation)?;
+        let key = updated.keys().find(|k| k.key_id == rotation.new_key.key_id).ok_or(TrustStoreError::InvalidState)?;
+        insert_key(&tx, key)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn apply_revocation(&self, revocation: &KeyRevocationStatement) -> Result<(), TrustStoreError> {
+        let mut db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let tx = db.transaction()?;
+        let updated = load_keyring(&tx)?.apply_revocation(revocation)?;
+        let key = updated.keys().find(|k| k.key_id == revocation.revoked_key_id).ok_or(TrustStoreError::InvalidState)?;
+        let digest = sha256(&revocation.signing_bytes()?);
+        let changed = tx.execute(
+            "UPDATE signing_keys SET revoked_at=?1 WHERE key_id=?2 AND revoked_at IS NULL",
+            params![to_i64(revocation.effective_sequence)?, revocation.revoked_key_id]
+        )?;
+        if changed != 1 || key.revoked_at_sequence != Some(revocation.effective_sequence) { return Err(TrustStoreError::InvalidState); }
+        tx.execute("INSERT INTO revocation_log(key_id,effective_sequence,statement_digest) VALUES(?1,?2,?3)",
+            params![revocation.revoked_key_id, to_i64(revocation.effective_sequence)?, digest])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn highest_accepted_sequence(&self, source: &str) -> Result<Option<u64>, TrustStoreError> {
+        let db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        db.query_row("SELECT sequence FROM source_sequences WHERE source_id=?1", [source], |r| r.get::<_, i64>(0))
+            .optional()?.map(to_u64).transpose()
+    }
+
+    pub fn public_keys(&self) -> Result<Vec<PinnedKey>, TrustStoreError> {
+        let db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        read_keys(&db)
+    }
+
+    fn load_keyring(&self) -> Result<Keyring, TrustStoreError> {
+        let db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        Keyring::new(read_keys(&db)?).map_err(TrustStoreError::Verification)
+    }
+}
+
+fn load_keyring(tx: &Transaction<'_>) -> Result<Keyring, TrustStoreError> {
+    Keyring::new(read_keys(tx)?).map_err(TrustStoreError::Verification)
+}
+
+fn read_keys(db: &Connection) -> Result<Vec<PinnedKey>, TrustStoreError> {
+    let mut q = db.prepare("SELECT key_id,public_key_hex,role,valid_from,revoked_at FROM signing_keys ORDER BY key_id")?;
+    let rows = q.query_map([], |r| {
+        let role: String = r.get(2)?;
+        Ok(PinnedKey {
+            key_id: r.get(0)?, public_key_hex: r.get(1)?,
+            role: match role.as_str() { "root" => KeyRole::Root, "release" => KeyRole::Release, _ => return Err(rusqlite::Error::InvalidQuery) },
+            valid_from_sequence: r.get::<_,i64>(3)?.try_into().map_err(|_| rusqlite::Error::InvalidQuery)?,
+            revoked_at_sequence: r.get::<_,Option<i64>>(4)?.map(|n| n.try_into().map_err(|_| rusqlite::Error::InvalidQuery)).transpose()?,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>,_>>().map_err(TrustStoreError::from)
+}
+
+fn insert_key(tx: &Transaction<'_>, key: &PinnedKey) -> Result<(), TrustStoreError> {
+    tx.execute("INSERT INTO signing_keys(key_id,public_key_hex,role,valid_from,revoked_at) VALUES(?1,?2,?3,?4,?5)",
+        params![key.key_id,key.public_key_hex,match key.role {KeyRole::Root=>"root",KeyRole::Release=>"release"},to_i64(key.valid_from_sequence)?,key.revoked_at_sequence.map(to_i64).transpose()?])?;
+    Ok(())
+}
+fn to_i64(n: u64) -> Result<i64, TrustStoreError> { i64::try_from(n).map_err(|_| TrustStoreError::InvalidState) }
+fn to_u64(n: i64) -> Result<u64, TrustStoreError> { u64::try_from(n).map_err(|_| TrustStoreError::InvalidState) }
+fn sha256(bytes: &[u8]) -> String {
+    use sha2::{Digest,Sha256};
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::SigningKey;
+
+    fn root() -> PinnedKey {
+        let signing = SigningKey::from_bytes(&[7;32]);
+        let hex = signing.verifying_key().to_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>();
+        PinnedKey { key_id:"test-root".into(), public_key_hex:hex, role:KeyRole::Root, valid_from_sequence:1, revoked_at_sequence:None }
+    }
+
+    #[test]
+    fn initializes_and_exposes_public_roots_only() {
+        let store = SqliteTrustStore::open_in_memory(vec![root()]).unwrap();
+        let keys = store.public_keys().unwrap();
+        assert_eq!(keys.len(),1);
+        assert_eq!(keys[0].role,KeyRole::Root);
+    }
+
+    #[test]
+    fn verifies_and_persists_source_sequence_atomically() {
+        use ed25519_dalek::{Signer, SigningKey};
+        use sha2::{Digest, Sha256};
+        use clean_your_phone_knowledge::bundled_baseline;
+
+        let root_signing = SigningKey::from_bytes(&[7; 32]);
+        let release_signing = SigningKey::from_bytes(&[8; 32]);
+        let store = SqliteTrustStore::open_in_memory(vec![root()]).unwrap();
+        let release_public = release_signing.verifying_key().to_bytes();
+        let release_hex = release_public.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let mut rotation = KeyRotationStatement {
+            root_key_id: "test-root".into(),
+            sequence: 1,
+            new_key: PinnedKey {
+                key_id: "test-release".into(),
+                public_key_hex: release_hex,
+                role: KeyRole::Release,
+                valid_from_sequence: 1,
+                revoked_at_sequence: None,
+            },
+            signature_hex: String::new(),
+        };
+        rotation.signature_hex = root_signing.sign(&rotation.signing_bytes().unwrap()).to_bytes()
+            .iter().map(|b| format!("{b:02x}")).collect();
+        store.apply_rotation(&rotation).unwrap();
+
+        let payload = include_bytes!("../../clean-your-phone-knowledge/data/baseline.v1.json");
+        let pack = bundled_baseline().unwrap();
+        let manifest = SignedPackManifest {
+            source_id: pack.source.source_id,
+            pack_id: pack.pack_id,
+            pack_version: pack.pack_version,
+            sequence: 1,
+            payload_sha256: Sha256::digest(payload).iter().map(|b| format!("{b:02x}")).collect(),
+            key_id: "test-release".into(),
+            created_at_unix: 100,
+            expires_at_unix: 1000,
+            min_client_version: "0.1.0".into(),
+        };
+        let signature = release_signing.sign(&manifest.signing_bytes().unwrap());
+        let signed = SignedKnowledgePack {
+            manifest,
+            signature_hex: signature.to_bytes().iter().map(|b| format!("{b:02x}")).collect(),
+        };
+
+        store.verify_and_accept(&signed, payload, 500, "0.1.0").unwrap();
+        assert_eq!(store.highest_accepted_sequence("bundled-baseline").unwrap(), Some(1));
+        assert!(matches!(
+            store.verify_and_accept(&signed, payload, 500, "0.1.0"),
+            Err(TrustStoreError::Verification(SignatureError::Rollback))
+        ));
+    }
+
+    #[test]
+    fn rejects_missing_or_duplicate_roots() {
+        assert!(SqliteTrustStore::open_in_memory(Vec::new()).is_err());
+        let key=root();
+        assert!(SqliteTrustStore::open_in_memory(vec![key.clone(),key]).is_err());
+    }
+}
