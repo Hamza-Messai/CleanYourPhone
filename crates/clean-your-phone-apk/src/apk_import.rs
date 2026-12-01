@@ -120,17 +120,20 @@ impl DirectoryWalker {
         if depth > MAX_DIRECTORY_DEPTH {
             return Err(ApkInputError::DirectoryTooDeep);
         }
-        let mut children = std::fs::read_dir(directory)
+        let mut children = Vec::new();
+        for entry in std::fs::read_dir(directory)
             .map_err(|error| ApkInputError::Io(error.to_string()))?
-            .map(|entry| entry.map(|entry| entry.path()).map_err(|error| ApkInputError::Io(error.to_string())))
-            .collect::<Result<Vec<_>, _>>()?;
-        children.sort();
-
-        for child in children {
+        {
             self.visited += 1;
             if self.visited > MAX_VISITED_ENTRIES {
                 return Err(ApkInputError::TooManyEntries);
             }
+            let entry = entry.map_err(|error| ApkInputError::Io(error.to_string()))?;
+            children.push(entry.path());
+        }
+        children.sort();
+
+        for child in children {
             let metadata = std::fs::symlink_metadata(&child)
                 .map_err(|error| ApkInputError::Io(error.to_string()))?;
             if metadata.file_type().is_symlink() {
