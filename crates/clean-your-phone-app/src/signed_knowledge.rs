@@ -96,3 +96,59 @@ mod tests {
         assert_eq!(service.accepted_sequence("not-yet-accepted").unwrap(), None);
     }
 }
+
+
+pub mod repository_cache {
+//! Bounded content-addressed staging for knowledge payloads.
+//! Staging is not signature verification, editorial review, or activation.
+use std::{fs::{self,File,OpenOptions},io::{Read,Write},path::{Path,PathBuf},sync::atomic::{AtomicU64,Ordering}};
+use sha2::{Digest,Sha256};
+use thiserror::Error;
+pub const MAX_KNOWLEDGE_PAYLOAD_BYTES:usize=16*1024*1024;
+static TEMP_SEQUENCE:AtomicU64=AtomicU64::new(0);
+#[derive(Debug,Error)]
+pub enum RepositoryCacheError{
+ #[error("filesystem error: {0}")] Io(#[from]std::io::Error),
+ #[error("payload is empty or exceeds 16 MiB")] PayloadSize,
+ #[error("SHA-256 must be 64 lowercase hexadecimal characters")] InvalidDigest,
+ #[error("payload digest mismatch")] DigestMismatch,
+ #[error("cache root or shard is not a real directory")] UnsafeDirectory,
+ #[error("cached entry failed integrity verification")] CorruptEntry,
+}
+#[derive(Clone,Debug,Eq,PartialEq)]
+pub struct StagedKnowledgePayload{pub sha256:String,pub byte_length:usize,pub path:PathBuf}
+fn digest_hex(bytes:&[u8])->String{let digest=Sha256::digest(bytes);let mut out=String::with_capacity(64);for b in digest{use std::fmt::Write as _;let _=write!(out,"{b:02x}");}out}
+fn validate_digest(s:&str)->Result<(),RepositoryCacheError>{if s.len()!=64||!s.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)){return Err(RepositoryCacheError::InvalidDigest)}Ok(())}
+fn require_dir(p:&Path)->Result<(),RepositoryCacheError>{let m=fs::symlink_metadata(p)?;if m.file_type().is_symlink()||!m.is_dir(){return Err(RepositoryCacheError::UnsafeDirectory)}Ok(())}
+/// Stage exact bytes under <root>/<digest-prefix>/<digest>.json. Root must be private per-user storage.
+pub fn stage_payload(root:impl AsRef<Path>,payload:&[u8],expected:&str)->Result<StagedKnowledgePayload,RepositoryCacheError>{
+ validate_digest(expected)?;if payload.is_empty()||payload.len()>MAX_KNOWLEDGE_PAYLOAD_BYTES{return Err(RepositoryCacheError::PayloadSize)}
+ let digest=digest_hex(payload);if digest!=expected{return Err(RepositoryCacheError::DigestMismatch)}
+ let root=root.as_ref();fs::create_dir_all(root)?;require_dir(root)?;let root=fs::canonicalize(root)?;
+ let shard=root.join(&digest[..2]);if !shard.exists(){match fs::create_dir(&shard){Ok(())=>{},Err(e)if e.kind()==std::io::ErrorKind::AlreadyExists=>{},Err(e)=>return Err(e.into())}}require_dir(&shard)?;
+ let dest=shard.join(format!("{digest}.json"));
+ match fs::symlink_metadata(&dest){Ok(_)=>{verify_file(&dest,&digest)?;return Ok(StagedKnowledgePayload{sha256:digest,byte_length:payload.len(),path:dest})},Err(e)if e.kind()==std::io::ErrorKind::NotFound=>{},Err(e)=>return Err(e.into())}
+ let n=TEMP_SEQUENCE.fetch_add(1,Ordering::Relaxed);let temp=shard.join(format!(".{digest}.{}.{}.tmp",std::process::id(),n));
+ let mut file=OpenOptions::new().write(true).create_new(true).open(&temp)?;
+ let result=(||->Result<(),std::io::Error>{file.write_all(payload)?;file.sync_all()?;drop(file);fs::rename(&temp,&dest)?;Ok(())})();
+ if result.is_err(){let _=fs::remove_file(&temp);}result?;
+ Ok(StagedKnowledgePayload{sha256:digest,byte_length:payload.len(),path:dest})
+}
+/// Re-hash staged bytes immediately before handing them to the signature verifier.
+pub fn read_staged_payload(item:&StagedKnowledgePayload)->Result<Vec<u8>,RepositoryCacheError>{
+ validate_digest(&item.sha256)?;verify_file(&item.path,&item.sha256)?;let mut f=File::open(&item.path)?;
+ let mut bytes=Vec::with_capacity(item.byte_length.min(MAX_KNOWLEDGE_PAYLOAD_BYTES));
+ (&mut f).take((MAX_KNOWLEDGE_PAYLOAD_BYTES+1)as u64).read_to_end(&mut bytes)?;
+ if bytes.is_empty()||bytes.len()>MAX_KNOWLEDGE_PAYLOAD_BYTES{return Err(RepositoryCacheError::PayloadSize)}
+ if digest_hex(&bytes)!=item.sha256{return Err(RepositoryCacheError::CorruptEntry)}Ok(bytes)
+}
+fn verify_file(path:&Path,expected:&str)->Result<(),RepositoryCacheError>{let m=fs::symlink_metadata(path)?;
+ if m.file_type().is_symlink()||!m.is_file()||m.len()==0||m.len()>MAX_KNOWLEDGE_PAYLOAD_BYTES as u64{return Err(RepositoryCacheError::CorruptEntry)}
+ if digest_hex(&fs::read(path)?)!=expected{return Err(RepositoryCacheError::CorruptEntry)}Ok(())}
+#[cfg(test)]mod tests{use super::*;fn root()->PathBuf{let n=TEMP_SEQUENCE.fetch_add(1,Ordering::Relaxed);std::env::temp_dir().join(format!("clean-phone-cache-{}-{n}",std::process::id()))}
+ #[test]fn stages_and_reads(){let r=root();let p=b"payload";let d=digest_hex(p);let s=stage_payload(&r,p,&d).unwrap();assert_eq!(read_staged_payload(&s).unwrap(),p);fs::remove_dir_all(r).unwrap();}
+ #[test]fn rejects_invalid_digest_size_and_mismatch(){let r=root();assert!(matches!(stage_payload(&r,b"x",&"A".repeat(64)),Err(RepositoryCacheError::InvalidDigest)));assert!(matches!(stage_payload(&r,b"x",&"0".repeat(64)),Err(RepositoryCacheError::DigestMismatch)));assert!(matches!(stage_payload(&r,&vec![b'x';MAX_KNOWLEDGE_PAYLOAD_BYTES+1],&"0".repeat(64)),Err(RepositoryCacheError::PayloadSize)));assert!(!r.exists());}
+ #[test]fn detects_corruption(){let r=root();let p=b"payload";let d=digest_hex(p);let s=stage_payload(&r,p,&d).unwrap();fs::write(&s.path,b"tampered").unwrap();assert!(matches!(read_staged_payload(&s),Err(RepositoryCacheError::CorruptEntry)));fs::remove_dir_all(r).unwrap();}
+ #[test]fn reuses_identical_entry(){let r=root();let p=b"same";let d=digest_hex(p);let a=stage_payload(&r,p,&d).unwrap();let b=stage_payload(&r,p,&d).unwrap();assert_eq!(a.path,b.path);fs::remove_dir_all(r).unwrap();}}
+
+}
