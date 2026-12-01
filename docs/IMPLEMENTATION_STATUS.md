@@ -109,7 +109,7 @@ Updated: 2026-12-01
 - Added `docs/SIGNED_KNOWLEDGE_REPOSITORY.md` describing the transport format, root/release trust chain, revocation freshness policy, downloader requirements, and activation boundary.
 - Signed revocation snapshot sequence/freshness persistence is implemented in the trust store. A bounded HTTPS repository client now fetches root-signed snapshots and applies them through `SignedKnowledgeService`; it fetches payloads only into the content-addressed staging cache after digest verification.
 - The HTTP client is configured for one HTTPS origin, disables redirects, applies connection/total timeouts, rejects unsafe relative paths, and streams responses under 2 MiB snapshot / 16 MiB payload limits.
-- Still missing: signed repository index/discovery, production root provisioning, OS key-store and database integrity protection, authenticated backup/restore, ETag/conditional refresh, automatic refresh scheduling, and explicit reviewed-pack activation.
+- Implemented after the HTTPS transport foundation: signed-pack manifest envelope retrieval with structural validation, caller-managed ETag/If-None-Match conditional refresh, and bounded retries for transient GET failures. Still missing: signed repository index/discovery, production root provisioning, OS key-store and database integrity protection, authenticated backup/restore, automatic refresh scheduling, and explicit reviewed-pack activation. Conditional caching does not verify signatures or authorize cached bytes.
 
 ## Explicitly not implemented
 

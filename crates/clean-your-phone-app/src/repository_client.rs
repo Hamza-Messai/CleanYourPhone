@@ -7,16 +7,38 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 use crate::signed_knowledge::SignedKnowledgeService;
 use crate::signed_knowledge::repository_cache::{stage_payload, StagedKnowledgePayload, RepositoryCacheError, MAX_KNOWLEDGE_PAYLOAD_BYTES};
-use clean_your_phone_knowledge::SignedSourceRevocationSnapshot;
+use clean_your_phone_knowledge::{SignedKnowledgePack, SignedSourceRevocationSnapshot};
+use reqwest::header::{HeaderValue, ETAG, IF_NONE_MATCH};
 
 const MAX_SNAPSHOT_BYTES: usize = 2 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
+const MAX_ATTEMPTS: usize = 3;
+const MAX_ETAG_BYTES: usize = 1024;
+
+/// Result of a conditional repository fetch. `NotModified` means the caller may reuse
+/// only the exact previously cached bytes associated with the supplied validator.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ConditionalFetch {
+    NotModified { etag: Option<String> },
+    Modified { bytes: Vec<u8>, etag: Option<String> },
+}
+
+/// Typed result for a conditional signed-manifest request.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ConditionalManifestFetch {
+    NotModified { etag: Option<String> },
+    Modified { manifest: SignedKnowledgePack, etag: Option<String> },
+}
 
 #[derive(Debug, Error)]
 pub enum RepositoryClientError {
     #[error("invalid repository base URL or endpoint path")]
     InvalidUrl,
+    #[error("signed manifest metadata or signature encoding is invalid")]
+    InvalidManifest,
+    #[error("ETag validator is invalid or exceeds the configured limit")]
+    InvalidEtag,
     #[error("HTTPS client construction failed: {0}")]
     Client(#[from] reqwest::Error),
     #[error("repository returned HTTP status {0}")]
@@ -74,6 +96,29 @@ impl KnowledgeRepositoryClient {
         Ok(Self { base_url, http })
     }
 
+    /// Fetch a signed pack manifest envelope. This parses transport JSON only; it does not
+    /// establish trust. The caller must fetch the digest-bound payload and pass both to the
+    /// durable signature verifier before considering review or activation.
+    pub async fn fetch_signed_manifest(
+        &self,
+        relative_path: &str,
+        if_none_match: Option<&str>,
+    ) -> Result<ConditionalManifestFetch, RepositoryClientError> {
+        let fetched = self.fetch_bounded_conditional(relative_path, MAX_SNAPSHOT_BYTES, if_none_match).await?;
+        match fetched {
+            ConditionalFetch::NotModified { etag } => Ok(ConditionalManifestFetch::NotModified { etag }),
+            ConditionalFetch::Modified { bytes, etag } => {
+                let manifest: SignedKnowledgePack = serde_json::from_slice(&bytes)?;
+                // Validate canonical manifest metadata before exposing it to callers.
+                manifest.manifest.signing_bytes().map_err(|_| RepositoryClientError::InvalidManifest)?;
+                if manifest.signature_hex.len() != 128 || !manifest.signature_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err(RepositoryClientError::InvalidManifest);
+                }
+                Ok(ConditionalManifestFetch::Modified { manifest, etag })
+            }
+        }
+    }
+
     /// Fetch and atomically apply a root-signed revocation snapshot.
     /// A failed fetch, parse, signature, sequence, or freshness check returns an error.
     pub async fn refresh_revocations(
@@ -105,37 +150,72 @@ impl KnowledgeRepositoryClient {
     }
 
     async fn fetch_bounded(&self, relative_path: &str, limit: usize) -> Result<Vec<u8>, RepositoryClientError> {
+        match self.fetch_bounded_conditional(relative_path, limit, None).await? {
+            ConditionalFetch::Modified { bytes, .. } => Ok(bytes),
+            ConditionalFetch::NotModified { .. } => Err(RepositoryClientError::HttpStatus(StatusCode::NOT_MODIFIED)),
+        }
+    }
+
+    /// Conditional GET with bounded retries for transient transport/server failures only.
+    /// A 304 response is returned without a body; callers must retain their matching cache entry.
+    async fn fetch_bounded_conditional(
+        &self,
+        relative_path: &str,
+        limit: usize,
+        if_none_match: Option<&str>,
+    ) -> Result<ConditionalFetch, RepositoryClientError> {
         let url = self.endpoint(relative_path)?;
-        let response = self.http.get(url).send().await?;
-        if response.status().is_redirection() {
-            return Err(RepositoryClientError::HttpStatus(response.status()));
-        }
-        if !response.status().is_success() {
-            return Err(RepositoryClientError::HttpStatus(response.status()));
-        }
-        if let Some(length) = response.content_length() {
-            if length == 0 {
-                return Err(RepositoryClientError::EmptyResponse);
+        let validator = if_none_match.map(validate_etag).transpose()?;
+
+        for attempt in 0..MAX_ATTEMPTS {
+            let mut request = self.http.get(url.clone());
+            if let Some(value) = validator.clone() {
+                request = request.header(IF_NONE_MATCH, value);
             }
-            if length > limit as u64 {
-                return Err(RepositoryClientError::ResponseTooLarge);
+            let response = match request.send().await {
+                Ok(response) => response,
+                Err(error) if attempt + 1 < MAX_ATTEMPTS && (error.is_timeout() || error.is_connect()) => {
+                    tokio::time::sleep(Duration::from_millis(200_u64 << attempt)).await;
+                    continue;
+                }
+                Err(error) => return Err(RepositoryClientError::Client(error)),
+            };
+
+            if response.status() == StatusCode::NOT_MODIFIED {
+                return Ok(ConditionalFetch::NotModified {
+                    etag: response.headers().get(ETAG).and_then(|v| v.to_str().ok()).map(str::to_owned),
+                });
             }
-        }
-        let mut response = response;
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await? {
-            if chunk.is_empty() {
+            if matches!(response.status().as_u16(), 408 | 429 | 500 | 502 | 503 | 504)
+                && attempt + 1 < MAX_ATTEMPTS
+            {
+                tokio::time::sleep(Duration::from_millis(200_u64 << attempt)).await;
                 continue;
             }
-            if bytes.len().saturating_add(chunk.len()) > limit {
-                return Err(RepositoryClientError::ResponseTooLarge);
+            if response.status().is_redirection() || !response.status().is_success() {
+                return Err(RepositoryClientError::HttpStatus(response.status()));
             }
-            bytes.extend_from_slice(&chunk);
+            if let Some(length) = response.content_length() {
+                if length == 0 { return Err(RepositoryClientError::EmptyResponse); }
+                if length > limit as u64 { return Err(RepositoryClientError::ResponseTooLarge); }
+            }
+            let etag = response.headers().get(ETAG)
+                .and_then(|value| value.to_str().ok())
+                .filter(|value| value.len() <= MAX_ETAG_BYTES)
+                .map(str::to_owned);
+            let mut response = response;
+            let mut bytes = Vec::new();
+            while let Some(chunk) = response.chunk().await? {
+                if chunk.is_empty() { continue; }
+                if bytes.len().saturating_add(chunk.len()) > limit {
+                    return Err(RepositoryClientError::ResponseTooLarge);
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            if bytes.is_empty() { return Err(RepositoryClientError::EmptyResponse); }
+            return Ok(ConditionalFetch::Modified { bytes, etag });
         }
-        if bytes.is_empty() {
-            return Err(RepositoryClientError::EmptyResponse);
-        }
-        Ok(bytes)
+        Err(RepositoryClientError::HttpStatus(StatusCode::SERVICE_UNAVAILABLE))
     }
 
     fn endpoint(&self, relative_path: &str) -> Result<Url, RepositoryClientError> {
@@ -169,6 +249,15 @@ impl KnowledgeRepositoryClient {
     }
 }
 
+fn validate_etag(value: &str) -> Result<HeaderValue, RepositoryClientError> {
+    if value.is_empty() || value.len() > MAX_ETAG_BYTES
+        || value.bytes().any(|byte| byte == b'\r' || byte == b'\n')
+    {
+        return Err(RepositoryClientError::InvalidEtag);
+    }
+    value.parse::<HeaderValue>().map_err(|_| RepositoryClientError::InvalidEtag)
+}
+
 fn validate_sha256(value: &str) -> Result<(), RepositoryClientError> {
     if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
         return Err(RepositoryClientError::InvalidDigest);
@@ -189,6 +278,21 @@ fn sha256_hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn etag_validator_rejects_empty_oversized_and_header_injection_values() {
+        assert!(validate_etag("\"revision-1\"").is_ok());
+        assert!(validate_etag("").is_err());
+        assert!(validate_etag("bad\r\nIf-None-Match: *").is_err());
+        assert!(validate_etag(&"x".repeat(MAX_ETAG_BYTES + 1)).is_err());
+    }
+
+    #[test]
+    fn retry_policy_is_strictly_bounded() {
+        assert_eq!(MAX_ATTEMPTS, 3);
+        assert!(Duration::from_millis(200_u64 << 1) < REQUEST_TIMEOUT);
+        assert!(Duration::from_millis(200_u64 << 2) < REQUEST_TIMEOUT);
+    }
 
     #[test]
     fn accepts_only_https_repository_origins_without_credentials_or_query() {
