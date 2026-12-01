@@ -2,7 +2,7 @@
 //! Stores public keys and revocation digests only; no private key material or network/device I/O.
 
 use std::{path::Path, sync::Mutex};
-use clean_your_phone_knowledge::{verify_signed_pack, KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, PinnedKey, SignatureError, SignedKnowledgePack, VerifiedKnowledgePack};
+use clean_your_phone_knowledge::{verify_signed_pack, KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, PinnedKey, SignatureError, SignedKnowledgePack, SignedPackManifest, VerifiedKnowledgePack};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use thiserror::Error;
 
@@ -184,6 +184,60 @@ mod tests {
         let keys = store.public_keys().unwrap();
         assert_eq!(keys.len(),1);
         assert_eq!(keys[0].role,KeyRole::Root);
+    }
+
+    #[test]
+    fn verifies_and_persists_source_sequence_atomically() {
+        use ed25519_dalek::{Signer, SigningKey};
+        use sha2::{Digest, Sha256};
+        use clean_your_phone_knowledge::bundled_baseline;
+
+        let root_signing = SigningKey::from_bytes(&[7; 32]);
+        let release_signing = SigningKey::from_bytes(&[8; 32]);
+        let store = SqliteTrustStore::open_in_memory(vec![root()]).unwrap();
+        let release_public = release_signing.verifying_key().to_bytes();
+        let release_hex = release_public.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let mut rotation = KeyRotationStatement {
+            root_key_id: "test-root".into(),
+            sequence: 2,
+            new_key: PinnedKey {
+                key_id: "test-release".into(),
+                public_key_hex: release_hex,
+                role: KeyRole::Release,
+                valid_from_sequence: 2,
+                revoked_at_sequence: None,
+            },
+            signature_hex: String::new(),
+        };
+        rotation.signature_hex = root_signing.sign(&rotation.signing_bytes().unwrap()).to_bytes()
+            .iter().map(|b| format!("{b:02x}")).collect();
+        store.apply_rotation(&rotation).unwrap();
+
+        let payload = include_bytes!("../../clean-your-phone-knowledge/data/baseline.v1.json");
+        let pack = bundled_baseline().unwrap();
+        let manifest = SignedPackManifest {
+            source_id: pack.source.source_id,
+            pack_id: pack.pack_id,
+            pack_version: pack.pack_version,
+            sequence: 1,
+            payload_sha256: Sha256::digest(payload).iter().map(|b| format!("{b:02x}")).collect(),
+            key_id: "test-release".into(),
+            created_at_unix: 100,
+            expires_at_unix: 1000,
+            min_client_version: "0.1.0".into(),
+        };
+        let signature = release_signing.sign(&manifest.signing_bytes().unwrap());
+        let signed = SignedKnowledgePack {
+            manifest,
+            signature_hex: signature.to_bytes().iter().map(|b| format!("{b:02x}")).collect(),
+        };
+
+        store.verify_and_accept(&signed, payload, 500, "0.1.0").unwrap();
+        assert_eq!(store.highest_accepted_sequence("clean-your-phone").unwrap(), Some(1));
+        assert!(matches!(
+            store.verify_and_accept(&signed, payload, 500, "0.1.0"),
+            Err(TrustStoreError::Verification(SignatureError::Rollback))
+        ));
     }
 
     #[test]
