@@ -45,6 +45,7 @@ Each phase must produce testable deliverables. No phase silently expands the app
 
 ## Phase 4 — Safe Execution and Recovery (active)
 - [x] Process-local approval records bound to immutable plan digests and device identity, with expiry, invalidation, validation, and bounded capacity.
+- [x] Reject approval timestamps that predate cleanup plan creation.
 - Durable/authenticated approval records bound to plans and device state.
 - Reversible disable/enable where supported.
 - Approved permission changes where supported.
