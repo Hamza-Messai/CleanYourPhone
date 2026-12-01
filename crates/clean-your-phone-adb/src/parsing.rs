@@ -167,7 +167,7 @@ pub fn parse_package_app_ops(input: &str) -> Result<Vec<AndroidAppOp>, CleanYour
         if !is_valid_app_op_name(name) { continue; }
         let mode = raw_details
             .trim()
-            .split([';', ' ', '\\t'])
+            .split(|character: char| character == ';' || character.is_ascii_whitespace())
             .find(|part| !part.is_empty())
             .unwrap_or("unknown");
         if mode.len() > 64 || !mode.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-') {
@@ -289,7 +289,7 @@ mod tests {
     #[test]
     fn parses_appops_modes_and_preserves_unknown_values_without_metadata() {
         let input = concat!(
-            "CAMERA: allow; time=+2h3m12s ago\\n",
+            "CAMERA: allow; time=+2h3m12s ago\n",
             "READ_CONTACTS: ignore; rejectTime=+1m ago\\n",
             "NEW_PLATFORM_OP: custom_mode; duration=120ms\\n",
             "Uid mode: foreground\\n",
@@ -300,7 +300,7 @@ mod tests {
         assert_eq!(ops.len(), 3);
         assert_eq!(ops[0].operation, "CAMERA");
         assert_eq!(ops[0].mode, "allow");
-        assert_eq!(ops[2].mode, "custom_mode");
+        assert_eq!(ops.iter().find(|op| op.operation == "NEW_PLATFORM_OP").unwrap().mode, "custom_mode");
     }
 
     #[test]
