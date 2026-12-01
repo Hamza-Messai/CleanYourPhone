@@ -3,10 +3,7 @@
 //! This crate renders application-owned confirmation data. It does not authenticate users,
 //! mint trust evidence, record approvals, or execute Android operations.
 
-use clean_your_phone_app::{
-    analysis::CleanupPlanItem,
-    trust::TrustedConfirmationView,
-};
+use clean_your_phone_app::{analysis::CleanupPlanItem, trust::TrustedConfirmationView};
 use gpui_kit::component::label::Label;
 use gpui_kit::*;
 
@@ -62,7 +59,9 @@ impl Render for ConfirmationReview {
             .child(Label::new("Review proposed cleanup plan"))
             .child(Label::new(format!("Selected device: {device}")))
             .child(Label::new(format!("Plan SHA-256: {digest}")))
-            .child(Label::new(format!("Proposed package operations: {item_count}")))
+            .child(Label::new(format!(
+                "Proposed package operations: {item_count}"
+            )))
             .child(Label::new(format!("Plan executable: {executable}")))
             .child(Label::new(
                 "This screen displays a proposal only. Viewing it does not approve or execute it.",
@@ -78,14 +77,29 @@ fn render_plan_item(item: &CleanupPlanItem) -> impl IntoElement {
         .p_3()
         .gap_2()
         .child(Label::new(format!("Package: {}", item.package_name)))
-        .child(Label::new(format!("Proposed action: {:?}", item.proposed_action)))
-        .child(Label::new(format!("Classification: {:?}", item.classification)))
+        .child(Label::new(format!(
+            "Proposed action: {:?}",
+            item.proposed_action
+        )))
+        .child(Label::new(format!(
+            "Classification: {:?}",
+            item.classification
+        )))
         .child(Label::new(format!("Risk: {:?}", item.risk)))
         .child(Label::new(format!("Confidence: {}%", item.confidence)))
         .child(Label::new(format!("Rationale: {}", item.explanation)))
-        .child(Label::new(format!("Preconditions: {:?}", item.preconditions)))
-        .child(Label::new(format!("Policy decision: {:?}", item.policy_decision)))
-        .child(Label::new(format!("Evidence references: {:?}", item.evidence)))
+        .child(Label::new(format!(
+            "Preconditions: {:?}",
+            item.preconditions
+        )))
+        .child(Label::new(format!(
+            "Policy decision: {:?}",
+            item.policy_decision
+        )))
+        .child(Label::new(format!(
+            "Evidence references: {:?}",
+            item.evidence
+        )))
         .child(Label::new(format!(
             "Requires separate user approval: {}",
             item.requires_user_approval

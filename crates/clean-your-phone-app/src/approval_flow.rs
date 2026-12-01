@@ -13,7 +13,7 @@ use crate::{
     trust::{
         AuthenticatedPrincipal, AuthenticationChallenge, HumanConfirmationChallenge,
         HumanConfirmationDecision, HumanConfirmationProvider, HumanConfirmationReceipt,
-        OperatorAuthenticator, TrustedConfirmationView, TrustBoundaryError,
+        OperatorAuthenticator, TrustBoundaryError, TrustedConfirmationView,
     },
 };
 
@@ -66,7 +66,11 @@ where
     C: HumanConfirmationProvider,
 {
     pub fn new(approvals: PlanApprovalService, authenticator: A, confirmer: C) -> Self {
-        Self { approvals, authenticator, confirmer }
+        Self {
+            approvals,
+            authenticator,
+            confirmer,
+        }
     }
 
     /// Runs the complete in-process trust sequence without performing any device operation.
@@ -119,7 +123,10 @@ where
             confirmation_expires_at_unix_ms,
         )?;
         let view = TrustedConfirmationView::for_plan(plan, &challenge)?;
-        let decision = self.confirmer.confirm(&view, &challenge, &principal).await?;
+        let decision = self
+            .confirmer
+            .confirm(&view, &challenge, &principal)
+            .await?;
         let receipt = match decision {
             HumanConfirmationDecision::Confirmed(receipt) => receipt,
             HumanConfirmationDecision::Cancelled => {
@@ -147,7 +154,12 @@ where
             &receipt,
         )?;
 
-        Ok(TrustedApprovalGrant { record, principal, challenge, receipt })
+        Ok(TrustedApprovalGrant {
+            record,
+            principal,
+            challenge,
+            receipt,
+        })
     }
 
     /// Revalidates the exact plan, device, principal, confirmation receipt, and local session.
@@ -222,11 +234,13 @@ mod tests {
             {
                 return Err(TrustBoundaryError::ConfirmationViewMismatch);
             }
-            Ok(HumanConfirmationDecision::Confirmed(HumanConfirmationReceipt::verified(
-                challenge,
-                principal,
-                challenge.created_at_unix_ms() + 1,
-            )?))
+            Ok(HumanConfirmationDecision::Confirmed(
+                HumanConfirmationReceipt::verified(
+                    challenge,
+                    principal,
+                    challenge.created_at_unix_ms() + 1,
+                )?,
+            ))
         }
     }
 
@@ -234,7 +248,8 @@ mod tests {
         let operator = LocalOperator::new(
             LocalOperatorId::new("operator-test").unwrap(),
             "Test operator",
-        ).unwrap();
+        )
+        .unwrap();
         let session_id = SessionId::new("session-test").unwrap();
         let plan = CleanupPlan {
             plan_id: "plan-test".to_owned(),
@@ -265,27 +280,45 @@ mod tests {
     async fn trusted_flow_issues_and_revalidates_bound_approval_without_device_execution() {
         let approvals = PlanApprovalService::default();
         let (plan, operator, session_id) = fixture();
-        let session = LocalOperatorSession::new(
-            session_id.clone(), operator.id().clone(), 100, 900,
-        ).unwrap();
-        approvals.start_session(operator.clone(), session, 200).unwrap();
+        let session =
+            LocalOperatorSession::new(session_id.clone(), operator.id().clone(), 100, 900).unwrap();
+        approvals
+            .start_session(operator.clone(), session, 200)
+            .unwrap();
         let flow = TrustedApprovalCoordinator::new(approvals, TestAuthenticator, TestConfirmer);
 
-        let grant = flow.approve(
-            &plan, "approval-test", "auth-test", "confirm-test",
-            200, 600, 500, 450, &operator, &session_id,
-        ).await.unwrap();
+        let grant = flow
+            .approve(
+                &plan,
+                "approval-test",
+                "auth-test",
+                "confirm-test",
+                200,
+                600,
+                500,
+                450,
+                &operator,
+                &session_id,
+            )
+            .await
+            .unwrap();
 
-        assert_eq!(grant.record().plan_digest_sha256, plan_digest(&plan).unwrap());
+        assert_eq!(
+            grant.record().plan_digest_sha256,
+            plan_digest(&plan).unwrap()
+        );
         assert_eq!(grant.record().approved_at_unix_ms, 201);
-        assert!(flow.validate(
-            &grant, &plan, &plan.device_id, 250, &operator, &session_id,
-        ).is_ok());
+        assert!(
+            flow.validate(&grant, &plan, &plan.device_id, 250, &operator, &session_id,)
+                .is_ok()
+        );
 
         let other_device = DeviceId::new("other-device").unwrap();
         assert!(matches!(
             flow.validate(&grant, &plan, &other_device, 250, &operator, &session_id),
-            Err(TrustedApprovalFlowError::Approval(ApprovalError::DeviceMismatch))
+            Err(TrustedApprovalFlowError::Approval(
+                ApprovalError::DeviceMismatch
+            ))
         ));
     }
 
@@ -307,17 +340,28 @@ mod tests {
     async fn cancellation_does_not_create_an_approval_record() {
         let approvals = PlanApprovalService::default();
         let (plan, operator, session_id) = fixture();
-        let session = LocalOperatorSession::new(
-            session_id.clone(), operator.id().clone(), 100, 900,
-        ).unwrap();
-        approvals.start_session(operator.clone(), session, 200).unwrap();
+        let session =
+            LocalOperatorSession::new(session_id.clone(), operator.id().clone(), 100, 900).unwrap();
+        approvals
+            .start_session(operator.clone(), session, 200)
+            .unwrap();
         let flow = TrustedApprovalCoordinator::new(approvals, TestAuthenticator, CancelConfirmer);
 
         assert_eq!(
             flow.approve(
-                &plan, "approval-cancelled", "auth-cancelled", "confirm-cancelled",
-                200, 600, 500, 450, &operator, &session_id,
-            ).await.unwrap_err(),
+                &plan,
+                "approval-cancelled",
+                "auth-cancelled",
+                "confirm-cancelled",
+                200,
+                600,
+                500,
+                450,
+                &operator,
+                &session_id,
+            )
+            .await
+            .unwrap_err(),
             TrustedApprovalFlowError::UserCancelled,
         );
     }
@@ -350,17 +394,28 @@ mod tests {
 
         let approvals = PlanApprovalService::default();
         let (plan, operator, session_id) = fixture();
-        let session = LocalOperatorSession::new(
-            session_id.clone(), operator.id().clone(), 100, 900,
-        ).unwrap();
-        approvals.start_session(operator.clone(), session, 200).unwrap();
+        let session =
+            LocalOperatorSession::new(session_id.clone(), operator.id().clone(), 100, 900).unwrap();
+        approvals
+            .start_session(operator.clone(), session, 200)
+            .unwrap();
         let flow = TrustedApprovalCoordinator::new(approvals, OverlongAuthenticator, TestConfirmer);
 
         assert_eq!(
             flow.approve(
-                &plan, "approval-overlong", "auth-overlong", "confirm-overlong",
-                200, 400, 350, 300, &operator, &session_id,
-            ).await.unwrap_err(),
+                &plan,
+                "approval-overlong",
+                "auth-overlong",
+                "confirm-overlong",
+                200,
+                400,
+                350,
+                300,
+                &operator,
+                &session_id,
+            )
+            .await
+            .unwrap_err(),
             TrustedApprovalFlowError::AuthenticationChallengeMismatch,
         );
     }

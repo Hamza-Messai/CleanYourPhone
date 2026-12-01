@@ -10,12 +10,12 @@ pub mod ports;
 
 pub use audit::{AuditEvent, AuditEventKind, AuditRecord};
 pub use error::CleanYourPhoneError;
-pub use identity::{IdentityError, LocalOperator, LocalOperatorId, LocalOperatorSession, SessionId};
+pub use identity::{
+    IdentityError, LocalOperator, LocalOperatorId, LocalOperatorSession, SessionId,
+};
 pub use models::{
-    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, DeviceConnectionState,
-    DeviceId, PackageName, PackageOrigin,
+    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission,
+    DeviceConnectionState, DeviceId, PackageName, PackageOrigin,
 };
-pub use policy::{
-    PolicyDecision, PolicyReason, RequestedOperation, RiskTier, SafetyPolicy,
-};
+pub use policy::{PolicyDecision, PolicyReason, RequestedOperation, RiskTier, SafetyPolicy};
 pub use ports::{AuditSink, DeviceBackend};

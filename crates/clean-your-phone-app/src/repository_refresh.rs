@@ -3,10 +3,14 @@
 //! Hosts should call this coordinator on application startup and resume. It applies continuity-
 //! preserving root rotations before refreshing revocations and the repository index. It performs
 //! bounded HTTPS refreshes only; it never activates knowledge packs or schedules device operations.
-use clean_your_phone_trust_store::{RepositoryIndexStatus, RepositoryRefreshKind, RevocationSnapshotStatus, TrustStoreError};
 use crate::{
-    repository_client::{ConditionalRepositoryIndexFetch, KnowledgeRepositoryClient, RepositoryClientError},
+    repository_client::{
+        ConditionalRepositoryIndexFetch, KnowledgeRepositoryClient, RepositoryClientError,
+    },
     signed_knowledge::SignedKnowledgeService,
+};
+use clean_your_phone_trust_store::{
+    RepositoryIndexStatus, RepositoryRefreshKind, RevocationSnapshotStatus, TrustStoreError,
 };
 
 /// Refresh metadata this many seconds before its signed expiry.
@@ -19,7 +23,9 @@ pub struct RepositoryRefreshPolicy {
 
 impl Default for RepositoryRefreshPolicy {
     fn default() -> Self {
-        Self { refresh_before_expiry_seconds: DEFAULT_REFRESH_LEAD_SECONDS }
+        Self {
+            refresh_before_expiry_seconds: DEFAULT_REFRESH_LEAD_SECONDS,
+        }
     }
 }
 
@@ -44,7 +50,10 @@ pub enum RefreshCoordinatorError {
     #[error("repository refresh failed: {0}")]
     Repository(#[from] RepositoryClientError),
     #[error("{stream} refresh is deferred until Unix timestamp {retry_at_unix}")]
-    RetryDeferred { stream: &'static str, retry_at_unix: u64 },
+    RetryDeferred {
+        stream: &'static str,
+        retry_at_unix: u64,
+    },
 }
 
 impl RepositoryRefreshPolicy {
@@ -58,8 +67,16 @@ impl RepositoryRefreshPolicy {
         index: Option<RepositoryIndexStatus>,
     ) -> RefreshPlan {
         RefreshPlan {
-            revocation_snapshot_due: is_due(now_unix, revocations.map(|s| (s.issued_at_unix, s.expires_at_unix)), self.refresh_before_expiry_seconds),
-            repository_index_due: is_due(now_unix, index.map(|s| (s.issued_at_unix, s.expires_at_unix)), self.refresh_before_expiry_seconds),
+            revocation_snapshot_due: is_due(
+                now_unix,
+                revocations.map(|s| (s.issued_at_unix, s.expires_at_unix)),
+                self.refresh_before_expiry_seconds,
+            ),
+            repository_index_due: is_due(
+                now_unix,
+                index.map(|s| (s.issued_at_unix, s.expires_at_unix)),
+                self.refresh_before_expiry_seconds,
+            ),
         }
     }
 }
@@ -68,7 +85,10 @@ fn is_due(now: u64, window: Option<(u64, u64)>, lead: u64) -> bool {
     match window {
         None => true,
         Some((issued, expires)) => {
-            expires <= issued || now < issued || now >= expires || expires.saturating_sub(now) <= lead
+            expires <= issued
+                || now < issued
+                || now >= expires
+                || expires.saturating_sub(now) <= lead
         }
     }
 }
@@ -108,13 +128,19 @@ pub async fn refresh_due(
                 retry_at_unix: state.next_attempt_at_unix,
             });
         }
-        match client.refresh_revocations(service, revocation_path, now_unix).await {
+        match client
+            .refresh_revocations(service, revocation_path, now_unix)
+            .await
+        {
             Ok(snapshot) => {
                 service.clear_repository_refresh_failure(RepositoryRefreshKind::Revocations)?;
                 revocation_snapshot = Some(snapshot);
             }
             Err(error) => {
-                service.record_repository_refresh_failure(RepositoryRefreshKind::Revocations, now_unix)?;
+                service.record_repository_refresh_failure(
+                    RepositoryRefreshKind::Revocations,
+                    now_unix,
+                )?;
                 return Err(error.into());
             }
         }
@@ -128,7 +154,10 @@ pub async fn refresh_due(
                 retry_at_unix: state.next_attempt_at_unix,
             });
         }
-        match client.fetch_signed_repository_index(service, index_path, None, now_unix).await {
+        match client
+            .fetch_signed_repository_index(service, index_path, None, now_unix)
+            .await
+        {
             Ok(fetched) => {
                 let index = match fetched {
                     ConditionalRepositoryIndexFetch::NotModified { index, .. }
@@ -142,13 +171,18 @@ pub async fn refresh_due(
                 });
             }
             Err(error) => {
-                service.record_repository_refresh_failure(RepositoryRefreshKind::Index, now_unix)?;
+                service
+                    .record_repository_refresh_failure(RepositoryRefreshKind::Index, now_unix)?;
                 return Err(error.into());
             }
         }
     }
 
-    Ok(RefreshRunReport { root_rotations_applied, revocation_snapshot, repository_index })
+    Ok(RefreshRunReport {
+        root_rotations_applied,
+        revocation_snapshot,
+        repository_index,
+    })
 }
 
 #[cfg(test)]
@@ -156,11 +190,19 @@ mod tests {
     use super::*;
 
     fn snapshot(issued: u64, expires: u64) -> RevocationSnapshotStatus {
-        RevocationSnapshotStatus { sequence: 1, issued_at_unix: issued, expires_at_unix: expires }
+        RevocationSnapshotStatus {
+            sequence: 1,
+            issued_at_unix: issued,
+            expires_at_unix: expires,
+        }
     }
 
     fn index(issued: u64, expires: u64) -> RepositoryIndexStatus {
-        RepositoryIndexStatus { sequence: 1, issued_at_unix: issued, expires_at_unix: expires }
+        RepositoryIndexStatus {
+            sequence: 1,
+            issued_at_unix: issued,
+            expires_at_unix: expires,
+        }
     }
 
     #[test]
@@ -176,17 +218,41 @@ mod tests {
         let now = 100_000;
         let near = now + DEFAULT_REFRESH_LEAD_SECONDS;
         let later = near + 1;
-        assert!(policy.plan(now, Some(snapshot(1, near)), Some(index(1, near))).revocation_snapshot_due);
-        assert!(!policy.plan(now, Some(snapshot(1, later)), Some(index(1, later))).repository_index_due);
+        assert!(
+            policy
+                .plan(now, Some(snapshot(1, near)), Some(index(1, near)))
+                .revocation_snapshot_due
+        );
+        assert!(
+            !policy
+                .plan(now, Some(snapshot(1, later)), Some(index(1, later)))
+                .repository_index_due
+        );
     }
 
     #[test]
     fn expired_invalid_and_future_dated_checkpoints_are_due() {
         let policy = RepositoryRefreshPolicy::default();
         let now = 50_000;
-        assert!(policy.plan(now, Some(snapshot(1, now)), Some(index(1, now))).revocation_snapshot_due);
-        assert!(policy.plan(now, Some(snapshot(60_000, 70_000)), Some(index(60_000, 70_000))).repository_index_due);
-        assert!(policy.plan(now, Some(snapshot(100, 90)), Some(index(100, 90))).repository_index_due);
+        assert!(
+            policy
+                .plan(now, Some(snapshot(1, now)), Some(index(1, now)))
+                .revocation_snapshot_due
+        );
+        assert!(
+            policy
+                .plan(
+                    now,
+                    Some(snapshot(60_000, 70_000)),
+                    Some(index(60_000, 70_000))
+                )
+                .repository_index_due
+        );
+        assert!(
+            policy
+                .plan(now, Some(snapshot(100, 90)), Some(index(100, 90)))
+                .repository_index_due
+        );
     }
 
     #[test]

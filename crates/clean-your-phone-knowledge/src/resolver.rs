@@ -1,4 +1,4 @@
-use crate::{DeviceProfile, KnowledgeError, KnowledgePack, PackageKnowledge, EvidenceReference};
+use crate::{DeviceProfile, EvidenceReference, KnowledgeError, KnowledgePack, PackageKnowledge};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -66,7 +66,9 @@ pub fn resolve_package(
             continue;
         }
         for record in &pack.packages {
-            if record.package_name == package_name && facts.compatibility_matches(&record.compatibility) {
+            if record.package_name == package_name
+                && facts.compatibility_matches(&record.compatibility)
+            {
                 let mut normalized = record.clone();
                 for evidence in &mut normalized.evidence {
                     evidence.source_id = pack.source.source_id.clone();
@@ -104,24 +106,39 @@ pub fn resolve_package(
         record.classification != first_classification || record.risk != first_risk
     });
     if contradictory {
-        records.sort_by(|left, right| left.0.cmp(&right.0).then(left.1.rationale.cmp(&right.1.rationale)));
+        records.sort_by(|left, right| {
+            left.0
+                .cmp(&right.0)
+                .then(left.1.rationale.cmp(&right.1.rationale))
+        });
         return Ok(PackageResolution {
             package_name: package_name.to_owned(),
             applicable_record_count: records.len(),
-            state: PackageResolutionState::Conflict(records.into_iter().map(|(_, record)| record).collect()),
+            state: PackageResolutionState::Conflict(
+                records.into_iter().map(|(_, record)| record).collect(),
+            ),
         });
     }
 
     records.sort_by(|left, right| {
-        right.1.confidence.cmp(&left.1.confidence)
+        right
+            .1
+            .confidence
+            .cmp(&left.1.confidence)
             .then(left.0.cmp(&right.0))
     });
     let mut selected = records[0].1.clone();
     for (_, record) in records.iter().skip(1) {
         selected.evidence.extend(record.evidence.clone());
     }
-    selected.evidence.sort_by(|a, b| a.source_id.cmp(&b.source_id).then(a.record_id.cmp(&b.record_id)));
-    selected.evidence.dedup_by(|a, b| a.source_id == b.source_id && a.record_id == b.record_id);
+    selected.evidence.sort_by(|a, b| {
+        a.source_id
+            .cmp(&b.source_id)
+            .then(a.record_id.cmp(&b.record_id))
+    });
+    selected
+        .evidence
+        .dedup_by(|a, b| a.source_id == b.source_id && a.record_id == b.record_id);
 
     Ok(PackageResolution {
         package_name: package_name.to_owned(),
@@ -131,11 +148,17 @@ pub fn resolve_package(
 }
 
 /// Returns the unique highest-scoring exact profile, or an explicit ambiguity.
-pub fn resolve_profiles(packs: &[KnowledgePack], facts: &DeviceFacts) -> Result<ProfileResolution, KnowledgeError> {
+pub fn resolve_profiles(
+    packs: &[KnowledgePack],
+    facts: &DeviceFacts,
+) -> Result<ProfileResolution, KnowledgeError> {
     let mut matches = Vec::new();
     for pack in packs {
         pack.validate()?;
-        if matches!(&pack.source.validation, crate::ValidationStatus::SignatureInvalid | crate::ValidationStatus::Revoked) {
+        if matches!(
+            &pack.source.validation,
+            crate::ValidationStatus::SignatureInvalid | crate::ValidationStatus::Revoked
+        ) {
             continue;
         }
         for profile in &pack.profiles {
@@ -156,10 +179,15 @@ pub fn resolve_profiles(packs: &[KnowledgePack], facts: &DeviceFacts) -> Result<
             }
         }
     }
-    if matches.is_empty() { return Ok(ProfileResolution::NoMatch); }
+    if matches.is_empty() {
+        return Ok(ProfileResolution::NoMatch);
+    }
     matches.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.profile_id.cmp(&b.0.profile_id)));
     let top_score = matches[0].1;
-    let top: Vec<_> = matches.into_iter().take_while(|(_, score)| *score == top_score).collect();
+    let top: Vec<_> = matches
+        .into_iter()
+        .take_while(|(_, score)| *score == top_score)
+        .collect();
     if top.len() == 1 {
         let (profile, score) = top.into_iter().next().expect("one profile match");
         Ok(ProfileResolution::Matched { profile, score })
@@ -171,10 +199,20 @@ pub fn resolve_profiles(packs: &[KnowledgePack], facts: &DeviceFacts) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{bundled_baseline, EvidenceReference, PackageClassification, PackageRisk, SourceKind, TrustLevel, ValidationStatus};
+    use crate::{
+        EvidenceReference, PackageClassification, PackageRisk, SourceKind, TrustLevel,
+        ValidationStatus, bundled_baseline,
+    };
 
     fn facts() -> DeviceFacts {
-        DeviceFacts { api_level: Some(34), manufacturer: Some("Google".into()), model: Some("Pixel 8 Pro".into()), product: Some("husky".into()), device_codename: Some("husky".into()), build_fingerprint: None }
+        DeviceFacts {
+            api_level: Some(34),
+            manufacturer: Some("Google".into()),
+            model: Some("Pixel 8 Pro".into()),
+            product: Some("husky".into()),
+            device_codename: Some("husky".into()),
+            build_fingerprint: None,
+        }
     }
 
     #[test]
@@ -193,7 +231,15 @@ mod tests {
         conflicting.classification = PackageClassification::Optional;
         conflicting.risk = PackageRisk::Low;
         conflicting.rationale = "Contradictory test record".into();
-        conflicting.evidence = vec![EvidenceReference { source_id: "test-source".into(), record_id: "test.record".into(), source_version: "1".into(), trust: TrustLevel::CommunityReviewed, validation: ValidationStatus::SchemaValid, observed_at_unix_ms: None, note: None }];
+        conflicting.evidence = vec![EvidenceReference {
+            source_id: "test-source".into(),
+            record_id: "test.record".into(),
+            source_version: "1".into(),
+            trust: TrustLevel::CommunityReviewed,
+            validation: ValidationStatus::SchemaValid,
+            observed_at_unix_ms: None,
+            note: None,
+        }];
         base.packages.push(conflicting);
         // Duplicate package records are invalid within one pack, so place the conflict in a
         // separate independently validated source pack.
@@ -203,8 +249,15 @@ mod tests {
         second.source.kind = SourceKind::CommunityRepository;
         second.source.trust = TrustLevel::CommunityReviewed;
         second.packages = vec![base.packages[2].clone()];
-        let result = resolve_package("com.android.settings", &[bundled_baseline().unwrap(), second], &facts()).unwrap();
-        assert!(matches!(result.state, PackageResolutionState::Conflict(records) if records.len() == 2));
+        let result = resolve_package(
+            "com.android.settings",
+            &[bundled_baseline().unwrap(), second],
+            &facts(),
+        )
+        .unwrap();
+        assert!(
+            matches!(result.state, PackageResolutionState::Conflict(records) if records.len() == 2)
+        );
     }
 
     #[test]
@@ -241,13 +294,21 @@ mod tests {
     #[test]
     fn profile_match_is_unique_or_explicitly_ambiguous() {
         let pack = bundled_baseline().unwrap();
-        assert!(matches!(resolve_profiles(&[pack], &facts()).unwrap(), ProfileResolution::Matched { .. }));
+        assert!(matches!(
+            resolve_profiles(&[pack], &facts()).unwrap(),
+            ProfileResolution::Matched { .. }
+        ));
     }
 
     #[test]
     fn untrusted_invalid_and_revoked_packs_are_not_used() {
         let mut pack = bundled_baseline().unwrap();
         pack.source.validation = ValidationStatus::SignatureInvalid;
-        assert_eq!(resolve_package("com.android.settings", &[pack], &facts()).unwrap().state, PackageResolutionState::Unknown);
+        assert_eq!(
+            resolve_package("com.android.settings", &[pack], &facts())
+                .unwrap()
+                .state,
+            PackageResolutionState::Unknown
+        );
     }
 }

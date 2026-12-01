@@ -3,9 +3,23 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use clean_your_phone_adb::AdbClient;
-use clean_your_phone_apk::{AaptClient, AaptComponent, AaptComponentClient, ApkComponentInventory, ApkFeature, ApkMetadata, ApkSignatureReport, ApkSignerClient, ApkSdkAnalysis, ApkInputAnalysis, ApkInputInventory, ApkSetAnalysis, ApkSetInventory, TrackerAnalysis, analyze_apk_input, analyze_apk_set, analyze_sdk_compatibility, analyze_trackers, inspect_apk_input, inspect_apk_set};
-use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport, privacy::{self, PermissionFinding}, repository_runtime::{refresh_production_repository, RepositoryRuntimeConfig}};
-use clean_your_phone_core::{AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, DeviceId, PackageName};
+use clean_your_phone_apk::{
+    AaptClient, AaptComponent, AaptComponentClient, ApkComponentInventory, ApkFeature,
+    ApkInputAnalysis, ApkInputInventory, ApkMetadata, ApkSdkAnalysis, ApkSetAnalysis,
+    ApkSetInventory, ApkSignatureReport, ApkSignerClient, TrackerAnalysis, analyze_apk_input,
+    analyze_apk_set, analyze_sdk_compatibility, analyze_trackers, inspect_apk_input,
+    inspect_apk_set,
+};
+use clean_your_phone_app::{
+    InspectionService,
+    analysis::DeviceAnalysisReport,
+    privacy::{self, PermissionFinding},
+    repository_runtime::{RepositoryRuntimeConfig, refresh_production_repository},
+};
+use clean_your_phone_core::{
+    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, DeviceId,
+    PackageName,
+};
 use clean_your_phone_knowledge::bundled_baseline;
 use serde::Serialize;
 
@@ -266,7 +280,13 @@ async fn main() -> Result<()> {
     let inspection = InspectionService::new(adb.clone());
 
     match cli.command {
-        Commands::RepositoryRefresh { trust_database, repository_url, root_rotations, revocations, repository_index } => {
+        Commands::RepositoryRefresh {
+            trust_database,
+            repository_url,
+            root_rotations,
+            revocations,
+            repository_index,
+        } => {
             let config = RepositoryRuntimeConfig {
                 trust_database_path: trust_database,
                 repository_base_url: repository_url,
@@ -279,14 +299,27 @@ async fn main() -> Result<()> {
                 .duration_since(std::time::UNIX_EPOCH)
                 .context("system clock is before Unix epoch")?
                 .as_secs();
-            let report = refresh_production_repository(&config, now_unix).await
-                .context("signed repository metadata refresh failed; no knowledge pack was activated")?;
-            if cli.json { print_json(&report)?; }
-            else {
+            let report = refresh_production_repository(&config, now_unix)
+                .await
+                .context(
+                    "signed repository metadata refresh failed; no knowledge pack was activated",
+                )?;
+            if cli.json {
+                print_json(&report)?;
+            } else {
                 println!("Signed repository metadata refresh completed");
-                println!("New root rotations applied: {}", report.root_rotations_applied);
-                println!("Revocation snapshot refreshed: {}", report.revocation_snapshot.is_some());
-                println!("Repository index refreshed: {}", report.repository_index.is_some());
+                println!(
+                    "New root rotations applied: {}",
+                    report.root_rotations_applied
+                );
+                println!(
+                    "Revocation snapshot refreshed: {}",
+                    report.revocation_snapshot.is_some()
+                );
+                println!(
+                    "Repository index refreshed: {}",
+                    report.repository_index.is_some()
+                );
                 println!("Knowledge packs activated: no");
             }
         }
@@ -343,31 +376,54 @@ async fn main() -> Result<()> {
                 print_packages(&packages);
             }
         }
-        Commands::ApkExtract { serial, package, destination } => {
+        Commands::ApkExtract {
+            serial,
+            package,
+            destination,
+        } => {
             let device_id = DeviceId::new(serial).context("invalid device serial")?;
             let package_name = PackageName::new(package).context("invalid Android package name")?;
-            let report = adb.extract_package_apks(&device_id, &package_name, &destination).await
+            let report = adb
+                .extract_package_apks(&device_id, &package_name, &destination)
+                .await
                 .context("could not extract package APK files from the selected device")?;
-            if cli.json { print_json(&report)?; }
-            else {
+            if cli.json {
+                print_json(&report)?;
+            } else {
                 println!("Package: {}", report.package_name);
                 println!("Host destination: {}", report.destination.display());
                 println!("APK files: {}", report.files.len());
                 println!("Total bytes: {}", report.total_bytes);
                 for file in &report.files {
-                    println!("- {} -> {} ({} bytes)", file.remote_path, file.local_path.display(), file.size_bytes);
+                    println!(
+                        "- {} -> {} ({} bytes)",
+                        file.remote_path,
+                        file.local_path.display(),
+                        file.size_bytes
+                    );
                 }
                 println!("Android device modified: no");
             }
         }
-        Commands::ApkDeviceAnalyze { serial, package, destination, aapt_path } => {
+        Commands::ApkDeviceAnalyze {
+            serial,
+            package,
+            destination,
+            aapt_path,
+        } => {
             let device_id = DeviceId::new(serial).context("invalid device serial")?;
             let package_name = PackageName::new(package).context("invalid Android package name")?;
-            let extraction = adb.extract_package_apks(&device_id, &package_name, &destination).await
+            let extraction = adb
+                .extract_package_apks(&device_id, &package_name, &destination)
+                .await
                 .context("could not extract package APK files from the selected device")?;
-            let analysis = analyze_apk_input(&extraction.destination, aapt_path.as_deref()).await
+            let analysis = analyze_apk_input(&extraction.destination, aapt_path.as_deref())
+                .await
                 .context("APK files were extracted, but local manifest analysis failed")?;
-            let report = DeviceApkAnalysisReport { extraction, analysis };
+            let report = DeviceApkAnalysisReport {
+                extraction,
+                analysis,
+            };
             if cli.json {
                 print_json(&report)?;
             } else {
@@ -376,7 +432,10 @@ async fn main() -> Result<()> {
                 println!("Total bytes: {}", report.extraction.total_bytes);
                 println!("Analysis source: {}", report.analysis.source);
                 println!("Analyzed APK files: {}", report.analysis.apk_count);
-                println!("Identity findings: {}", report.analysis.identity_findings.len());
+                println!(
+                    "Identity findings: {}",
+                    report.analysis.identity_findings.len()
+                );
                 print_apk_input_analysis(&report.analysis);
                 println!("Android device modified: no");
             }
@@ -427,7 +486,9 @@ async fn main() -> Result<()> {
             if let Some(path) = aapt_path {
                 aapt = aapt.with_executable(path);
             }
-            let inventory = aapt.inspect(&apk).await
+            let inventory = aapt
+                .inspect(&apk)
+                .await
                 .context("could not inspect local APK manifest components with aapt")?;
             if cli.json {
                 print_json(&inventory)?;
@@ -437,47 +498,76 @@ async fn main() -> Result<()> {
         }
         Commands::ApkSdkAnalysis { apk, aapt_path } => {
             let mut aapt = AaptClient::new();
-            if let Some(path) = aapt_path { aapt = aapt.with_executable(path); }
-            let metadata = aapt.inspect(&apk).await.context("could not inspect local APK SDK metadata with aapt")?;
+            if let Some(path) = aapt_path {
+                aapt = aapt.with_executable(path);
+            }
+            let metadata = aapt
+                .inspect(&apk)
+                .await
+                .context("could not inspect local APK SDK metadata with aapt")?;
             let analysis = analyze_sdk_compatibility(&metadata);
-            if cli.json { print_json(&analysis)?; } else { print_apk_sdk_analysis(&analysis); }
+            if cli.json {
+                print_json(&analysis)?;
+            } else {
+                print_apk_sdk_analysis(&analysis);
+            }
         }
         Commands::ApkTrackers { apk, aapt_path } => {
             let mut aapt = AaptClient::new();
             if let Some(path) = aapt_path.as_ref() {
                 aapt = aapt.with_executable(path);
             }
-            let metadata = aapt.inspect(&apk).await
+            let metadata = aapt
+                .inspect(&apk)
+                .await
                 .context("could not inspect local APK metadata for tracker analysis")?;
             let mut components = AaptComponentClient::new();
             if let Some(path) = aapt_path {
                 components = components.with_executable(path);
             }
-            let inventory = components.inspect(&apk).await
+            let inventory = components
+                .inspect(&apk)
+                .await
                 .context("could not inspect local APK components for tracker analysis")?;
             let analysis = analyze_trackers(&metadata, &inventory);
-            if cli.json { print_json(&analysis)?; } else { print_apk_tracker_analysis(&analysis); }
+            if cli.json {
+                print_json(&analysis)?;
+            } else {
+                print_apk_tracker_analysis(&analysis);
+            }
         }
-        Commands::ApkReport { apk, aapt_path, apksigner_path, output, format } => {
+        Commands::ApkReport {
+            apk,
+            aapt_path,
+            apksigner_path,
+            output,
+            format,
+        } => {
             let mut aapt = AaptClient::new();
             if let Some(path) = aapt_path.as_ref() {
                 aapt = aapt.with_executable(path);
             }
-            let metadata = aapt.inspect(&apk).await
+            let metadata = aapt
+                .inspect(&apk)
+                .await
                 .context("could not inspect local APK metadata for audit report")?;
 
             let mut component_reader = AaptComponentClient::new();
             if let Some(path) = aapt_path {
                 component_reader = component_reader.with_executable(path);
             }
-            let components = component_reader.inspect(&apk).await
+            let components = component_reader
+                .inspect(&apk)
+                .await
                 .context("could not inspect local APK components for audit report")?;
 
             let mut signer = ApkSignerClient::new();
             if let Some(path) = apksigner_path {
                 signer = signer.with_executable(path);
             }
-            let signature = signer.verify(&apk).await
+            let signature = signer
+                .verify(&apk)
+                .await
                 .context("could not verify local APK signature for audit report")?;
 
             let permission_findings = assess_apk_manifest_permissions(&metadata);
@@ -513,16 +603,17 @@ async fn main() -> Result<()> {
                 ApkReportFormat::Html => render_apk_audit_html(&report),
             };
             if let Some(path) = output {
-                std::fs::write(&path, rendered.as_bytes())
-                    .with_context(|| format!("could not write audit report to {}", path.display()))?;
+                std::fs::write(&path, rendered.as_bytes()).with_context(|| {
+                    format!("could not write audit report to {}", path.display())
+                })?;
                 println!("Audit report written to {}", path.display());
             } else {
                 println!("{rendered}");
             }
         }
         Commands::ApkSetInspect { archive } => {
-            let inventory = inspect_apk_set(&archive)
-                .context("could not inspect local APK Set archive")?;
+            let inventory =
+                inspect_apk_set(&archive).context("could not inspect local APK Set archive")?;
             if cli.json {
                 print_json(&inventory)?;
             } else {
@@ -530,8 +621,8 @@ async fn main() -> Result<()> {
             }
         }
         Commands::ApkImportInspect { input } => {
-            let inventory = inspect_apk_input(&input)
-                .context("could not inspect local APK import input")?;
+            let inventory =
+                inspect_apk_input(&input).context("could not inspect local APK import input")?;
             if cli.json {
                 print_json(&inventory)?;
             } else {
@@ -539,7 +630,8 @@ async fn main() -> Result<()> {
             }
         }
         Commands::ApkImportAnalyze { input, aapt_path } => {
-            let report = analyze_apk_input(&input, aapt_path.as_deref()).await
+            let report = analyze_apk_input(&input, aapt_path.as_deref())
+                .await
                 .context("could not analyze local APK input manifests")?;
             if cli.json {
                 print_json(&report)?;
@@ -548,7 +640,8 @@ async fn main() -> Result<()> {
             }
         }
         Commands::ApkSetAnalyze { archive, aapt_path } => {
-            let report = analyze_apk_set(&archive, aapt_path.as_deref()).await
+            let report = analyze_apk_set(&archive, aapt_path.as_deref())
+                .await
                 .context("could not analyze APK Set split manifests")?;
             if cli.json {
                 print_json(&report)?;
@@ -556,12 +649,17 @@ async fn main() -> Result<()> {
                 print_apk_set_analysis(&report);
             }
         }
-        Commands::ApkSignature { apk, apksigner_path } => {
+        Commands::ApkSignature {
+            apk,
+            apksigner_path,
+        } => {
             let mut signer = ApkSignerClient::new();
             if let Some(path) = apksigner_path {
                 signer = signer.with_executable(path);
             }
-            let report = signer.verify(&apk).await
+            let report = signer
+                .verify(&apk)
+                .await
                 .context("could not verify local APK signature with apksigner")?;
             if cli.json {
                 print_json(&report)?;
@@ -593,20 +691,36 @@ fn print_apk_input_inventory(inventory: &ApkInputInventory) {
     println!("APK files: {}", inventory.apk_count);
     println!("Combined APK size: {} bytes", inventory.total_apk_bytes);
     for entry in &inventory.entries {
-        println!("- {:?}: {} ({} bytes)", entry.role, entry.path, entry.size_bytes);
+        println!(
+            "- {:?}: {} ({} bytes)",
+            entry.role, entry.path, entry.size_bytes
+        );
     }
-    for limitation in &inventory.limitations { println!("Note: {limitation}"); }
+    for limitation in &inventory.limitations {
+        println!("Note: {limitation}");
+    }
 }
 
 fn print_apk_set_inventory(inventory: &ApkSetInventory) {
     println!("APK Set archive: {} bytes", inventory.archive_size);
     println!("APK entries: {}", inventory.apk_count);
-    println!("Combined uncompressed APK size: {} bytes", inventory.total_uncompressed_apk_bytes);
+    println!(
+        "Combined uncompressed APK size: {} bytes",
+        inventory.total_uncompressed_apk_bytes
+    );
     for entry in &inventory.entries {
-        println!("- {:?}: {} ({} compressed / {} uncompressed bytes; ZIP method {})",
-            entry.role, entry.path, entry.compressed_size, entry.uncompressed_size, entry.compression_method);
+        println!(
+            "- {:?}: {} ({} compressed / {} uncompressed bytes; ZIP method {})",
+            entry.role,
+            entry.path,
+            entry.compressed_size,
+            entry.uncompressed_size,
+            entry.compression_method
+        );
     }
-    println!("Note: archive entries were not extracted or executed; APK contents were not analyzed.");
+    println!(
+        "Note: archive entries were not extracted or executed; APK contents were not analyzed."
+    );
 }
 
 fn print_apk_input_analysis(report: &ApkInputAnalysis) {
@@ -618,39 +732,74 @@ fn print_apk_input_analysis(report: &ApkInputAnalysis) {
         print_optional("  Package", manifest.metadata.package_name.as_deref());
         print_optional("  Version code", manifest.metadata.version_code.as_deref());
         print_optional("  Version name", manifest.metadata.version_name.as_deref());
-        println!("  Requested permissions: {}", manifest.metadata.requested_permissions.len());
-        println!("  Manifest components: {}", manifest.components.components.len());
-        println!("  SDK indicators: {}", manifest.tracker_analysis.matches.len());
+        println!(
+            "  Requested permissions: {}",
+            manifest.metadata.requested_permissions.len()
+        );
+        println!(
+            "  Manifest components: {}",
+            manifest.components.components.len()
+        );
+        println!(
+            "  SDK indicators: {}",
+            manifest.tracker_analysis.matches.len()
+        );
     }
-    println!("\nIDENTITY CONSISTENCY FINDINGS ({})", report.identity_findings.len());
+    println!(
+        "\nIDENTITY CONSISTENCY FINDINGS ({})",
+        report.identity_findings.len()
+    );
     for finding in &report.identity_findings {
-        println!("- {}: expected {}, observed {} in {}", finding.field, finding.expected, finding.observed, finding.path);
+        println!(
+            "- {}: expected {}, observed {} in {}",
+            finding.field, finding.expected, finding.observed, finding.path
+        );
     }
-    for limitation in &report.limitations { println!("Note: {limitation}"); }
+    for limitation in &report.limitations {
+        println!("Note: {limitation}");
+    }
 }
 
 fn print_apk_set_analysis(report: &ApkSetAnalysis) {
     println!("APK Set manifest analysis: {} entries", report.apk_count);
     for item in &report.manifests {
         println!("- {:?}: {}", item.role, item.path);
-        println!("  Package: {}", item.metadata.package_name.as_deref().unwrap_or("unknown"));
-        println!("  Version: {} ({})",
+        println!(
+            "  Package: {}",
+            item.metadata.package_name.as_deref().unwrap_or("unknown")
+        );
+        println!(
+            "  Version: {} ({})",
             item.metadata.version_name.as_deref().unwrap_or("unknown"),
-            item.metadata.version_code.as_deref().unwrap_or("unknown"));
-        println!("  Requested permissions: {}", item.metadata.requested_permissions.len());
-        println!("  Manifest components: {}", item.components.components.len());
-        println!("  Tracker indicators: {}", item.tracker_analysis.matches.len());
+            item.metadata.version_code.as_deref().unwrap_or("unknown")
+        );
+        println!(
+            "  Requested permissions: {}",
+            item.metadata.requested_permissions.len()
+        );
+        println!(
+            "  Manifest components: {}",
+            item.components.components.len()
+        );
+        println!(
+            "  Tracker indicators: {}",
+            item.tracker_analysis.matches.len()
+        );
     }
     if report.identity_findings.is_empty() {
         println!("Identity consistency: no observed package/version mismatches");
     } else {
         println!("Identity consistency findings:");
         for finding in &report.identity_findings {
-            println!("- {} mismatch in {}: expected {}, observed {}",
-                finding.field, finding.path, finding.expected, finding.observed);
+            println!(
+                "- {} mismatch in {}: expected {}, observed {}",
+                finding.field, finding.path, finding.expected, finding.observed
+            );
         }
     }
-    for limitation in &report.limitations { println!("Note: {limitation}"); }
+    for limitation in &report.limitations {
+        println!("Note: {limitation}");
+    }
 }
 
 fn current_unix_ms() -> u64 {
@@ -662,33 +811,45 @@ fn current_unix_ms() -> u64 {
         .unwrap_or(u64::MAX)
 }
 
-
-fn assess_component_exposure(inventory: &ApkComponentInventory) -> Vec<ApkComponentExposureFinding> {
-    inventory.components.iter().map(|component| {
-        let assessment = match (component.exported, component.permission.is_some()) {
-            (Some(false), _) => ComponentExposureAssessment::NotExported,
-            (Some(true), true) => ComponentExposureAssessment::ExportedWithComponentPermission,
-            (Some(true), false) => ComponentExposureAssessment::ExportedPermissionInheritanceUnknown,
-            (None, _) => ComponentExposureAssessment::ExportedStateUnknown,
-        };
-        ApkComponentExposureFinding {
-            kind: component.kind.clone(),
-            name: component.name.clone(),
-            exported: component.exported,
-            has_intent_filter: component.has_intent_filter,
-            component_permission: component.permission.clone(),
-            assessment,
-        }
-    }).collect()
+fn assess_component_exposure(
+    inventory: &ApkComponentInventory,
+) -> Vec<ApkComponentExposureFinding> {
+    inventory
+        .components
+        .iter()
+        .map(|component| {
+            let assessment = match (component.exported, component.permission.is_some()) {
+                (Some(false), _) => ComponentExposureAssessment::NotExported,
+                (Some(true), true) => ComponentExposureAssessment::ExportedWithComponentPermission,
+                (Some(true), false) => {
+                    ComponentExposureAssessment::ExportedPermissionInheritanceUnknown
+                }
+                (None, _) => ComponentExposureAssessment::ExportedStateUnknown,
+            };
+            ApkComponentExposureFinding {
+                kind: component.kind.clone(),
+                name: component.name.clone(),
+                exported: component.exported,
+                has_intent_filter: component.has_intent_filter,
+                component_permission: component.permission.clone(),
+                assessment,
+            }
+        })
+        .collect()
 }
 
 fn assess_apk_manifest_permissions(metadata: &ApkMetadata) -> Vec<PermissionFinding> {
-    let permissions = metadata.requested_permissions.iter().cloned().map(|name| AndroidPermission {
-        name,
-        requested: true,
-        // An APK manifest cannot reveal whether Android granted this permission on a device.
-        granted: None,
-    }).collect();
+    let permissions = metadata
+        .requested_permissions
+        .iter()
+        .cloned()
+        .map(|name| AndroidPermission {
+            name,
+            requested: true,
+            // An APK manifest cannot reveal whether Android granted this permission on a device.
+            granted: None,
+        })
+        .collect();
     privacy::assess_permissions(permissions)
 }
 
@@ -700,7 +861,25 @@ fn markdown_escape(value: &str) -> String {
                 escaped.push(' ');
             }
         } else {
-            if character == char::from(96) || matches!(character, '\\' | '*' | '_' | '{' | '}' | '[' | ']' | '<' | '>' | '#' | '+' | '-' | '.' | '!' | '|') {
+            if character == char::from(96)
+                || matches!(
+                    character,
+                    '\\' | '*'
+                        | '_'
+                        | '{'
+                        | '}'
+                        | '['
+                        | ']'
+                        | '<'
+                        | '>'
+                        | '#'
+                        | '+'
+                        | '-'
+                        | '.'
+                        | '!'
+                        | '|'
+                )
+            {
                 escaped.push('\\');
             }
             escaped.push(character);
@@ -715,11 +894,61 @@ fn render_apk_audit_markdown(report: &ApkAuditReport) -> String {
     output.push_str("# Local APK privacy audit\n\n");
     output.push_str(&format!("Report schema: {}\n\n", report.schema_version));
     output.push_str("## APK identity\n\n");
-    output.push_str(&format!("- Package: {}\n", metadata.package_name.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned())));
-    output.push_str(&format!("- Application: {}\n", metadata.application_label.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned())));
-    output.push_str(&format!("- Version: {} ({})\n", metadata.version_name.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned()), metadata.version_code.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned())));
-    output.push_str(&format!("- Minimum / target SDK: {} / {}\n", metadata.min_sdk.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned()), metadata.target_sdk.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown".to_owned())));
-    output.push_str(&format!("- Native ABIs: {}\n\n", if metadata.native_code.is_empty() { "unknown".to_owned() } else { metadata.native_code.iter().map(|value| markdown_escape(value)).collect::<Vec<_>>().join(", ") }));
+    output.push_str(&format!(
+        "- Package: {}\n",
+        metadata
+            .package_name
+            .as_deref()
+            .map(markdown_escape)
+            .unwrap_or_else(|| "unknown".to_owned())
+    ));
+    output.push_str(&format!(
+        "- Application: {}\n",
+        metadata
+            .application_label
+            .as_deref()
+            .map(markdown_escape)
+            .unwrap_or_else(|| "unknown".to_owned())
+    ));
+    output.push_str(&format!(
+        "- Version: {} ({})\n",
+        metadata
+            .version_name
+            .as_deref()
+            .map(markdown_escape)
+            .unwrap_or_else(|| "unknown".to_owned()),
+        metadata
+            .version_code
+            .as_deref()
+            .map(markdown_escape)
+            .unwrap_or_else(|| "unknown".to_owned())
+    ));
+    output.push_str(&format!(
+        "- Minimum / target SDK: {} / {}\n",
+        metadata
+            .min_sdk
+            .as_deref()
+            .map(markdown_escape)
+            .unwrap_or_else(|| "unknown".to_owned()),
+        metadata
+            .target_sdk
+            .as_deref()
+            .map(markdown_escape)
+            .unwrap_or_else(|| "unknown".to_owned())
+    ));
+    output.push_str(&format!(
+        "- Native ABIs: {}\n\n",
+        if metadata.native_code.is_empty() {
+            "unknown".to_owned()
+        } else {
+            metadata
+                .native_code
+                .iter()
+                .map(|value| markdown_escape(value))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+    ));
 
     output.push_str("## Requested manifest permissions and sensitivity\n\n");
     if report.permission_findings.is_empty() {
@@ -744,11 +973,27 @@ fn render_apk_audit_markdown(report: &ApkAuditReport) -> String {
         ("Allow backup", application.allow_backup),
         ("Uses cleartext traffic", application.uses_cleartext_traffic),
         ("Test-only", application.test_only),
-        ("Requests legacy external storage", application.request_legacy_external_storage),
+        (
+            "Requests legacy external storage",
+            application.request_legacy_external_storage,
+        ),
     ] {
-        output.push_str(&format!("- {}: {}\n", label, value.map(|flag| flag.to_string()).unwrap_or_else(|| "unknown (not explicitly declared)".to_owned())));
+        output.push_str(&format!(
+            "- {}: {}\n",
+            label,
+            value
+                .map(|flag| flag.to_string())
+                .unwrap_or_else(|| "unknown (not explicitly declared)".to_owned())
+        ));
     }
-    output.push_str(&format!("- Network security config: {}\n", application.network_security_config.as_deref().map(markdown_escape).unwrap_or_else(|| "unknown (not explicitly declared)".to_owned())));
+    output.push_str(&format!(
+        "- Network security config: {}\n",
+        application
+            .network_security_config
+            .as_deref()
+            .map(markdown_escape)
+            .unwrap_or_else(|| "unknown (not explicitly declared)".to_owned())
+    ));
     output.push_str("\nThese are explicit declarations only. Missing attributes remain unknown; platform defaults and effective runtime policy are not inferred.\n");
 
     output.push_str("\n## Declared features\n\n");
@@ -756,32 +1001,68 @@ fn render_apk_audit_markdown(report: &ApkAuditReport) -> String {
         output.push_str("- None reported\n");
     } else {
         for feature in &metadata.features {
-            let name = feature.name.as_deref().or(feature.gl_es_version.as_deref()).unwrap_or("unknown");
-            let required = match feature.required { Some(true) => "required", Some(false) => "optional", None => "not stated" };
-            output.push_str(&format!("- {} — {} ({})\n", markdown_escape(name), required, markdown_escape(&feature.source)));
+            let name = feature
+                .name
+                .as_deref()
+                .or(feature.gl_es_version.as_deref())
+                .unwrap_or("unknown");
+            let required = match feature.required {
+                Some(true) => "required",
+                Some(false) => "optional",
+                None => "not stated",
+            };
+            output.push_str(&format!(
+                "- {} — {} ({})\n",
+                markdown_escape(name),
+                required,
+                markdown_escape(&feature.source)
+            ));
         }
     }
 
     output.push_str("\n## Signature verification\n\n");
-    output.push_str(&format!("- Verified: {}\n- Signers: {}\n", report.signature.verified, report.signature.signer_count));
+    output.push_str(&format!(
+        "- Verified: {}\n- Signers: {}\n",
+        report.signature.verified, report.signature.signer_count
+    ));
     for signer in &report.signature.signers {
-        output.push_str(&format!("- Signer #{}: {}\n", signer.signer_index, signer.distinguished_name.as_deref().map(markdown_escape).unwrap_or_else(|| "certificate name unavailable".to_owned())));
+        output.push_str(&format!(
+            "- Signer #{}: {}\n",
+            signer.signer_index,
+            signer
+                .distinguished_name
+                .as_deref()
+                .map(markdown_escape)
+                .unwrap_or_else(|| "certificate name unavailable".to_owned())
+        ));
         if let Some(digest) = signer.sha256_digest.as_deref() {
             output.push_str(&format!("  - SHA-256: {}\n", markdown_escape(digest)));
         }
     }
 
     output.push_str("\n## Manifest components\n\n");
-    output.push_str(&format!("Scanned components: {}\n\n", report.components.components.len()));
+    output.push_str(&format!(
+        "Scanned components: {}\n\n",
+        report.components.components.len()
+    ));
     if report.components.components.is_empty() {
         output.push_str("- None reported\n");
     } else {
         for component in &report.components.components {
-            output.push_str(&format!("- **{}** — {} (exported: {}, enabled: {}, intent filter: {})\n",
-                markdown_escape(&component.kind), markdown_escape(&component.name),
-                component.exported.map(|value| value.to_string()).unwrap_or_else(|| "unknown".to_owned()),
-                component.enabled.map(|value| value.to_string()).unwrap_or_else(|| "unknown".to_owned()),
-                component.has_intent_filter));
+            output.push_str(&format!(
+                "- **{}** — {} (exported: {}, enabled: {}, intent filter: {})\n",
+                markdown_escape(&component.kind),
+                markdown_escape(&component.name),
+                component
+                    .exported
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|| "unknown".to_owned()),
+                component
+                    .enabled
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|| "unknown".to_owned()),
+                component.has_intent_filter
+            ));
         }
     }
 
@@ -792,9 +1073,15 @@ fn render_apk_audit_markdown(report: &ApkAuditReport) -> String {
         for finding in &report.component_exposure_findings {
             let assessment = match finding.assessment {
                 ComponentExposureAssessment::NotExported => "explicitly not exported",
-                ComponentExposureAssessment::ExportedWithComponentPermission => "exported with a component-level permission declaration",
-                ComponentExposureAssessment::ExportedPermissionInheritanceUnknown => "exported; application-level permission inheritance was not evaluated",
-                ComponentExposureAssessment::ExportedStateUnknown => "exported state not explicitly declared",
+                ComponentExposureAssessment::ExportedWithComponentPermission => {
+                    "exported with a component-level permission declaration"
+                }
+                ComponentExposureAssessment::ExportedPermissionInheritanceUnknown => {
+                    "exported; application-level permission inheritance was not evaluated"
+                }
+                ComponentExposureAssessment::ExportedStateUnknown => {
+                    "exported state not explicitly declared"
+                }
             };
             output.push_str(&format!(
                 "- **{}** — {} ({}; intent filter: {})\n",
@@ -804,33 +1091,69 @@ fn render_apk_audit_markdown(report: &ApkAuditReport) -> String {
                 finding.has_intent_filter
             ));
             if let Some(permission) = finding.component_permission.as_deref() {
-                output.push_str(&format!("  - Component permission: {}\n", markdown_escape(permission)));
+                output.push_str(&format!(
+                    "  - Component permission: {}\n",
+                    markdown_escape(permission)
+                ));
             }
         }
     }
     output.push_str("\nExported declarations identify an externally addressable manifest surface, not a vulnerability. A missing component-level permission may inherit an application-level permission, which this analysis does not inspect.\n");
 
     output.push_str("\n## SDK compatibility observations\n\n");
-    for level in [report.sdk_compatibility.min_sdk.as_ref(), report.sdk_compatibility.target_sdk.as_ref()].into_iter().flatten() {
-        output.push_str(&format!("- API {} ({})\n", level.api_level, level.android_release.as_deref().map(markdown_escape).unwrap_or_else(|| "release unknown".to_owned())));
+    for level in [
+        report.sdk_compatibility.min_sdk.as_ref(),
+        report.sdk_compatibility.target_sdk.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        output.push_str(&format!(
+            "- API {} ({})\n",
+            level.api_level,
+            level
+                .android_release
+                .as_deref()
+                .map(markdown_escape)
+                .unwrap_or_else(|| "release unknown".to_owned())
+        ));
     }
     if report.sdk_compatibility.observations.is_empty() {
         output.push_str("- No compatibility observations generated\n");
     } else {
         for observation in &report.sdk_compatibility.observations {
-            output.push_str(&format!("- **{:?}**: {}\n", observation.code, markdown_escape(&observation.message)));
+            output.push_str(&format!(
+                "- **{:?}**: {}\n",
+                observation.code,
+                markdown_escape(&observation.message)
+            ));
         }
     }
 
     output.push_str("\n## Known SDK manifest indicators\n\n");
-    output.push_str(&format!("Catalog version: {}\nMatches: {}\n\n", markdown_escape(&report.tracker_analysis.catalog_version), report.tracker_analysis.matches.len()));
+    output.push_str(&format!(
+        "Catalog version: {}\nMatches: {}\n\n",
+        markdown_escape(&report.tracker_analysis.catalog_version),
+        report.tracker_analysis.matches.len()
+    ));
     if report.tracker_analysis.matches.is_empty() {
-        output.push_str("- No bundled signatures matched; this does not mean the APK is tracker-free\n");
+        output.push_str(
+            "- No bundled signatures matched; this does not mean the APK is tracker-free\n",
+        );
     } else {
         for item in &report.tracker_analysis.matches {
-            output.push_str(&format!("- **{}** — {:?}, {}% indicator-match confidence\n", markdown_escape(&item.name), item.category, item.confidence));
+            output.push_str(&format!(
+                "- **{}** — {:?}, {}% indicator-match confidence\n",
+                markdown_escape(&item.name),
+                item.category,
+                item.confidence
+            ));
             for evidence in &item.evidence {
-                output.push_str(&format!("  - {} ({})\n", markdown_escape(&evidence.declared_component), markdown_escape(&evidence.component_kind)));
+                output.push_str(&format!(
+                    "  - {} ({})\n",
+                    markdown_escape(&evidence.declared_component),
+                    markdown_escape(&evidence.component_kind)
+                ));
             }
         }
     }
@@ -845,7 +1168,6 @@ fn render_apk_audit_markdown(report: &ApkAuditReport) -> String {
     output.push_str("\nThis report is static evidence from local tools. It is not a malware verdict, runtime behavior trace, or publisher trust assessment.\n");
     output
 }
-
 
 fn html_escape(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
@@ -868,7 +1190,9 @@ fn html_escape(value: &str) -> String {
 }
 
 fn html_value(value: Option<&str>) -> String {
-    value.map(html_escape).unwrap_or_else(|| "Unknown".to_owned())
+    value
+        .map(html_escape)
+        .unwrap_or_else(|| "Unknown".to_owned())
 }
 
 fn render_apk_audit_html(report: &ApkAuditReport) -> String {
@@ -908,13 +1232,26 @@ footer{margin-top:2rem;color:GrayText;font-size:.9rem}
     let metadata = &report.metadata;
     for (label, value) in [
         ("Package", html_value(metadata.package_name.as_deref())),
-        ("Application", html_value(metadata.application_label.as_deref())),
+        (
+            "Application",
+            html_value(metadata.application_label.as_deref()),
+        ),
         ("Version name", html_value(metadata.version_name.as_deref())),
         ("Version code", html_value(metadata.version_code.as_deref())),
         ("Minimum SDK", html_value(metadata.min_sdk.as_deref())),
         ("Target SDK", html_value(metadata.target_sdk.as_deref())),
-        ("Launchable activity", html_value(metadata.launchable_activity.as_deref())),
-        ("Native ABIs", if metadata.native_code.is_empty() { "Unknown".to_owned() } else { html_escape(&metadata.native_code.join(", ")) }),
+        (
+            "Launchable activity",
+            html_value(metadata.launchable_activity.as_deref()),
+        ),
+        (
+            "Native ABIs",
+            if metadata.native_code.is_empty() {
+                "Unknown".to_owned()
+            } else {
+                html_escape(&metadata.native_code.join(", "))
+            },
+        ),
     ] {
         output.push_str(&format!(
             "<div class=\"metric\"><strong>{}</strong>{}</div>",
@@ -946,13 +1283,37 @@ footer{margin-top:2rem;color:GrayText;font-size:.9rem}
     for (label, value) in [
         ("Debuggable", report.components.application.debuggable),
         ("Allow backup", report.components.application.allow_backup),
-        ("Uses cleartext traffic", report.components.application.uses_cleartext_traffic),
+        (
+            "Uses cleartext traffic",
+            report.components.application.uses_cleartext_traffic,
+        ),
         ("Test-only", report.components.application.test_only),
-        ("Requests legacy external storage", report.components.application.request_legacy_external_storage),
+        (
+            "Requests legacy external storage",
+            report
+                .components
+                .application
+                .request_legacy_external_storage,
+        ),
     ] {
-        output.push_str(&format!("<div class=\"metric\"><strong>{}</strong>{}</div>", html_escape(label), value.map(|flag| flag.to_string()).unwrap_or_else(|| "Unknown (not explicitly declared)".to_owned())));
+        output.push_str(&format!(
+            "<div class=\"metric\"><strong>{}</strong>{}</div>",
+            html_escape(label),
+            value
+                .map(|flag| flag.to_string())
+                .unwrap_or_else(|| "Unknown (not explicitly declared)".to_owned())
+        ));
     }
-    output.push_str(&format!("<div class=\"metric\"><strong>Network security config</strong>{}</div>", report.components.application.network_security_config.as_deref().map(html_escape).unwrap_or_else(|| "Unknown (not explicitly declared)".to_owned())));
+    output.push_str(&format!(
+        "<div class=\"metric\"><strong>Network security config</strong>{}</div>",
+        report
+            .components
+            .application
+            .network_security_config
+            .as_deref()
+            .map(html_escape)
+            .unwrap_or_else(|| "Unknown (not explicitly declared)".to_owned())
+    ));
     output.push_str("</div><p class=\"muted\">Explicit declarations only. Missing attributes remain unknown; Android defaults and effective runtime policy are not inferred.</p></section>\n");
 
     output.push_str("<section><h2>Declared hardware and software features</h2>");
@@ -961,7 +1322,11 @@ footer{margin-top:2rem;color:GrayText;font-size:.9rem}
     } else {
         output.push_str("<table><thead><tr><th>Feature</th><th>Requirement</th><th>Source</th></tr></thead><tbody>");
         for feature in &metadata.features {
-            let name = feature.name.as_deref().or(feature.gl_es_version.as_deref()).unwrap_or("Unknown");
+            let name = feature
+                .name
+                .as_deref()
+                .or(feature.gl_es_version.as_deref())
+                .unwrap_or("Unknown");
             let requirement = match feature.required {
                 Some(true) => "Required",
                 Some(false) => "Optional",
@@ -981,13 +1346,16 @@ footer{margin-top:2rem;color:GrayText;font-size:.9rem}
     output.push_str("<section><h2>Signature verification</h2>");
     output.push_str(&format!(
         "<p>Verified: <strong>{}</strong> · Signers: <strong>{}</strong></p>",
-        report.signature.verified,
-        report.signature.signer_count
+        report.signature.verified, report.signature.signer_count
     ));
     if !report.signature.schemes.is_empty() {
         output.push_str("<ul>");
         for scheme in &report.signature.schemes {
-            output.push_str(&format!("<li>{}: {}</li>", html_escape(&scheme.name), scheme.verified));
+            output.push_str(&format!(
+                "<li>{}: {}</li>",
+                html_escape(&scheme.name),
+                scheme.verified
+            ));
         }
         output.push_str("</ul>");
     }
@@ -1033,8 +1401,12 @@ footer{margin-top:2rem;color:GrayText;font-size:.9rem}
         for finding in &report.component_exposure_findings {
             let assessment = match finding.assessment {
                 ComponentExposureAssessment::NotExported => "Explicitly not exported",
-                ComponentExposureAssessment::ExportedWithComponentPermission => "Exported with component-level permission",
-                ComponentExposureAssessment::ExportedPermissionInheritanceUnknown => "Exported; application-level permission inheritance not evaluated",
+                ComponentExposureAssessment::ExportedWithComponentPermission => {
+                    "Exported with component-level permission"
+                }
+                ComponentExposureAssessment::ExportedPermissionInheritanceUnknown => {
+                    "Exported; application-level permission inheritance not evaluated"
+                }
                 ComponentExposureAssessment::ExportedStateUnknown => "Exported state unknown",
             };
             output.push_str(&format!(
@@ -1086,7 +1458,9 @@ footer{margin-top:2rem;color:GrayText;font-size:.9rem}
         report.tracker_analysis.matches.len()
     ));
     if report.tracker_analysis.matches.is_empty() {
-        output.push_str("<p>No bundled signatures matched. This does not mean the APK is tracker-free.</p>");
+        output.push_str(
+            "<p>No bundled signatures matched. This does not mean the APK is tracker-free.</p>",
+        );
     } else {
         output.push_str("<ul>");
         for item in &report.tracker_analysis.matches {
@@ -1129,25 +1503,54 @@ footer{margin-top:2rem;color:GrayText;font-size:.9rem}
 fn print_analysis(report: &DeviceAnalysisReport) {
     use clean_your_phone_knowledge::ProfileResolution;
     match &report.profile {
-        ProfileResolution::Matched { profile, score } => println!("Device profile: {} (match score {})", profile.display_name, score),
-        ProfileResolution::Ambiguous { profiles } => println!("Device profile: ambiguous ({} matching profiles)", profiles.len()),
+        ProfileResolution::Matched { profile, score } => println!(
+            "Device profile: {} (match score {})",
+            profile.display_name, score
+        ),
+        ProfileResolution::Ambiguous { profiles } => println!(
+            "Device profile: ambiguous ({} matching profiles)",
+            profiles.len()
+        ),
         ProfileResolution::NoMatch => println!("Device profile: no reviewed exact match"),
     }
     println!("\nPACKAGE ANALYSIS");
-    println!("{:<48} {:<20} {:<10} {:<8} PLAN", "PACKAGE", "CLASSIFICATION", "RISK", "CONF.");
+    println!(
+        "{:<48} {:<20} {:<10} {:<8} PLAN",
+        "PACKAGE", "CLASSIFICATION", "RISK", "CONF."
+    );
     for finding in &report.findings {
         println!(
             "{:<48} {:<20} {:<10} {:<8} {}",
             truncate(&finding.package_name, 48),
-            finding.classification.as_ref().map(|v| format!("{v:?}")).unwrap_or_else(|| format!("{:?}", finding.status)),
-            finding.risk.map(|v| format!("{v:?}")).unwrap_or_else(|| "-".to_owned()),
-            finding.confidence.map(|v| format!("{v}%")).unwrap_or_else(|| "-".to_owned()),
-            if finding.plan_candidate { "proposed" } else { "-" }
+            finding
+                .classification
+                .as_ref()
+                .map(|v| format!("{v:?}"))
+                .unwrap_or_else(|| format!("{:?}", finding.status)),
+            finding
+                .risk
+                .map(|v| format!("{v:?}"))
+                .unwrap_or_else(|| "-".to_owned()),
+            finding
+                .confidence
+                .map(|v| format!("{v}%"))
+                .unwrap_or_else(|| "-".to_owned()),
+            if finding.plan_candidate {
+                "proposed"
+            } else {
+                "-"
+            }
         );
     }
-    println!("\nPROPOSED PLAN: {} item(s)", report.cleanup_plan.items.len());
+    println!(
+        "\nPROPOSED PLAN: {} item(s)",
+        report.cleanup_plan.items.len()
+    );
     for item in &report.cleanup_plan.items {
-        println!("- {} — {} confidence, {:?} risk; approval required", item.package_name, item.confidence, item.risk);
+        println!(
+            "- {} — {} confidence, {:?} risk; approval required",
+            item.package_name, item.confidence, item.risk
+        );
     }
     println!("Plan is non-executable. No device changes were performed.");
 }
@@ -1198,19 +1601,32 @@ fn print_optional(label: &str, value: Option<&str>) {
     println!("{label}: {}", value.unwrap_or("unknown"));
 }
 
-
 fn print_apk_sdk_analysis(analysis: &ApkSdkAnalysis) {
     fn print_level(label: &str, level: Option<&clean_your_phone_apk::SdkLevel>) {
         match level {
-            Some(level) => println!("{label}: API {} ({})", level.api_level, level.android_release.as_deref().unwrap_or("unknown Android release")),
+            Some(level) => println!(
+                "{label}: API {} ({})",
+                level.api_level,
+                level
+                    .android_release
+                    .as_deref()
+                    .unwrap_or("unknown Android release")
+            ),
             None => println!("{label}: unknown / not numeric"),
         }
     }
     print_level("Minimum SDK", analysis.min_sdk.as_ref());
     print_level("Target SDK", analysis.target_sdk.as_ref());
-    println!("\nCOMPATIBILITY OBSERVATIONS ({})", analysis.observations.len());
-    for observation in &analysis.observations { println!("- {:?}: {}", observation.code, observation.message); }
-    println!("\nThese observations describe declared compatibility behavior, not vulnerabilities or proof of runtime behavior.");
+    println!(
+        "\nCOMPATIBILITY OBSERVATIONS ({})",
+        analysis.observations.len()
+    );
+    for observation in &analysis.observations {
+        println!("- {:?}: {}", observation.code, observation.message);
+    }
+    println!(
+        "\nThese observations describe declared compatibility behavior, not vulnerabilities or proof of runtime behavior."
+    );
 }
 
 fn print_apk_metadata(metadata: &ApkMetadata) {
@@ -1220,14 +1636,29 @@ fn print_apk_metadata(metadata: &ApkMetadata) {
     print_optional("Version name", metadata.version_name.as_deref());
     print_optional("Minimum SDK", metadata.min_sdk.as_deref());
     print_optional("Target SDK", metadata.target_sdk.as_deref());
-    print_optional("Launchable activity", metadata.launchable_activity.as_deref());
-    println!("Native ABIs: {}", if metadata.native_code.is_empty() { "unknown".to_owned() } else { metadata.native_code.join(", ") });
+    print_optional(
+        "Launchable activity",
+        metadata.launchable_activity.as_deref(),
+    );
+    println!(
+        "Native ABIs: {}",
+        if metadata.native_code.is_empty() {
+            "unknown".to_owned()
+        } else {
+            metadata.native_code.join(", ")
+        }
+    );
     print_apk_features(&metadata.features);
-    println!("\nREQUESTED MANIFEST PERMISSIONS ({})", metadata.requested_permissions.len());
+    println!(
+        "\nREQUESTED MANIFEST PERMISSIONS ({})",
+        metadata.requested_permissions.len()
+    );
     for permission in &metadata.requested_permissions {
         println!("- {permission}");
     }
-    println!("\nManifest metadata describes declarations, not runtime grant state or actual access.");
+    println!(
+        "\nManifest metadata describes declarations, not runtime grant state or actual access."
+    );
 }
 
 fn print_apk_features(features: &[ApkFeature]) {
@@ -1248,53 +1679,135 @@ fn print_apk_features(features: &[ApkFeature]) {
             println!("  OpenGL ES version: {version}");
         }
     }
-    println!("Feature declarations describe compatibility/filtering metadata, not proof that hardware is present or currently usable.");
+    println!(
+        "Feature declarations describe compatibility/filtering metadata, not proof that hardware is present or currently usable."
+    );
 }
 
 fn print_apk_components(inventory: &ApkComponentInventory) {
     println!("APPLICATION SECURITY DECLARATIONS");
-    println!("  Debuggable: {}", inventory.application.debuggable.map(|v| v.to_string()).unwrap_or_else(|| "unknown / not declared".into()));
-    println!("  Allow backup: {}", inventory.application.allow_backup.map(|v| v.to_string()).unwrap_or_else(|| "unknown / not declared".into()));
-    println!("  Cleartext traffic: {}", inventory.application.uses_cleartext_traffic.map(|v| v.to_string()).unwrap_or_else(|| "unknown / not declared".into()));
-    println!("  Test-only: {}", inventory.application.test_only.map(|v| v.to_string()).unwrap_or_else(|| "unknown / not declared".into()));
-    println!("  Legacy external storage: {}", inventory.application.request_legacy_external_storage.map(|v| v.to_string()).unwrap_or_else(|| "unknown / not declared".into()));
-    print_optional("  Network security config", inventory.application.network_security_config.as_deref());
+    println!(
+        "  Debuggable: {}",
+        inventory
+            .application
+            .debuggable
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "unknown / not declared".into())
+    );
+    println!(
+        "  Allow backup: {}",
+        inventory
+            .application
+            .allow_backup
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "unknown / not declared".into())
+    );
+    println!(
+        "  Cleartext traffic: {}",
+        inventory
+            .application
+            .uses_cleartext_traffic
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "unknown / not declared".into())
+    );
+    println!(
+        "  Test-only: {}",
+        inventory
+            .application
+            .test_only
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "unknown / not declared".into())
+    );
+    println!(
+        "  Legacy external storage: {}",
+        inventory
+            .application
+            .request_legacy_external_storage
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "unknown / not declared".into())
+    );
+    print_optional(
+        "  Network security config",
+        inventory.application.network_security_config.as_deref(),
+    );
     println!("\nAPK MANIFEST COMPONENTS ({})", inventory.components.len());
     for component in &inventory.components {
         println!("\n{}: {}", component.kind, component.name);
-        println!("  Exported: {}", component.exported.map(|value| value.to_string()).unwrap_or_else(|| "unknown / not declared".to_owned()));
-        println!("  Enabled: {}", component.enabled.map(|value| value.to_string()).unwrap_or_else(|| "unknown / not declared".to_owned()));
+        println!(
+            "  Exported: {}",
+            component
+                .exported
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "unknown / not declared".to_owned())
+        );
+        println!(
+            "  Enabled: {}",
+            component
+                .enabled
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "unknown / not declared".to_owned())
+        );
         print_optional("  Permission", component.permission.as_deref());
         println!("  Has intent filter: {}", component.has_intent_filter);
     }
-    println!("\nManifest declarations are not proof of runtime reachability or exploitability. Exported is reported only when explicitly declared; platform defaults are not inferred.");
+    println!(
+        "\nManifest declarations are not proof of runtime reachability or exploitability. Exported is reported only when explicitly declared; platform defaults are not inferred."
+    );
 }
 
 fn print_apk_tracker_analysis(analysis: &TrackerAnalysis) {
     println!("Tracker signature catalog: {}", analysis.catalog_version);
     print_optional("APK package", analysis.package_name.as_deref());
-    println!("Manifest components scanned: {}", analysis.scanned_components);
+    println!(
+        "Manifest components scanned: {}",
+        analysis.scanned_components
+    );
     println!("SDK indicators: {}", analysis.matches.len());
     for item in &analysis.matches {
-        println!("\n{} — {:?} ({}% match confidence)", item.name, item.category, item.confidence);
+        println!(
+            "\n{} — {:?} ({}% match confidence)",
+            item.name, item.category, item.confidence
+        );
         println!("Signature: {}", item.signature_id);
         for evidence in &item.evidence {
-            println!("  - {} ({})", evidence.declared_component, evidence.component_kind);
+            println!(
+                "  - {} ({})",
+                evidence.declared_component, evidence.component_kind
+            );
         }
     }
     if analysis.matches.is_empty() {
         println!("No bundled tracker SDK component signatures matched.");
     }
     println!("\nLimitations:");
-    for limitation in &analysis.limitations { println!("- {limitation}"); }
-    println!("A signature match is not proof of SDK activity, malicious behavior, or data transmission.");
+    for limitation in &analysis.limitations {
+        println!("- {limitation}");
+    }
+    println!(
+        "A signature match is not proof of SDK activity, malicious behavior, or data transmission."
+    );
 }
 
 fn print_apk_signature(report: &ApkSignatureReport) {
-    println!("Signature verification: {}", if report.verified { "verified" } else { "not verified" });
+    println!(
+        "Signature verification: {}",
+        if report.verified {
+            "verified"
+        } else {
+            "not verified"
+        }
+    );
     println!("Signer count: {}", report.signer_count);
     for scheme in &report.schemes {
-        println!("Scheme {}: {}", scheme.name, if scheme.verified { "verified" } else { "not verified" });
+        println!(
+            "Scheme {}: {}",
+            scheme.name,
+            if scheme.verified {
+                "verified"
+            } else {
+                "not verified"
+            }
+        );
     }
     for signer in &report.signers {
         println!("\nSigner #{}", signer.signer_index);
@@ -1303,7 +1816,9 @@ fn print_apk_signature(report: &ApkSignatureReport) {
         print_optional("  SHA-1", signer.sha1_digest.as_deref());
         print_optional("  MD5", signer.md5_digest.as_deref());
     }
-    println!("\nCertificate fingerprints identify the signing certificate; they do not establish publisher trust by themselves.");
+    println!(
+        "\nCertificate fingerprints identify the signing certificate; they do not establish publisher trust by themselves."
+    );
 }
 
 fn print_app_ops(operations: &[AndroidAppOp]) {
@@ -1313,7 +1828,11 @@ fn print_app_ops(operations: &[AndroidAppOp]) {
     }
     println!("{:<36} MODE", "APP OPERATION");
     for operation in operations {
-        println!("{:<36} {}", truncate(&operation.operation, 36), operation.mode);
+        println!(
+            "{:<36} {}",
+            truncate(&operation.operation, 36),
+            operation.mode
+        );
     }
     println!("\nAppOps modes describe Android policy state, not proof of actual app access.");
 }
@@ -1323,10 +1842,17 @@ fn print_permissions(findings: &[clean_your_phone_app::privacy::PermissionFindin
         println!("No permission entries were reported for this package.");
         return;
     }
-    println!("{:<58} {:<9} {:<9} {:<13} DOMAIN", "PERMISSION", "REQUESTED", "GRANTED", "SENSITIVITY");
+    println!(
+        "{:<58} {:<9} {:<9} {:<13} DOMAIN",
+        "PERMISSION", "REQUESTED", "GRANTED", "SENSITIVITY"
+    );
     for finding in findings {
         let requested = if finding.requested { "yes" } else { "no" };
-        let granted = match finding.granted { Some(true) => "yes", Some(false) => "no", None => "unknown" };
+        let granted = match finding.granted {
+            Some(true) => "yes",
+            Some(false) => "no",
+            None => "unknown",
+        };
         println!(
             "{:<58} {:<9} {:<9} {:<13} {:?}",
             truncate(&finding.name, 58),
@@ -1406,7 +1932,6 @@ mod tests {
         assert!(!html.contains("https://"));
     }
 
-
     use super::*;
 
     #[test]
@@ -1427,14 +1952,32 @@ mod tests {
         };
         let findings = assess_apk_manifest_permissions(&metadata);
         assert_eq!(findings.len(), 3);
-        let camera = findings.iter().find(|finding| finding.name == "android.permission.CAMERA").unwrap();
-        assert_eq!(camera.sensitivity, clean_your_phone_app::privacy::PermissionSensitivity::High);
+        let camera = findings
+            .iter()
+            .find(|finding| finding.name == "android.permission.CAMERA")
+            .unwrap();
+        assert_eq!(
+            camera.sensitivity,
+            clean_your_phone_app::privacy::PermissionSensitivity::High
+        );
         assert_eq!(camera.granted, None);
         assert!(camera.requested);
-        let internet = findings.iter().find(|finding| finding.name == "android.permission.INTERNET").unwrap();
-        assert_eq!(internet.sensitivity, clean_your_phone_app::privacy::PermissionSensitivity::Moderate);
-        let unknown = findings.iter().find(|finding| finding.name == "com.vendor.permission.PRIVATE").unwrap();
-        assert_eq!(unknown.sensitivity, clean_your_phone_app::privacy::PermissionSensitivity::Unclassified);
+        let internet = findings
+            .iter()
+            .find(|finding| finding.name == "android.permission.INTERNET")
+            .unwrap();
+        assert_eq!(
+            internet.sensitivity,
+            clean_your_phone_app::privacy::PermissionSensitivity::Moderate
+        );
+        let unknown = findings
+            .iter()
+            .find(|finding| finding.name == "com.vendor.permission.PRIVATE")
+            .unwrap();
+        assert_eq!(
+            unknown.sensitivity,
+            clean_your_phone_app::privacy::PermissionSensitivity::Unclassified
+        );
         assert_eq!(unknown.granted, None);
     }
 
@@ -1478,11 +2021,23 @@ mod tests {
         };
         let findings = assess_component_exposure(&inventory);
         assert_eq!(findings.len(), 4);
-        assert_eq!(findings[0].assessment, ComponentExposureAssessment::ExportedPermissionInheritanceUnknown);
+        assert_eq!(
+            findings[0].assessment,
+            ComponentExposureAssessment::ExportedPermissionInheritanceUnknown
+        );
         assert!(findings[0].has_intent_filter);
-        assert_eq!(findings[1].assessment, ComponentExposureAssessment::ExportedWithComponentPermission);
-        assert_eq!(findings[2].assessment, ComponentExposureAssessment::NotExported);
-        assert_eq!(findings[3].assessment, ComponentExposureAssessment::ExportedStateUnknown);
+        assert_eq!(
+            findings[1].assessment,
+            ComponentExposureAssessment::ExportedWithComponentPermission
+        );
+        assert_eq!(
+            findings[2].assessment,
+            ComponentExposureAssessment::NotExported
+        );
+        assert_eq!(
+            findings[3].assessment,
+            ComponentExposureAssessment::ExportedStateUnknown
+        );
     }
 
     #[test]

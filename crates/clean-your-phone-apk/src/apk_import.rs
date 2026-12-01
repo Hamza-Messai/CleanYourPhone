@@ -1,7 +1,7 @@
 //! Unified, bounded inventory for local APK, APK Set, and split-directory inputs.
 //! This module discovers paths and metadata only; it never extracts or executes APK code.
 
-use crate::{inspect_apk_set, ApkSetEntryRole, ApkSetError};
+use crate::{ApkSetEntryRole, ApkSetError, inspect_apk_set};
 use serde::{Deserialize, Serialize};
 use std::{
     fmt,
@@ -57,13 +57,24 @@ impl fmt::Display for ApkInputError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(message) => write!(f, "local APK input I/O error: {message}"),
-            Self::UnsupportedInput => f.write_str("input must be an .apk file, .apks archive, or directory"),
-            Self::SymbolicLink(path) => write!(f, "symbolic links are not accepted in APK import inputs: {path}"),
-            Self::DirectoryTooDeep => f.write_str("split directory exceeds the maximum traversal depth"),
-            Self::TooManyEntries => f.write_str("split directory contains too many filesystem entries"),
+            Self::UnsupportedInput => {
+                f.write_str("input must be an .apk file, .apks archive, or directory")
+            }
+            Self::SymbolicLink(path) => write!(
+                f,
+                "symbolic links are not accepted in APK import inputs: {path}"
+            ),
+            Self::DirectoryTooDeep => {
+                f.write_str("split directory exceeds the maximum traversal depth")
+            }
+            Self::TooManyEntries => {
+                f.write_str("split directory contains too many filesystem entries")
+            }
             Self::TooManyApks => f.write_str("input contains more than 4096 APK files"),
             Self::ApkTooLarge(path) => write!(f, "APK exceeds the 1 GiB per-file limit: {path}"),
-            Self::TotalSizeTooLarge => f.write_str("combined APK files exceed the 4 GiB total limit"),
+            Self::TotalSizeTooLarge => {
+                f.write_str("combined APK files exceed the 4 GiB total limit")
+            }
             Self::EmptyInput => f.write_str("input contains no APK files"),
             Self::ApkSet(message) => write!(f, "APK Set inventory failed: {message}"),
         }
@@ -72,11 +83,17 @@ impl fmt::Display for ApkInputError {
 impl std::error::Error for ApkInputError {}
 
 fn apk_role(path: &str) -> ApkSetEntryRole {
-    let name = path.rsplit(|character| character == '/' || character == '\\')
-        .next().unwrap_or(path).to_ascii_lowercase();
+    let name = path
+        .rsplit(|character| character == '/' || character == '\\')
+        .next()
+        .unwrap_or(path)
+        .to_ascii_lowercase();
     if name == "base.apk" || name == "base-master.apk" {
         ApkSetEntryRole::Base
-    } else if name.starts_with("split_config_") || name.starts_with("split_") || name.ends_with("-config.apk") {
+    } else if name.starts_with("split_config_")
+        || name.starts_with("split_")
+        || name.ends_with("-config.apk")
+    {
         ApkSetEntryRole::Split
     } else if name == "standalone.apk" {
         ApkSetEntryRole::Standalone
@@ -86,7 +103,9 @@ fn apk_role(path: &str) -> ApkSetEntryRole {
 }
 
 fn is_apk(path: &Path) -> bool {
-    path.extension().and_then(|value| value.to_str()).is_some_and(|value| value.eq_ignore_ascii_case("apk"))
+    path.extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|value| value.eq_ignore_ascii_case("apk"))
 }
 
 fn push_entry(
@@ -101,11 +120,17 @@ fn push_entry(
     if entries.len() >= MAX_APK_FILES {
         return Err(ApkInputError::TooManyApks);
     }
-    *total = total.checked_add(size).ok_or(ApkInputError::TotalSizeTooLarge)?;
+    *total = total
+        .checked_add(size)
+        .ok_or(ApkInputError::TotalSizeTooLarge)?;
     if *total > MAX_TOTAL_APK_BYTES {
         return Err(ApkInputError::TotalSizeTooLarge);
     }
-    entries.push(ApkInputEntry { role: apk_role(&path), path, size_bytes: size });
+    entries.push(ApkInputEntry {
+        role: apk_role(&path),
+        path,
+        size_bytes: size,
+    });
     Ok(())
 }
 
@@ -121,8 +146,8 @@ impl DirectoryWalker {
             return Err(ApkInputError::DirectoryTooDeep);
         }
         let mut children = Vec::new();
-        for entry in std::fs::read_dir(directory)
-            .map_err(|error| ApkInputError::Io(error.to_string()))?
+        for entry in
+            std::fs::read_dir(directory).map_err(|error| ApkInputError::Io(error.to_string()))?
         {
             self.visited += 1;
             if self.visited > MAX_VISITED_ENTRIES {
@@ -147,7 +172,8 @@ impl DirectoryWalker {
                 if !canonical.starts_with(&self.root) {
                     return Err(ApkInputError::SymbolicLink(child.display().to_string()));
                 }
-                let relative = child.strip_prefix(&self.root)
+                let relative = child
+                    .strip_prefix(&self.root)
                     .map_err(|error| ApkInputError::Io(error.to_string()))?;
                 push_entry(
                     &mut self.entries,
@@ -164,18 +190,23 @@ impl DirectoryWalker {
 /// Discovers a user-selected APK input without extracting archives or following symlinks.
 pub fn inspect_apk_input(path: impl AsRef<Path>) -> Result<ApkInputInventory, ApkInputError> {
     let path = path.as_ref();
-    let metadata = std::fs::symlink_metadata(path)
-        .map_err(|error| ApkInputError::Io(error.to_string()))?;
+    let metadata =
+        std::fs::symlink_metadata(path).map_err(|error| ApkInputError::Io(error.to_string()))?;
     if metadata.file_type().is_symlink() {
         return Err(ApkInputError::SymbolicLink(path.display().to_string()));
     }
 
     if metadata.is_file() && is_apk(path) {
-        let canonical = std::fs::canonicalize(path)
-            .map_err(|error| ApkInputError::Io(error.to_string()))?;
+        let canonical =
+            std::fs::canonicalize(path).map_err(|error| ApkInputError::Io(error.to_string()))?;
         let mut entries = Vec::new();
         let mut total = 0;
-        push_entry(&mut entries, &mut total, canonical.display().to_string(), metadata.len())?;
+        push_entry(
+            &mut entries,
+            &mut total,
+            canonical.display().to_string(),
+            metadata.len(),
+        )?;
         return Ok(ApkInputInventory {
             kind: ApkInputKind::SingleApk,
             source: canonical.display().to_string(),
@@ -189,16 +220,29 @@ pub fn inspect_apk_input(path: impl AsRef<Path>) -> Result<ApkInputInventory, Ap
         });
     }
 
-    if metadata.is_file() && path.extension().and_then(|value| value.to_str()).is_some_and(|value| value.eq_ignore_ascii_case("apks")) {
-        let inventory = inspect_apk_set(path).map_err(|error: ApkSetError| ApkInputError::ApkSet(error.to_string()))?;
-        let entries = inventory.entries.into_iter().map(|entry| ApkInputEntry {
-            path: entry.path,
-            role: entry.role,
-            size_bytes: entry.uncompressed_size,
-        }).collect();
+    if metadata.is_file()
+        && path
+            .extension()
+            .and_then(|value| value.to_str())
+            .is_some_and(|value| value.eq_ignore_ascii_case("apks"))
+    {
+        let inventory = inspect_apk_set(path)
+            .map_err(|error: ApkSetError| ApkInputError::ApkSet(error.to_string()))?;
+        let entries = inventory
+            .entries
+            .into_iter()
+            .map(|entry| ApkInputEntry {
+                path: entry.path,
+                role: entry.role,
+                size_bytes: entry.uncompressed_size,
+            })
+            .collect();
         return Ok(ApkInputInventory {
             kind: ApkInputKind::ApkSetArchive,
-            source: std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()).display().to_string(),
+            source: std::fs::canonicalize(path)
+                .unwrap_or_else(|_| path.to_path_buf())
+                .display()
+                .to_string(),
             apk_count: inventory.apk_count,
             total_apk_bytes: inventory.total_uncompressed_apk_bytes,
             entries,
@@ -211,14 +255,21 @@ pub fn inspect_apk_input(path: impl AsRef<Path>) -> Result<ApkInputInventory, Ap
     }
 
     if metadata.is_dir() {
-        let root = std::fs::canonicalize(path)
-            .map_err(|error| ApkInputError::Io(error.to_string()))?;
-        let mut walker = DirectoryWalker { root: root.clone(), entries: Vec::new(), total: 0, visited: 0 };
+        let root =
+            std::fs::canonicalize(path).map_err(|error| ApkInputError::Io(error.to_string()))?;
+        let mut walker = DirectoryWalker {
+            root: root.clone(),
+            entries: Vec::new(),
+            total: 0,
+            visited: 0,
+        };
         walker.visit(&root, 0)?;
         if walker.entries.is_empty() {
             return Err(ApkInputError::EmptyInput);
         }
-        walker.entries.sort_by(|left, right| left.path.cmp(&right.path));
+        walker
+            .entries
+            .sort_by(|left, right| left.path.cmp(&right.path));
         return Ok(ApkInputInventory {
             kind: ApkInputKind::SplitDirectory,
             source: root.display().to_string(),
@@ -255,10 +306,14 @@ mod tests {
             std::fs::create_dir(&path).unwrap();
             Self(path)
         }
-        fn path(&self) -> &Path { &self.0 }
+        fn path(&self) -> &Path {
+            &self.0
+        }
     }
     impl Drop for TestDirectory {
-        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
     }
 
     #[test]
@@ -291,11 +346,17 @@ mod tests {
     #[test]
     fn rejects_empty_directory_and_oversized_apk() {
         let directory = TestDirectory::new();
-        assert_eq!(inspect_apk_input(directory.path()), Err(ApkInputError::EmptyInput));
+        assert_eq!(
+            inspect_apk_input(directory.path()),
+            Err(ApkInputError::EmptyInput)
+        );
         let apk = directory.path().join("too-large.apk");
         let file = std::fs::File::create(&apk).unwrap();
         file.set_len(MAX_APK_BYTES + 1).unwrap();
-        assert!(matches!(inspect_apk_input(apk), Err(ApkInputError::ApkTooLarge(_))));
+        assert!(matches!(
+            inspect_apk_input(apk),
+            Err(ApkInputError::ApkTooLarge(_))
+        ));
     }
 
     #[cfg(unix)]
@@ -306,6 +367,9 @@ mod tests {
         let target = directory.path().join("target.apk");
         std::fs::write(&target, b"apk").unwrap();
         symlink(&target, directory.path().join("linked.apk")).unwrap();
-        assert!(matches!(inspect_apk_input(directory.path()), Err(ApkInputError::SymbolicLink(_))));
+        assert!(matches!(
+            inspect_apk_input(directory.path()),
+            Err(ApkInputError::SymbolicLink(_))
+        ));
     }
 }

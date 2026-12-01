@@ -3,7 +3,10 @@
 //! The directory is created with owner-only permissions on Unix. Windows uses the current
 //! user's roaming application-data directory and inherited Windows ACLs; this module does not
 //! rewrite or claim to validate Windows ACLs.
-use std::{env, fs, io, path::{Path, PathBuf}};
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum TrustStorageError {
@@ -23,14 +26,26 @@ pub fn default_trust_database_path() -> Result<PathBuf, TrustStorageError> {
     let root = (if cfg!(target_os = "windows") {
         env::var_os("APPDATA").map(PathBuf::from)
     } else if cfg!(target_os = "macos") {
-        env::var_os("HOME").map(|home| PathBuf::from(home).join("Library").join("Application Support"))
-    } else {
-        env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|path| path.is_absolute()).or_else(|| {
-            env::var_os("HOME").map(|home| PathBuf::from(home).join(".local").join("share"))
+        env::var_os("HOME").map(|home| {
+            PathBuf::from(home)
+                .join("Library")
+                .join("Application Support")
         })
-    }).filter(|path| path.is_absolute()).ok_or(TrustStorageError::NoUserDataDirectory)?;
+    } else {
+        env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .or_else(|| {
+                env::var_os("HOME").map(|home| PathBuf::from(home).join(".local").join("share"))
+            })
+    })
+    .filter(|path| path.is_absolute())
+    .ok_or(TrustStorageError::NoUserDataDirectory)?;
 
-    Ok(root.join("CleanYourPhone").join("trust").join("trust.sqlite"))
+    Ok(root
+        .join("CleanYourPhone")
+        .join("trust")
+        .join("trust.sqlite"))
 }
 
 /// Prepare the database parent with restrictive permissions where the platform exposes them.
@@ -38,11 +53,20 @@ pub fn default_trust_database_path() -> Result<PathBuf, TrustStorageError> {
 /// Existing symlink parent directories and database targets are rejected. Unix directory mode
 /// 0700 is applied only to the application-managed default path; database files use mode 0600. On Windows, the path is under APPDATA and
 /// relies on the user's inherited ACL; this code does not claim to harden or verify ACLs.
-pub fn prepare_trust_database_path(path: &Path, restrict_parent_permissions: bool) -> Result<PathBuf, TrustStorageError> {
-    let parent = path.parent().ok_or_else(|| TrustStorageError::UnsafeDirectory(path.to_path_buf()))?;
+pub fn prepare_trust_database_path(
+    path: &Path,
+    restrict_parent_permissions: bool,
+) -> Result<PathBuf, TrustStorageError> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| TrustStorageError::UnsafeDirectory(path.to_path_buf()))?;
     if restrict_parent_permissions
         && (parent.file_name().and_then(|name| name.to_str()) != Some("trust")
-            || parent.parent().and_then(Path::file_name).and_then(|name| name.to_str()) != Some("CleanYourPhone"))
+            || parent
+                .parent()
+                .and_then(Path::file_name)
+                .and_then(|name| name.to_str())
+                != Some("CleanYourPhone"))
     {
         return Err(TrustStorageError::UnsafeDirectory(parent.to_path_buf()));
     }
@@ -61,9 +85,14 @@ pub fn prepare_trust_database_path(path: &Path, restrict_parent_permissions: boo
         }
         // Create a new database file with its final private mode before SQLite opens it.
         use std::os::unix::fs::OpenOptionsExt;
-        match fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path) {
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+        {
             Ok(file) => file.sync_all()?,
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {},
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error.into()),
         }
         if let Ok(file_metadata) = fs::symlink_metadata(path) {
@@ -91,8 +120,14 @@ mod tests {
     use super::*;
 
     fn temp_path(name: &str) -> PathBuf {
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        env::temp_dir().join(format!("clean-your-phone-storage-{}-{stamp}-{name}", std::process::id()))
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        env::temp_dir().join(format!(
+            "clean-your-phone-storage-{}-{stamp}-{name}",
+            std::process::id()
+        ))
     }
 
     #[test]
@@ -105,8 +140,14 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(fs::metadata(&managed).unwrap().permissions().mode() & 0o777, 0o700);
-            assert_eq!(fs::metadata(&db).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(
+                fs::metadata(&managed).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+            assert_eq!(
+                fs::metadata(&db).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
         }
         fs::remove_dir_all(root).unwrap();
     }
@@ -120,8 +161,14 @@ mod tests {
         fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
         let db = root.join("trust.sqlite");
         prepare_trust_database_path(&db, false).unwrap();
-        assert_eq!(fs::metadata(&root).unwrap().permissions().mode() & 0o777, 0o755);
-        assert_eq!(fs::metadata(&db).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            fs::metadata(&root).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
+        assert_eq!(
+            fs::metadata(&db).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -134,14 +181,20 @@ mod tests {
         let link = root.join("link");
         fs::create_dir_all(&target).unwrap();
         symlink(&target, &link).unwrap();
-        assert!(matches!(prepare_trust_database_path(&link.join("trust.sqlite"), false), Err(TrustStorageError::UnsafeDirectory(_))));
+        assert!(matches!(
+            prepare_trust_database_path(&link.join("trust.sqlite"), false),
+            Err(TrustStorageError::UnsafeDirectory(_))
+        ));
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn default_database_path_is_platform_specific_and_has_database_filename() {
         let path = default_trust_database_path().unwrap();
-        assert_eq!(path.file_name().and_then(|name| name.to_str()), Some("trust.sqlite"));
+        assert_eq!(
+            path.file_name().and_then(|name| name.to_str()),
+            Some("trust.sqlite")
+        );
         assert!(path.to_string_lossy().contains("CleanYourPhone"));
     }
 }

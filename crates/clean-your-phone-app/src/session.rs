@@ -114,7 +114,9 @@ impl LocalSessionService {
             .sessions
             .lock()
             .map_err(|_| SessionServiceError::StoreUnavailable)?;
-        let entry = sessions.get(session_id).ok_or(SessionServiceError::NotFound)?;
+        let entry = sessions
+            .get(session_id)
+            .ok_or(SessionServiceError::NotFound)?;
         if entry.operator.id() != operator.id() {
             return Err(SessionServiceError::OperatorMismatch);
         }
@@ -166,29 +168,31 @@ mod tests {
     }
 
     fn session(id: &str, operator: &LocalOperator) -> LocalOperatorSession {
-        LocalOperatorSession::new(
-            SessionId::new(id).unwrap(),
-            operator.id().clone(),
-            100,
-            500,
-        )
-        .unwrap()
+        LocalOperatorSession::new(SessionId::new(id).unwrap(), operator.id().clone(), 100, 500)
+            .unwrap()
     }
 
     #[test]
     fn registers_and_validates_only_for_the_owning_operator() {
         let service = LocalSessionService::default();
         let owner = operator("owner");
-        let session = service.start(owner.clone(), session("session-1", &owner), 100).unwrap();
+        let session = service
+            .start(owner.clone(), session("session-1", &owner), 100)
+            .unwrap();
 
-        assert_eq!(service.validate(session.id(), &owner, 100).unwrap(), session);
+        assert_eq!(
+            service.validate(session.id(), &owner, 100).unwrap(),
+            session
+        );
         assert_eq!(
             service.validate(session.id(), &operator("other"), 200),
             Err(SessionServiceError::OperatorMismatch)
         );
         assert_eq!(
             service.validate(session.id(), &owner, 500),
-            Err(SessionServiceError::InvalidSession(IdentityError::SessionExpired))
+            Err(SessionServiceError::InvalidSession(
+                IdentityError::SessionExpired
+            ))
         );
     }
 
@@ -198,11 +202,15 @@ mod tests {
         let owner = operator("owner");
         assert_eq!(
             service.start(owner.clone(), session("future", &owner), 99),
-            Err(SessionServiceError::InvalidSession(IdentityError::SessionNotYetValid))
+            Err(SessionServiceError::InvalidSession(
+                IdentityError::SessionNotYetValid
+            ))
         );
         assert_eq!(
             service.start(owner.clone(), session("expired", &owner), 500),
-            Err(SessionServiceError::InvalidSession(IdentityError::SessionExpired))
+            Err(SessionServiceError::InvalidSession(
+                IdentityError::SessionExpired
+            ))
         );
         assert!(service.is_empty().unwrap());
     }
@@ -221,7 +229,9 @@ mod tests {
         let other = operator("other");
         assert_eq!(
             service.start(other, session("session-2", &owner), 100),
-            Err(SessionServiceError::InvalidSession(IdentityError::OperatorMismatch))
+            Err(SessionServiceError::InvalidSession(
+                IdentityError::OperatorMismatch
+            ))
         );
     }
 
@@ -229,7 +239,9 @@ mod tests {
     fn revocation_is_owner_scoped_and_blocks_this_process_context() {
         let service = LocalSessionService::default();
         let owner = operator("owner");
-        let session = service.start(owner.clone(), session("session-1", &owner), 100).unwrap();
+        let session = service
+            .start(owner.clone(), session("session-1", &owner), 100)
+            .unwrap();
 
         assert_eq!(
             service.revoke(session.id(), &LocalOperatorId::new("other").unwrap(), 200),
@@ -239,7 +251,9 @@ mod tests {
         assert_eq!(revoked.revoked_at_unix_ms(), Some(200));
         assert_eq!(
             service.validate(session.id(), &owner, 201),
-            Err(SessionServiceError::InvalidSession(IdentityError::SessionRevoked))
+            Err(SessionServiceError::InvalidSession(
+                IdentityError::SessionRevoked
+            ))
         );
         assert_eq!(service.len().unwrap(), 1);
     }
@@ -252,7 +266,9 @@ mod tests {
         );
         let service = LocalSessionService::with_capacity(1).unwrap();
         let owner = operator("owner");
-        let first = service.start(owner.clone(), session("session-1", &owner), 100).unwrap();
+        let first = service
+            .start(owner.clone(), session("session-1", &owner), 100)
+            .unwrap();
         service.revoke(first.id(), owner.id(), 200).unwrap();
 
         assert_eq!(
@@ -268,7 +284,9 @@ mod tests {
         let service = LocalSessionService::default();
         let clone = service.clone();
         let owner = operator("owner");
-        service.start(owner.clone(), session("session-1", &owner), 100).unwrap();
+        service
+            .start(owner.clone(), session("session-1", &owner), 100)
+            .unwrap();
         assert_eq!(clone.len().unwrap(), 1);
     }
 }

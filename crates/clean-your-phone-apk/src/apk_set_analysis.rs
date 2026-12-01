@@ -2,9 +2,9 @@
 //! Entries are extracted one at a time to generated temporary files, inspected, and removed.
 
 use crate::{
-    analyze_sdk_compatibility, analyze_trackers, inspect_apk_set, AaptClient,
-    AaptComponentClient, ApkComponentInventory, ApkMetadata, ApkSdkAnalysis, ApkSetEntryRole,
-    ApkSetError, TrackerAnalysis,
+    AaptClient, AaptComponentClient, ApkComponentInventory, ApkMetadata, ApkSdkAnalysis,
+    ApkSetEntryRole, ApkSetError, TrackerAnalysis, analyze_sdk_compatibility, analyze_trackers,
+    inspect_apk_set,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -51,7 +51,11 @@ pub enum ApkSetAnalysisError {
     Io(String),
     Archive(String),
     ExtractionLimit(String),
-    ExtractedSizeMismatch { path: String, expected: u64, actual: u64 },
+    ExtractedSizeMismatch {
+        path: String,
+        expected: u64,
+        actual: u64,
+    },
     Tool(String),
 }
 impl fmt::Display for ApkSetAnalysisError {
@@ -61,8 +65,14 @@ impl fmt::Display for ApkSetAnalysisError {
             Self::Io(e) => write!(f, "APK Set analysis I/O error: {e}"),
             Self::Archive(e) => write!(f, "APK Set ZIP reader rejected the archive: {e}"),
             Self::ExtractionLimit(p) => write!(f, "extracted APK exceeded the safety limit: {p}"),
-            Self::ExtractedSizeMismatch { path, expected, actual } =>
-                write!(f, "extracted size mismatch for {path}: expected {expected}, got {actual}"),
+            Self::ExtractedSizeMismatch {
+                path,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "extracted size mismatch for {path}: expected {expected}, got {actual}"
+            ),
             Self::Tool(e) => write!(f, "APK manifest tool failed: {e}"),
         }
     }
@@ -71,14 +81,19 @@ impl std::error::Error for ApkSetAnalysisError {}
 
 struct TemporaryApk(PathBuf);
 impl Drop for TemporaryApk {
-    fn drop(&mut self) { let _ = std::fs::remove_file(&self.0); }
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 fn create_temp_apk() -> Result<(TemporaryApk, File), ApkSetAnalysisError> {
     let directory = std::env::temp_dir();
     for _ in 0..16 {
         let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let path = directory.join(format!("clean-your-phone-apk-{}-{sequence}.apk", std::process::id()));
+        let path = directory.join(format!(
+            "clean-your-phone-apk-{}-{sequence}.apk",
+            std::process::id()
+        ));
         let mut options = OpenOptions::new();
         options.write(true).read(true).create_new(true);
         #[cfg(unix)]
@@ -92,7 +107,9 @@ fn create_temp_apk() -> Result<(TemporaryApk, File), ApkSetAnalysisError> {
             Err(error) => return Err(ApkSetAnalysisError::Io(error.to_string())),
         }
     }
-    Err(ApkSetAnalysisError::Io("could not allocate a unique temporary APK path".into()))
+    Err(ApkSetAnalysisError::Io(
+        "could not allocate a unique temporary APK path".into(),
+    ))
 }
 
 /// Extracts and analyzes APK entries one at a time under strict size bounds.
@@ -103,26 +120,32 @@ pub async fn analyze_apk_set(
     let archive_path = archive_path.as_ref();
     let inventory = inspect_apk_set(archive_path).map_err(ApkSetAnalysisError::Inventory)?;
     let file = File::open(archive_path).map_err(|e| ApkSetAnalysisError::Io(e.to_string()))?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|e| ApkSetAnalysisError::Archive(e.to_string()))?;
+    let mut archive =
+        zip::ZipArchive::new(file).map_err(|e| ApkSetAnalysisError::Archive(e.to_string()))?;
     let mut manifests = Vec::with_capacity(inventory.apk_count);
 
     for entry in &inventory.entries {
         if entry.uncompressed_size > MAX_EXTRACTED_APK {
             return Err(ApkSetAnalysisError::ExtractionLimit(entry.path.clone()));
         }
-        let mut zip_entry = archive.by_name(&entry.path)
+        let mut zip_entry = archive
+            .by_name(&entry.path)
             .map_err(|e| ApkSetAnalysisError::Archive(e.to_string()))?;
         let (temporary, mut output) = create_temp_apk()?;
         let mut limited = (&mut zip_entry).take(MAX_EXTRACTED_APK + 1);
         let actual = std::io::copy(&mut limited, &mut output)
             .map_err(|e| ApkSetAnalysisError::Io(e.to_string()))?;
-        output.flush().map_err(|e| ApkSetAnalysisError::Io(e.to_string()))?;
+        output
+            .flush()
+            .map_err(|e| ApkSetAnalysisError::Io(e.to_string()))?;
         if actual > MAX_EXTRACTED_APK {
             return Err(ApkSetAnalysisError::ExtractionLimit(entry.path.clone()));
         }
         if actual != entry.uncompressed_size {
             return Err(ApkSetAnalysisError::ExtractedSizeMismatch {
-                path: entry.path.clone(), expected: entry.uncompressed_size, actual,
+                path: entry.path.clone(),
+                expected: entry.uncompressed_size,
+                actual,
             });
         }
         drop(output);
@@ -134,9 +157,13 @@ pub async fn analyze_apk_set(
             metadata_client = metadata_client.with_executable(executable);
             component_client = component_client.with_executable(executable);
         }
-        let metadata = metadata_client.inspect(&temporary.0).await
+        let metadata = metadata_client
+            .inspect(&temporary.0)
+            .await
             .map_err(|e| ApkSetAnalysisError::Tool(e.to_string()))?;
-        let components = component_client.inspect(&temporary.0).await
+        let components = component_client
+            .inspect(&temporary.0)
+            .await
             .map_err(|e| ApkSetAnalysisError::Tool(e.to_string()))?;
         manifests.push(ApkSetManifest {
             path: entry.path.clone(),
@@ -150,20 +177,36 @@ pub async fn analyze_apk_set(
     }
 
     let mut identity_findings = Vec::new();
-    let baseline = manifests.iter().find(|item| item.role == ApkSetEntryRole::Base)
-        .or_else(|| manifests.iter().find(|item| item.role == ApkSetEntryRole::Standalone))
+    let baseline = manifests
+        .iter()
+        .find(|item| item.role == ApkSetEntryRole::Base)
+        .or_else(|| {
+            manifests
+                .iter()
+                .find(|item| item.role == ApkSetEntryRole::Standalone)
+        })
         .or_else(|| manifests.first());
     if let Some(base) = baseline {
         for item in manifests.iter().filter(|item| item.path != base.path) {
             for (field, expected, observed) in [
-                ("package_name", base.metadata.package_name.as_deref(), item.metadata.package_name.as_deref()),
-                ("version_code", base.metadata.version_code.as_deref(), item.metadata.version_code.as_deref()),
+                (
+                    "package_name",
+                    base.metadata.package_name.as_deref(),
+                    item.metadata.package_name.as_deref(),
+                ),
+                (
+                    "version_code",
+                    base.metadata.version_code.as_deref(),
+                    item.metadata.version_code.as_deref(),
+                ),
             ] {
                 if let (Some(expected), Some(observed)) = (expected, observed) {
                     if expected != observed {
                         identity_findings.push(ApkSetIdentityFinding {
-                            field: field.to_owned(), expected: expected.to_owned(),
-                            observed: observed.to_owned(), path: item.path.clone(),
+                            field: field.to_owned(),
+                            expected: expected.to_owned(),
+                            observed: observed.to_owned(),
+                            path: item.path.clone(),
                         });
                     }
                 }

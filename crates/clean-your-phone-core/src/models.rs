@@ -15,11 +15,7 @@ impl DeviceId {
             byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':' | b'?')
         });
 
-        if value.is_empty()
-            || value.len() > 255
-            || value.starts_with('-')
-            || !valid_characters
-        {
+        if value.is_empty() || value.len() > 255 || value.starts_with('-') || !valid_characters {
             return Err(CleanYourPhoneError::InvalidDeviceId(value));
         }
         Ok(Self(value))
@@ -54,7 +50,6 @@ impl FromStr for DeviceId {
     }
 }
 
-
 /// Validated Android application package identifier used as a single ADB argument.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(transparent)]
@@ -68,7 +63,9 @@ impl PackageName {
             && value.split('.').all(|segment| {
                 !segment.is_empty()
                     && segment.as_bytes()[0].is_ascii_alphabetic()
-                    && segment.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                    && segment
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
             });
         if !valid {
             return Err(CleanYourPhoneError::InvalidPackageName(value));
@@ -76,12 +73,16 @@ impl PackageName {
         Ok(Self(value))
     }
 
-    pub fn as_str(&self) -> &str { &self.0 }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 impl<'de> Deserialize<'de> for PackageName {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where D: Deserializer<'de> {
+    where
+        D: Deserializer<'de>,
+    {
         let value = String::deserialize(deserializer)?;
         Self::new(value).map_err(serde::de::Error::custom)
     }
@@ -171,7 +172,8 @@ pub struct AndroidDeviceInfo {
 impl AndroidDeviceInfo {
     /// Indicates whether the reported API level satisfies the requested minimum.
     pub fn supports_minimum_api(&self, minimum_api: u32) -> bool {
-        self.api_level.is_some_and(|api_level| api_level >= minimum_api)
+        self.api_level
+            .is_some_and(|api_level| api_level >= minimum_api)
     }
 }
 
@@ -195,10 +197,12 @@ pub struct AndroidPackage {
 mod tests {
     use super::*;
 
-
     #[test]
     fn validates_package_names_before_remote_shell_use() {
-        assert_eq!(PackageName::new("com.example.app").unwrap().as_str(), "com.example.app");
+        assert_eq!(
+            PackageName::new("com.example.app").unwrap().as_str(),
+            "com.example.app"
+        );
         assert!(PackageName::new("").is_err());
         assert!(PackageName::new("single").is_err());
         assert!(PackageName::new("com..broken").is_err());

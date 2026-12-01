@@ -8,12 +8,15 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use crate::analysis::{
+    AnalysisServiceError, DeviceAnalysisReport, analyze_inventory, create_cleanup_plan,
+};
 use clean_your_phone_knowledge::{DeviceFacts, KnowledgePack, resolve_profiles};
-use crate::analysis::{analyze_inventory, create_cleanup_plan, DeviceAnalysisReport, AnalysisServiceError};
 
 use clean_your_phone_core::{
-    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, PackageName, AuditEvent, AuditEventKind, AuditRecord,
-    AuditSink, CleanYourPhoneError, DeviceBackend, DeviceId,
+    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, AuditEvent,
+    AuditEventKind, AuditRecord, AuditSink, CleanYourPhoneError, DeviceBackend, DeviceId,
+    PackageName,
 };
 
 /// In-memory append-only audit log for the current application process.
@@ -30,7 +33,10 @@ const DEFAULT_AUDIT_CAPACITY: usize = 10_000;
 
 impl Default for InMemoryAuditLog {
     fn default() -> Self {
-        Self { state: Arc::new(Mutex::new(AuditLogState::default())), capacity: DEFAULT_AUDIT_CAPACITY }
+        Self {
+            state: Arc::new(Mutex::new(AuditLogState::default())),
+            capacity: DEFAULT_AUDIT_CAPACITY,
+        }
     }
 }
 
@@ -44,9 +50,14 @@ impl InMemoryAuditLog {
     /// Creates a bounded audit log. Capacity must be positive; records are never silently evicted.
     pub fn with_capacity(capacity: usize) -> Result<Self, CleanYourPhoneError> {
         if capacity == 0 {
-            return Err(CleanYourPhoneError::AuditFailure("audit capacity must be greater than zero".to_owned()));
+            return Err(CleanYourPhoneError::AuditFailure(
+                "audit capacity must be greater than zero".to_owned(),
+            ));
         }
-        Ok(Self { state: Arc::new(Mutex::new(AuditLogState::default())), capacity })
+        Ok(Self {
+            state: Arc::new(Mutex::new(AuditLogState::default())),
+            capacity,
+        })
     }
 
     /// Returns a snapshot of all records currently held by this process.
@@ -67,7 +78,9 @@ impl AuditSink for InMemoryAuditLog {
             .map_err(|error| CleanYourPhoneError::AuditFailure(error.to_string()))?;
 
         if state.records.len() >= self.capacity {
-            return Err(CleanYourPhoneError::AuditFailure("in-memory audit capacity reached; no records were evicted".to_owned()));
+            return Err(CleanYourPhoneError::AuditFailure(
+                "in-memory audit capacity reached; no records were evicted".to_owned(),
+            ));
         }
 
         let sequence = state
@@ -152,10 +165,14 @@ where
         let profile = resolve_profiles(packs, &facts)?;
         let findings = analyze_inventory(&packages, packs, &facts)?;
         let created_at_unix_ms = current_unix_time_ms();
-        let cleanup_plan = create_cleanup_plan(plan_id, device_id.clone(), created_at_unix_ms, &findings);
-        Ok(DeviceAnalysisReport { profile, findings, cleanup_plan })
+        let cleanup_plan =
+            create_cleanup_plan(plan_id, device_id.clone(), created_at_unix_ms, &findings);
+        Ok(DeviceAnalysisReport {
+            profile,
+            findings,
+            cleanup_plan,
+        })
     }
-
 
     /// Reads package-scoped AppOps modes without changing them.
     /// AppOps are operational policy observations, not proof of actual data access.
@@ -164,10 +181,15 @@ where
         device_id: &DeviceId,
         package_name: &PackageName,
     ) -> Result<Vec<AndroidAppOp>, CleanYourPhoneError> {
-        let operations = self.backend.inspect_package_app_ops(device_id, package_name).await?;
+        let operations = self
+            .backend
+            .inspect_package_app_ops(device_id, package_name)
+            .await?;
         self.audit.append(AuditEvent {
             occurred_at_unix_ms: current_unix_time_ms(),
-            kind: AuditEventKind::PackageAppOpsInspected { operation_count: operations.len() },
+            kind: AuditEventKind::PackageAppOpsInspected {
+                operation_count: operations.len(),
+            },
         })?;
         Ok(operations)
     }
@@ -179,10 +201,15 @@ where
         device_id: &DeviceId,
         package_name: &PackageName,
     ) -> Result<Vec<privacy::PermissionFinding>, CleanYourPhoneError> {
-        let permissions = self.backend.inspect_package_permissions(device_id, package_name).await?;
+        let permissions = self
+            .backend
+            .inspect_package_permissions(device_id, package_name)
+            .await?;
         self.audit.append(AuditEvent {
             occurred_at_unix_ms: current_unix_time_ms(),
-            kind: AuditEventKind::PackagePermissionsInspected { permission_count: permissions.len() },
+            kind: AuditEventKind::PackagePermissionsInspected {
+                permission_count: permissions.len(),
+            },
         })?;
         Ok(privacy::assess_permissions(permissions))
     }
@@ -216,8 +243,8 @@ fn current_unix_time_ms() -> u64 {
 mod tests {
     use async_trait::async_trait;
     use clean_your_phone_core::{
-        AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, PackageName, AuditEventKind, CleanYourPhoneError,
-        DeviceConnectionState, DeviceId, PackageOrigin,
+        AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, AuditEventKind,
+        CleanYourPhoneError, DeviceConnectionState, DeviceId, PackageName, PackageOrigin,
     };
 
     use super::*;
@@ -262,7 +289,10 @@ mod tests {
         ) -> Result<Vec<AndroidAppOp>, CleanYourPhoneError> {
             assert_eq!(device_id.as_str(), "test-device");
             assert_eq!(package_name.as_str(), "com.example.app");
-            Ok(vec![AndroidAppOp { operation: "CAMERA".into(), mode: "allow".into() }])
+            Ok(vec![AndroidAppOp {
+                operation: "CAMERA".into(),
+                mode: "allow".into(),
+            }])
         }
 
         async fn inspect_package_permissions(
@@ -272,7 +302,11 @@ mod tests {
         ) -> Result<Vec<AndroidPermission>, CleanYourPhoneError> {
             assert_eq!(device_id.as_str(), "test-device");
             assert_eq!(package_name.as_str(), "com.example.app");
-            Ok(vec![AndroidPermission { name: "android.permission.CAMERA".into(), requested: true, granted: Some(true) }])
+            Ok(vec![AndroidPermission {
+                name: "android.permission.CAMERA".into(),
+                requested: true,
+                granted: Some(true),
+            }])
         }
 
         async fn list_packages(
@@ -347,11 +381,23 @@ mod tests {
         let service = InspectionService::new(FakeBackend);
         let device_id = DeviceId::new("test-device").unwrap();
         let package_name = PackageName::new("com.example.app").unwrap();
-        let operations = service.inspect_package_app_ops(&device_id, &package_name).await.unwrap();
-        assert_eq!(operations, vec![AndroidAppOp { operation: "CAMERA".into(), mode: "allow".into() }]);
+        let operations = service
+            .inspect_package_app_ops(&device_id, &package_name)
+            .await
+            .unwrap();
+        assert_eq!(
+            operations,
+            vec![AndroidAppOp {
+                operation: "CAMERA".into(),
+                mode: "allow".into()
+            }]
+        );
         let audit = service.audit_log().records().unwrap();
         assert_eq!(audit.len(), 1);
-        assert_eq!(audit[0].event.kind, AuditEventKind::PackageAppOpsInspected { operation_count: 1 });
+        assert_eq!(
+            audit[0].event.kind,
+            AuditEventKind::PackageAppOpsInspected { operation_count: 1 }
+        );
     }
 
     #[tokio::test]
@@ -359,13 +405,24 @@ mod tests {
         let service = InspectionService::new(FakeBackend);
         let device_id = DeviceId::new("test-device").unwrap();
         let package_name = PackageName::new("com.example.app").unwrap();
-        let findings = service.inspect_package_permissions(&device_id, &package_name).await.unwrap();
+        let findings = service
+            .inspect_package_permissions(&device_id, &package_name)
+            .await
+            .unwrap();
         assert_eq!(findings.len(), 1);
-        assert_eq!(findings[0].sensitivity, privacy::PermissionSensitivity::High);
+        assert_eq!(
+            findings[0].sensitivity,
+            privacy::PermissionSensitivity::High
+        );
         assert_eq!(findings[0].granted, Some(true));
         let audit = service.audit_log().records().unwrap();
         assert_eq!(audit.len(), 1);
-        assert_eq!(audit[0].event.kind, AuditEventKind::PackagePermissionsInspected { permission_count: 1 });
+        assert_eq!(
+            audit[0].event.kind,
+            AuditEventKind::PackagePermissionsInspected {
+                permission_count: 1
+            }
+        );
     }
 
     #[test]
@@ -455,18 +512,17 @@ mod tests {
     }
 }
 
-
 pub mod analysis;
-pub mod privacy;
 pub mod approval;
-pub mod session;
-pub mod trust;
-pub mod host_trust;
 pub mod approval_flow;
-pub mod preflight;
+pub mod host_trust;
 pub mod pre_execution_guard;
-pub mod signed_knowledge;
+pub mod preflight;
+pub mod privacy;
 pub mod repository_client;
+pub mod session;
+pub mod signed_knowledge;
+pub mod trust;
 
 pub mod repository_refresh;
 pub mod repository_runtime;

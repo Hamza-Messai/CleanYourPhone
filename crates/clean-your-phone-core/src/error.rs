@@ -16,10 +16,7 @@ pub enum CleanYourPhoneError {
     CommandTimedOut { timeout_ms: u64 },
 
     #[error("ADB command failed (exit code: {code:?}): {stderr}")]
-    CommandFailed {
-        code: Option<i32>,
-        stderr: String,
-    },
+    CommandFailed { code: Option<i32>, stderr: String },
 
     #[error("ADB output exceeded the configured limit of {limit_bytes} bytes")]
     OutputLimitExceeded { limit_bytes: usize },

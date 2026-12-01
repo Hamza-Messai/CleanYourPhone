@@ -45,9 +45,16 @@ pub enum ApkParseError {
 impl fmt::Display for ApkParseError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::MissingPackageRecord => formatter.write_str("aapt output did not contain a package record"),
-            Self::InvalidPackageName(value) => write!(formatter, "aapt returned an invalid package identifier: {value}"),
-            Self::TooManyFeatures => formatter.write_str("aapt reported more than 4096 feature declarations"),
+            Self::MissingPackageRecord => {
+                formatter.write_str("aapt output did not contain a package record")
+            }
+            Self::InvalidPackageName(value) => write!(
+                formatter,
+                "aapt returned an invalid package identifier: {value}"
+            ),
+            Self::TooManyFeatures => {
+                formatter.write_str("aapt reported more than 4096 feature declarations")
+            }
         }
     }
 }
@@ -82,9 +89,12 @@ pub fn parse_badging(input: &str) -> Result<ApkMetadata, ApkParseError> {
             metadata.target_sdk = parse_single_quoted(value);
         } else if line.starts_with("launchable-activity:") {
             metadata.launchable_activity = parse_quoted_fields(line).get("name").cloned();
-        } else if line.starts_with("uses-permission:") || line.starts_with("uses-permission-sdk-23:") {
+        } else if line.starts_with("uses-permission:")
+            || line.starts_with("uses-permission-sdk-23:")
+        {
             let name = parse_quoted_fields(line).get("name").cloned().or_else(|| {
-                line.split_once(':').and_then(|(_, value)| parse_single_quoted(value))
+                line.split_once(':')
+                    .and_then(|(_, value)| parse_single_quoted(value))
             });
             if let Some(name) = name {
                 if name.len() <= 256 && is_valid_package_name(&name) {
@@ -107,36 +117,66 @@ pub fn parse_badging(input: &str) -> Result<ApkMetadata, ApkParseError> {
                 "explicit"
             };
             let fields = parse_quoted_fields(line);
-            let name = fields.get("name").cloned().or_else(|| {
-                if source == "explicit" || source == "explicit_optional" || source == "implied" {
-                    line.split_once(':').and_then(|(_, value)| parse_single_quoted(value))
-                } else {
-                    None
-                }
-            }).filter(|value| {
-                !value.is_empty()
-                    && value.len() <= 256
-                    && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
-            });
-            let gl_es_version = fields.get("glEsVersion").cloned().or_else(|| {
-                (source == "gl_es").then(|| line.split_once(':').and_then(|(_, value)| parse_single_quoted(value))).flatten()
-            }).filter(|value| {
-                !value.is_empty() && value.len() <= 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'x')
-            });
+            let name = fields
+                .get("name")
+                .cloned()
+                .or_else(|| {
+                    if source == "explicit" || source == "explicit_optional" || source == "implied"
+                    {
+                        line.split_once(':')
+                            .and_then(|(_, value)| parse_single_quoted(value))
+                    } else {
+                        None
+                    }
+                })
+                .filter(|value| {
+                    !value.is_empty()
+                        && value.len() <= 256
+                        && value.bytes().all(|byte| {
+                            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
+                        })
+                });
+            let gl_es_version = fields
+                .get("glEsVersion")
+                .cloned()
+                .or_else(|| {
+                    (source == "gl_es")
+                        .then(|| {
+                            line.split_once(':')
+                                .and_then(|(_, value)| parse_single_quoted(value))
+                        })
+                        .flatten()
+                })
+                .filter(|value| {
+                    !value.is_empty()
+                        && value.len() <= 32
+                        && value
+                            .bytes()
+                            .all(|byte| byte.is_ascii_hexdigit() || byte == b'x')
+                });
             if name.is_some() || gl_es_version.is_some() {
                 let required = match source {
                     "explicit" => Some(true),
                     "explicit_optional" => Some(false),
                     _ => None,
                 };
-                features.insert(ApkFeature { name, gl_es_version, required, source: source.to_owned() });
+                features.insert(ApkFeature {
+                    name,
+                    gl_es_version,
+                    required,
+                    source: source.to_owned(),
+                });
                 if features.len() > 4096 {
                     return Err(ApkParseError::TooManyFeatures);
                 }
             }
         } else if let Some(value) = line.strip_prefix("native-code:") {
             for abi in value.split('\'').filter(|part| !part.is_empty()) {
-                if abi.len() <= 64 && abi.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-') {
+                if abi.len() <= 64
+                    && abi
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+                {
                     native_code.insert(abi.to_owned());
                 }
             }
@@ -158,14 +198,24 @@ fn parse_quoted_fields(line: &str) -> std::collections::BTreeMap<String, String>
     let mut index = 0;
     while index < bytes.len() {
         let start = index;
-        while index < bytes.len() && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_') { index += 1; }
-        if index == start || index >= bytes.len() || bytes[index] != b'=' { index = index.saturating_add(1); continue; }
+        while index < bytes.len() && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_')
+        {
+            index += 1;
+        }
+        if index == start || index >= bytes.len() || bytes[index] != b'=' {
+            index = index.saturating_add(1);
+            continue;
+        }
         let key = &line[start..index];
         index += 1;
-        if index >= bytes.len() || bytes[index] != b'\'' { continue; }
+        if index >= bytes.len() || bytes[index] != b'\'' {
+            continue;
+        }
         index += 1;
         let value_start = index;
-        while index < bytes.len() && bytes[index] != b'\'' { index += 1; }
+        while index < bytes.len() && bytes[index] != b'\'' {
+            index += 1;
+        }
         if index <= bytes.len() {
             fields.insert(key.to_owned(), line[value_start..index].to_owned());
         }
@@ -186,7 +236,9 @@ fn is_valid_package_name(value: &str) -> bool {
         && value.split('.').all(|segment| {
             !segment.is_empty()
                 && segment.as_bytes()[0].is_ascii_alphabetic()
-                && segment.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                && segment
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
         })
 }
 
@@ -218,10 +270,39 @@ mod tests {
         assert_eq!(metadata.requested_permissions.len(), 2);
         assert_eq!(metadata.native_code, vec!["armeabi-v7a", "arm64-v8a"]);
         assert_eq!(metadata.features.len(), 4);
-        assert!(metadata.features.iter().any(|feature| feature.name.as_deref() == Some("android.hardware.camera") && feature.required == Some(true)));
-        assert!(metadata.features.iter().any(|feature| feature.name.as_deref() == Some("android.hardware.camera.autofocus") && feature.required == Some(false)));
-        assert!(metadata.features.iter().any(|feature| feature.gl_es_version.as_deref() == Some("0x00030000") && feature.source == "gl_es" && feature.required.is_none()));
-        assert!(metadata.features.iter().any(|feature| feature.source == "implied" && feature.required.is_none()));
+        assert!(
+            metadata
+                .features
+                .iter()
+                .any(
+                    |feature| feature.name.as_deref() == Some("android.hardware.camera")
+                        && feature.required == Some(true)
+                )
+        );
+        assert!(
+            metadata
+                .features
+                .iter()
+                .any(|feature| feature.name.as_deref()
+                    == Some("android.hardware.camera.autofocus")
+                    && feature.required == Some(false))
+        );
+        assert!(
+            metadata
+                .features
+                .iter()
+                .any(
+                    |feature| feature.gl_es_version.as_deref() == Some("0x00030000")
+                        && feature.source == "gl_es"
+                        && feature.required.is_none()
+                )
+        );
+        assert!(
+            metadata
+                .features
+                .iter()
+                .any(|feature| feature.source == "implied" && feature.required.is_none())
+        );
     }
 
     #[test]
@@ -231,10 +312,24 @@ mod tests {
             "uses-feature:'android.hardware.camera'\n",
             "uses-gl-es: '0x00020000'\n",
             "uses-permission:'android.permission.CAMERA'\n",
-        )).unwrap();
-        assert!(parsed.features.iter().any(|feature| feature.name.as_deref() == Some("android.hardware.camera")));
-        assert!(parsed.features.iter().any(|feature| feature.gl_es_version.as_deref() == Some("0x00020000")));
-        assert_eq!(parsed.requested_permissions, vec!["android.permission.CAMERA"]);
+        ))
+        .unwrap();
+        assert!(
+            parsed
+                .features
+                .iter()
+                .any(|feature| feature.name.as_deref() == Some("android.hardware.camera"))
+        );
+        assert!(
+            parsed
+                .features
+                .iter()
+                .any(|feature| feature.gl_es_version.as_deref() == Some("0x00020000"))
+        );
+        assert_eq!(
+            parsed.requested_permissions,
+            vec!["android.permission.CAMERA"]
+        );
     }
 
     #[test]
@@ -243,14 +338,21 @@ mod tests {
             "package: name='org.example.app'\n",
             "uses-feature: name='bad feature name'\n",
             "uses-feature: unknown='value'\n",
-        )).unwrap();
+        ))
+        .unwrap();
         assert!(parsed.features.is_empty());
     }
 
     #[test]
     fn rejects_missing_or_invalid_package_record() {
-        assert_eq!(parse_badging("application-label:'No package'"), Err(ApkParseError::MissingPackageRecord));
-        assert_eq!(parse_badging("package: name='bad;name' versionCode='1'"), Err(ApkParseError::InvalidPackageName("bad;name".into())));
+        assert_eq!(
+            parse_badging("application-label:'No package'"),
+            Err(ApkParseError::MissingPackageRecord)
+        );
+        assert_eq!(
+            parse_badging("package: name='bad;name' versionCode='1'"),
+            Err(ApkParseError::InvalidPackageName("bad;name".into()))
+        );
     }
 
     #[test]
@@ -278,8 +380,16 @@ impl fmt::Display for AaptError {
             Self::Io(error) => write!(formatter, "aapt I/O error: {error}"),
             Self::ToolNotFound(path) => write!(formatter, "aapt executable not found: {path}"),
             Self::TimedOut => formatter.write_str("aapt metadata inspection timed out"),
-            Self::OutputLimitExceeded => formatter.write_str("aapt output exceeded the configured size limit"),
-            Self::InputTooLarge { actual_bytes, limit_bytes } => write!(formatter, "APK input size {actual_bytes} bytes exceeds the {limit_bytes} byte limit"),
+            Self::OutputLimitExceeded => {
+                formatter.write_str("aapt output exceeded the configured size limit")
+            }
+            Self::InputTooLarge {
+                actual_bytes,
+                limit_bytes,
+            } => write!(
+                formatter,
+                "APK input size {actual_bytes} bytes exceeds the {limit_bytes} byte limit"
+            ),
             Self::Failed(stderr) => write!(formatter, "aapt failed: {stderr}"),
             Self::Parse(error) => write!(formatter, "could not parse aapt badging output: {error}"),
         }
@@ -289,7 +399,9 @@ impl fmt::Display for AaptError {
 impl std::error::Error for AaptError {}
 
 impl From<ApkParseError> for AaptError {
-    fn from(error: ApkParseError) -> Self { Self::Parse(error) }
+    fn from(error: ApkParseError) -> Self {
+        Self::Parse(error)
+    }
 }
 
 /// Executes the local Android SDK Build Tools `aapt dump badging` command.
@@ -303,7 +415,9 @@ pub struct AaptClient {
 }
 
 impl Default for AaptClient {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl AaptClient {
@@ -337,17 +451,29 @@ impl AaptClient {
         self
     }
 
-    pub async fn inspect(&self, apk_path: impl AsRef<std::path::Path>) -> Result<ApkMetadata, AaptError> {
+    pub async fn inspect(
+        &self,
+        apk_path: impl AsRef<std::path::Path>,
+    ) -> Result<ApkMetadata, AaptError> {
         use std::process::Stdio;
-        use tokio::{io::{AsyncRead, AsyncReadExt}, process::Command, time::timeout};
+        use tokio::{
+            io::{AsyncRead, AsyncReadExt},
+            process::Command,
+            time::timeout,
+        };
 
         let path = std::fs::canonicalize(apk_path).map_err(AaptError::Io)?;
         let file_metadata = std::fs::metadata(&path).map_err(AaptError::Io)?;
         if !file_metadata.is_file() {
-            return Err(AaptError::Failed("input path is not a regular file".to_owned()));
+            return Err(AaptError::Failed(
+                "input path is not a regular file".to_owned(),
+            ));
         }
         if file_metadata.len() > self.max_apk_bytes {
-            return Err(AaptError::InputTooLarge { actual_bytes: file_metadata.len(), limit_bytes: self.max_apk_bytes });
+            return Err(AaptError::InputTooLarge {
+                actual_bytes: file_metadata.len(),
+                limit_bytes: self.max_apk_bytes,
+            });
         }
 
         let mut command = Command::new(&self.executable);
@@ -367,17 +493,30 @@ impl AaptClient {
                 AaptError::Io(error)
             }
         })?;
-        let stdout = child.stdout.take().ok_or_else(|| AaptError::Failed("stdout pipe unavailable".into()))?;
-        let stderr = child.stderr.take().ok_or_else(|| AaptError::Failed("stderr pipe unavailable".into()))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| AaptError::Failed("stdout pipe unavailable".into()))?;
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or_else(|| AaptError::Failed("stderr pipe unavailable".into()))?;
         let limit = self.output_limit;
 
-        async fn read_bounded<R: AsyncRead + Unpin>(mut reader: R, limit: usize) -> Result<Vec<u8>, AaptError> {
+        async fn read_bounded<R: AsyncRead + Unpin>(
+            mut reader: R,
+            limit: usize,
+        ) -> Result<Vec<u8>, AaptError> {
             let mut result = Vec::new();
             let mut buffer = [0_u8; 8192];
             loop {
                 let count = reader.read(&mut buffer).await.map_err(AaptError::Io)?;
-                if count == 0 { break; }
-                if result.len().saturating_add(count) > limit { return Err(AaptError::OutputLimitExceeded); }
+                if count == 0 {
+                    break;
+                }
+                if result.len().saturating_add(count) > limit {
+                    return Err(AaptError::OutputLimitExceeded);
+                }
                 result.extend_from_slice(&buffer[..count]);
             }
             Ok(result)
@@ -394,37 +533,53 @@ impl AaptClient {
             .await
             .map_err(|_| AaptError::TimedOut)??;
         if !status.success() {
-            return Err(AaptError::Failed(String::from_utf8_lossy(&errors).trim().to_owned()));
+            return Err(AaptError::Failed(
+                String::from_utf8_lossy(&errors).trim().to_owned(),
+            ));
         }
-        let text = String::from_utf8(output).map_err(|error| AaptError::Failed(error.to_string()))?;
+        let text =
+            String::from_utf8(output).map_err(|error| AaptError::Failed(error.to_string()))?;
         parse_badging(&text).map_err(AaptError::Parse)
     }
 }
 
-
 mod signing;
-pub use signing::{ApkSignatureReport, ApkSignatureScheme, ApkSignerCertificate, ApkSignerClient, ApkSignerError, parse_apksigner_output};
-
+pub use signing::{
+    ApkSignatureReport, ApkSignatureScheme, ApkSignerCertificate, ApkSignerClient, ApkSignerError,
+    parse_apksigner_output,
+};
 
 mod components;
-pub use components::{ApkApplicationConfig, ApkComponent, ApkComponentError, ApkComponentInventory, AaptComponentClient, parse_component_inventory};
-
+pub use components::{
+    AaptComponentClient, ApkApplicationConfig, ApkComponent, ApkComponentError,
+    ApkComponentInventory, parse_component_inventory,
+};
 
 mod sdk;
-pub use sdk::{ApkSdkAnalysis, SdkLevel, SdkObservation, SdkObservationCode, analyze_sdk_compatibility};
+pub use sdk::{
+    ApkSdkAnalysis, SdkLevel, SdkObservation, SdkObservationCode, analyze_sdk_compatibility,
+};
 
 mod trackers;
-pub use trackers::{TRACKER_CATALOG_VERSION, TrackerAnalysis, TrackerCategory, TrackerEvidence, TrackerMatch, analyze_trackers};
+pub use trackers::{
+    TRACKER_CATALOG_VERSION, TrackerAnalysis, TrackerCategory, TrackerEvidence, TrackerMatch,
+    analyze_trackers,
+};
 
 mod apk_set;
-pub use apk_set::{ApkSetEntry, ApkSetEntryRole, ApkSetError, ApkSetInventory, inspect_apk_set, parse_apk_set_zip};
+pub use apk_set::{
+    ApkSetEntry, ApkSetEntryRole, ApkSetError, ApkSetInventory, inspect_apk_set, parse_apk_set_zip,
+};
 
 mod apk_set_analysis;
-pub use apk_set_analysis::{ApkSetAnalysis, ApkSetAnalysisError, ApkSetIdentityFinding, ApkSetManifest, analyze_apk_set};
+pub use apk_set_analysis::{
+    ApkSetAnalysis, ApkSetAnalysisError, ApkSetIdentityFinding, ApkSetManifest, analyze_apk_set,
+};
 
 mod apk_import;
-pub use apk_import::{ApkInputEntry, ApkInputError, ApkInputInventory, ApkInputKind, inspect_apk_input};
-
+pub use apk_import::{
+    ApkInputEntry, ApkInputError, ApkInputInventory, ApkInputKind, inspect_apk_input,
+};
 
 mod apk_input_analysis;
 pub use apk_input_analysis::{ApkInputAnalysis, ApkInputAnalysisError, analyze_apk_input};

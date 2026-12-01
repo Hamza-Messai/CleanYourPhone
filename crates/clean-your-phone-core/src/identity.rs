@@ -18,21 +18,25 @@ macro_rules! identifier_type {
                 let value = value.into();
                 if value.is_empty()
                     || value.len() > 128
-                    || !value.bytes().all(|byte| {
-                        byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')
-                    })
+                    || !value
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
                 {
                     return Err(IdentityError::InvalidIdentifier($description));
                 }
                 Ok(Self(value))
             }
 
-            pub fn as_str(&self) -> &str { &self.0 }
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
         }
 
         impl<'de> Deserialize<'de> for $name {
             fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-            where D: Deserializer<'de> {
+            where
+                D: Deserializer<'de>,
+            {
                 let value = String::deserialize(deserializer)?;
                 Self::new(value).map_err(serde::de::Error::custom)
             }
@@ -77,17 +81,27 @@ pub struct LocalOperator {
 }
 
 impl LocalOperator {
-    pub fn new(id: LocalOperatorId, display_name: impl Into<String>) -> Result<Self, IdentityError> {
+    pub fn new(
+        id: LocalOperatorId,
+        display_name: impl Into<String>,
+    ) -> Result<Self, IdentityError> {
         let display_name = display_name.into();
         let trimmed = display_name.trim();
         if trimmed.is_empty() || trimmed.len() > 80 || trimmed.chars().any(char::is_control) {
             return Err(IdentityError::InvalidDisplayName);
         }
-        Ok(Self { id, display_name: trimmed.to_owned() })
+        Ok(Self {
+            id,
+            display_name: trimmed.to_owned(),
+        })
     }
 
-    pub fn id(&self) -> &LocalOperatorId { &self.id }
-    pub fn display_name(&self) -> &str { &self.display_name }
+    pub fn id(&self) -> &LocalOperatorId {
+        &self.id
+    }
+    pub fn display_name(&self) -> &str {
+        &self.display_name
+    }
 }
 
 /// Session context only: it contains no credential, bearer token, or authentication claim.
@@ -110,14 +124,30 @@ impl LocalOperatorSession {
         if expires_at_unix_ms <= issued_at_unix_ms {
             return Err(IdentityError::InvalidSessionWindow);
         }
-        Ok(Self { id, operator_id, issued_at_unix_ms, expires_at_unix_ms, revoked_at_unix_ms: None })
+        Ok(Self {
+            id,
+            operator_id,
+            issued_at_unix_ms,
+            expires_at_unix_ms,
+            revoked_at_unix_ms: None,
+        })
     }
 
-    pub fn id(&self) -> &SessionId { &self.id }
-    pub fn operator_id(&self) -> &LocalOperatorId { &self.operator_id }
-    pub fn issued_at_unix_ms(&self) -> u64 { self.issued_at_unix_ms }
-    pub fn expires_at_unix_ms(&self) -> u64 { self.expires_at_unix_ms }
-    pub fn revoked_at_unix_ms(&self) -> Option<u64> { self.revoked_at_unix_ms }
+    pub fn id(&self) -> &SessionId {
+        &self.id
+    }
+    pub fn operator_id(&self) -> &LocalOperatorId {
+        &self.operator_id
+    }
+    pub fn issued_at_unix_ms(&self) -> u64 {
+        self.issued_at_unix_ms
+    }
+    pub fn expires_at_unix_ms(&self) -> u64 {
+        self.expires_at_unix_ms
+    }
+    pub fn revoked_at_unix_ms(&self) -> Option<u64> {
+        self.revoked_at_unix_ms
+    }
 
     /// Checks operator binding, revocation, and the half-open validity window [issued, expires).
     pub fn validate_for(
@@ -155,13 +185,21 @@ mod tests {
     use super::*;
 
     fn operator() -> LocalOperator {
-        LocalOperator::new(LocalOperatorId::new("operator-1").unwrap(), "Local operator").unwrap()
+        LocalOperator::new(
+            LocalOperatorId::new("operator-1").unwrap(),
+            "Local operator",
+        )
+        .unwrap()
     }
 
     fn session() -> LocalOperatorSession {
         LocalOperatorSession::new(
-            SessionId::new("session-1").unwrap(), operator().id().clone(), 100, 500,
-        ).unwrap()
+            SessionId::new("session-1").unwrap(),
+            operator().id().clone(),
+            100,
+            500,
+        )
+        .unwrap()
     }
 
     #[test]
@@ -186,26 +224,46 @@ mod tests {
     fn session_validity_uses_a_half_open_time_window_and_operator_binding() {
         let operator = operator();
         let session = session();
-        assert_eq!(session.validate_for(&operator, 99), Err(IdentityError::SessionNotYetValid));
+        assert_eq!(
+            session.validate_for(&operator, 99),
+            Err(IdentityError::SessionNotYetValid)
+        );
         assert!(session.validate_for(&operator, 100).is_ok());
         assert!(session.validate_for(&operator, 499).is_ok());
-        assert_eq!(session.validate_for(&operator, 500), Err(IdentityError::SessionExpired));
+        assert_eq!(
+            session.validate_for(&operator, 500),
+            Err(IdentityError::SessionExpired)
+        );
 
-        let other = LocalOperator::new(LocalOperatorId::new("operator-2").unwrap(), "Other").unwrap();
-        assert_eq!(session.validate_for(&other, 200), Err(IdentityError::OperatorMismatch));
+        let other =
+            LocalOperator::new(LocalOperatorId::new("operator-2").unwrap(), "Other").unwrap();
+        assert_eq!(
+            session.validate_for(&other, 200),
+            Err(IdentityError::OperatorMismatch)
+        );
     }
 
     #[test]
     fn sessions_require_positive_lifetime_and_can_be_revoked() {
         assert_eq!(
-            LocalOperatorSession::new(SessionId::new("bad-window").unwrap(),
-                operator().id().clone(), 200, 200),
+            LocalOperatorSession::new(
+                SessionId::new("bad-window").unwrap(),
+                operator().id().clone(),
+                200,
+                200
+            ),
             Err(IdentityError::InvalidSessionWindow)
         );
         let mut session = session();
-        assert_eq!(session.revoke(99), Err(IdentityError::InvalidRevocationTime));
+        assert_eq!(
+            session.revoke(99),
+            Err(IdentityError::InvalidRevocationTime)
+        );
         session.revoke(200).unwrap();
-        assert_eq!(session.validate_for(&operator(), 201), Err(IdentityError::SessionRevoked));
+        assert_eq!(
+            session.validate_for(&operator(), 201),
+            Err(IdentityError::SessionRevoked)
+        );
         assert_eq!(session.revoked_at_unix_ms(), Some(200));
     }
 }

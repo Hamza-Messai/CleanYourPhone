@@ -1,7 +1,7 @@
 //! Versioned, data-only device and package knowledge.
 //!
- //! Knowledge records are evidence, never commands or policy overrides. The crate has no
- //! process, filesystem, network, ADB, or mutation interface.
+//! Knowledge records are evidence, never commands or policy overrides. The crate has no
+//! process, filesystem, network, ADB, or mutation interface.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -78,7 +78,11 @@ pub struct KnowledgeSource {
     pub homepage: Option<String>,
 }
 
-impl Default for TrustLevel { fn default() -> Self { Self::Unverified } }
+impl Default for TrustLevel {
+    fn default() -> Self {
+        Self::Unverified
+    }
+}
 
 impl KnowledgeSource {
     pub fn validate(&self) -> Result<(), KnowledgeError> {
@@ -90,7 +94,10 @@ impl KnowledgeSource {
         if let Some(homepage) = &self.homepage {
             let authority = homepage
                 .strip_prefix("https://")
-                .and_then(|rest| rest.split(|character| matches!(character, '/' | '?' | '#')).next())
+                .and_then(|rest| {
+                    rest.split(|character| matches!(character, '/' | '?' | '#'))
+                        .next()
+                })
                 .unwrap_or_default();
             if homepage.len() > 2048
                 || authority.is_empty()
@@ -99,7 +106,9 @@ impl KnowledgeSource {
                 || authority.contains('@')
                 || homepage.bytes().any(|byte| byte.is_ascii_whitespace())
             {
-                return Err(KnowledgeError::InvalidMetadata("source homepage must be a bounded HTTPS URL".into()));
+                return Err(KnowledgeError::InvalidMetadata(
+                    "source homepage must be a bounded HTTPS URL".into(),
+                ));
             }
         }
         Ok(())
@@ -156,20 +165,48 @@ impl CompatibilityScope {
         Ok(())
     }
 
-    pub fn matches(&self, api: Option<u32>, manufacturer: Option<&str>, device: Option<&str>, fingerprint: Option<&str>) -> bool {
+    pub fn matches(
+        &self,
+        api: Option<u32>,
+        manufacturer: Option<&str>,
+        device: Option<&str>,
+        fingerprint: Option<&str>,
+    ) -> bool {
         if let Some(min) = self.min_api {
-            if api.is_none_or(|value| value < min) { return false; }
+            if api.is_none_or(|value| value < min) {
+                return false;
+            }
         }
         if let Some(max) = self.max_api {
-            if api.is_none_or(|value| value > max) { return false; }
+            if api.is_none_or(|value| value > max) {
+                return false;
+            }
         }
-        if !self.manufacturers.is_empty() && !manufacturer.is_some_and(|value| self.manufacturers.iter().any(|candidate| candidate.eq_ignore_ascii_case(value))) {
+        if !self.manufacturers.is_empty()
+            && !manufacturer.is_some_and(|value| {
+                self.manufacturers
+                    .iter()
+                    .any(|candidate| candidate.eq_ignore_ascii_case(value))
+            })
+        {
             return false;
         }
-        if !self.device_codenames.is_empty() && !device.is_some_and(|value| self.device_codenames.iter().any(|candidate| candidate.eq_ignore_ascii_case(value))) {
+        if !self.device_codenames.is_empty()
+            && !device.is_some_and(|value| {
+                self.device_codenames
+                    .iter()
+                    .any(|candidate| candidate.eq_ignore_ascii_case(value))
+            })
+        {
             return false;
         }
-        if !self.fingerprint_prefixes.is_empty() && !fingerprint.is_some_and(|value| self.fingerprint_prefixes.iter().any(|prefix| value.starts_with(prefix))) {
+        if !self.fingerprint_prefixes.is_empty()
+            && !fingerprint.is_some_and(|value| {
+                self.fingerprint_prefixes
+                    .iter()
+                    .any(|prefix| value.starts_with(prefix))
+            })
+        {
             return false;
         }
         true
@@ -244,7 +281,9 @@ impl PackageKnowledge {
         for dependency in &self.dependencies {
             validate_package_name(dependency)?;
             if dependency == &self.package_name || !dependencies.insert(dependency) {
-                return Err(KnowledgeError::InvalidMetadata("duplicate or self-referential package dependency".into()));
+                return Err(KnowledgeError::InvalidMetadata(
+                    "duplicate or self-referential package dependency".into(),
+                ));
             }
         }
         validate_unique_values("provided service", &self.provided_services, 160, false)?;
@@ -294,34 +333,72 @@ impl DeviceProfile {
 
     /// Exact, deterministic match. Any supplied fact that contradicts a constrained
     /// profile rejects it; at least one device-specific identifier must match.
-    pub fn match_score(&self, manufacturer: Option<&str>, model: Option<&str>, product: Option<&str>, device: Option<&str>, api: Option<u32>, fingerprint: Option<&str>) -> Option<u16> {
+    pub fn match_score(
+        &self,
+        manufacturer: Option<&str>,
+        model: Option<&str>,
+        product: Option<&str>,
+        device: Option<&str>,
+        api: Option<u32>,
+        fingerprint: Option<&str>,
+    ) -> Option<u16> {
         if !manufacturer.is_some_and(|value| value.eq_ignore_ascii_case(&self.manufacturer)) {
             return None;
         }
-        if self.min_api.is_some_and(|min| api.is_none_or(|value| value < min))
-            || self.max_api.is_some_and(|max| api.is_none_or(|value| value > max))
+        if self
+            .min_api
+            .is_some_and(|min| api.is_none_or(|value| value < min))
+            || self
+                .max_api
+                .is_some_and(|max| api.is_none_or(|value| value > max))
         {
             return None;
         }
 
-        let model_match = model.is_some_and(|value| self.model_aliases.iter().any(|alias| alias.eq_ignore_ascii_case(value)));
-        let product_match = product.is_some_and(|value| self.product_names.iter().any(|item| item.eq_ignore_ascii_case(value)));
-        let device_match = device.is_some_and(|value| self.device_codenames.iter().any(|item| item.eq_ignore_ascii_case(value)));
-        let fingerprint_match = fingerprint.is_some_and(|value| self.fingerprint_prefixes.iter().any(|prefix| value.starts_with(prefix)));
+        let model_match = model.is_some_and(|value| {
+            self.model_aliases
+                .iter()
+                .any(|alias| alias.eq_ignore_ascii_case(value))
+        });
+        let product_match = product.is_some_and(|value| {
+            self.product_names
+                .iter()
+                .any(|item| item.eq_ignore_ascii_case(value))
+        });
+        let device_match = device.is_some_and(|value| {
+            self.device_codenames
+                .iter()
+                .any(|item| item.eq_ignore_ascii_case(value))
+        });
+        let fingerprint_match = fingerprint.is_some_and(|value| {
+            self.fingerprint_prefixes
+                .iter()
+                .any(|prefix| value.starts_with(prefix))
+        });
 
         if (model.is_some() && !self.model_aliases.is_empty() && !model_match)
             || (product.is_some() && !self.product_names.is_empty() && !product_match)
             || (device.is_some() && !self.device_codenames.is_empty() && !device_match)
-            || (fingerprint.is_some() && !self.fingerprint_prefixes.is_empty() && !fingerprint_match)
+            || (fingerprint.is_some()
+                && !self.fingerprint_prefixes.is_empty()
+                && !fingerprint_match)
         {
             return None;
         }
 
         let mut score = 10u16;
-        if model_match { score += 20; }
-        if product_match { score += 15; }
-        if device_match { score += 30; }
-        if fingerprint_match { score += 40; }
+        if model_match {
+            score += 20;
+        }
+        if product_match {
+            score += 15;
+        }
+        if device_match {
+            score += 30;
+        }
+        if fingerprint_match {
+            score += 40;
+        }
         if !(model_match || product_match || device_match || fingerprint_match) {
             return None;
         }
@@ -355,7 +432,9 @@ impl KnowledgePack {
         for package in &self.packages {
             package.validate()?;
             if !package_names.insert(package.package_name.clone()) {
-                return Err(KnowledgeError::DuplicatePackage(package.package_name.clone()));
+                return Err(KnowledgeError::DuplicatePackage(
+                    package.package_name.clone(),
+                ));
             }
         }
         let mut profile_ids = BTreeSet::new();
@@ -407,12 +486,22 @@ fn validate_package_name(value: &str) -> Result<(), KnowledgeError> {
     let valid = !value.is_empty()
         && value.len() <= 255
         && value.split('.').count() >= 2
-        && value.split('.').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
-    if valid { Ok(()) } else { Err(KnowledgeError::InvalidPackageName(value.to_owned())) }
+        && value.split('.').all(|part| {
+            !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err(KnowledgeError::InvalidPackageName(value.to_owned()))
+    }
 }
 
 fn valid_slug(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 96 && value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+    !value.is_empty()
+        && value.len() <= 96
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
 fn validate_text(field: &'static str, value: &str, max_len: usize) -> Result<(), KnowledgeError> {
@@ -425,7 +514,9 @@ fn validate_text(field: &'static str, value: &str, max_len: usize) -> Result<(),
 fn validate_version(value: &str) -> Result<(), KnowledgeError> {
     if value.is_empty()
         || value.len() > 64
-        || !value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'+' | b'-' | b'_'))
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'+' | b'-' | b'_'))
     {
         return Err(KnowledgeError::InvalidMetadata("version".into()));
     }
@@ -441,7 +532,10 @@ fn validate_unique_values(
     let mut seen = BTreeSet::new();
     for value in values {
         validate_text(field, value, max_len)?;
-        if (ascii_identifier && !value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')))
+        if (ascii_identifier
+            && !value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')))
             || !seen.insert(value.to_ascii_lowercase())
         {
             return Err(KnowledgeError::InvalidMetadata(field.into()));
@@ -453,7 +547,9 @@ fn validate_unique_values(
 fn valid_record_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 160
-        && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
         && !value.starts_with('.')
         && !value.ends_with('.')
         && !value.contains("..")
@@ -467,12 +563,18 @@ mod tests {
     fn baseline_is_valid_and_data_only() {
         let pack = bundled_baseline().unwrap();
         assert_eq!(pack.schema_version, 1);
-        assert!(pack.packages.iter().all(|record| record.evidence.iter().all(|e| !e.note.as_deref().unwrap_or_default().contains("adb "))));
+        assert!(pack.packages.iter().all(|record| {
+            record
+                .evidence
+                .iter()
+                .all(|e| !e.note.as_deref().unwrap_or_default().contains("adb "))
+        }));
     }
 
     #[test]
     fn imported_pack_cannot_self_assert_official_trust_or_signature() {
-        let mut value: serde_json::Value = serde_json::from_str(include_str!("../data/baseline.v1.json")).unwrap();
+        let mut value: serde_json::Value =
+            serde_json::from_str(include_str!("../data/baseline.v1.json")).unwrap();
         value["source"]["trust"] = serde_json::Value::String("official_reviewed".into());
         value["source"]["validation"] = serde_json::Value::String("signature_valid".into());
         let imported = parse_pack(&value.to_string()).unwrap();
@@ -488,37 +590,57 @@ mod tests {
         let manufacturer = profile.manufacturer.as_str();
         let matching_codename = profile.device_codenames.first().map(String::as_str);
 
-        assert!(profile.match_score(
-            Some(manufacturer), Some("Pixel 8"), None, matching_codename, Some(34), None,
-        ).is_some());
+        assert!(
+            profile
+                .match_score(
+                    Some(manufacturer),
+                    Some("Pixel 8"),
+                    None,
+                    matching_codename,
+                    Some(34),
+                    None,
+                )
+                .is_some()
+        );
 
-        assert!(profile.match_score(
-            Some(manufacturer), Some("Definitely-Not-A-Listed-Model"), None,
-            matching_codename, Some(34), None,
-        ).is_none());
+        assert!(
+            profile
+                .match_score(
+                    Some(manufacturer),
+                    Some("Definitely-Not-A-Listed-Model"),
+                    None,
+                    matching_codename,
+                    Some(34),
+                    None,
+                )
+                .is_none()
+        );
     }
     #[test]
     fn profile_match_requires_a_device_specific_identifier() {
         let pack = bundled_baseline().unwrap();
         let profile = &pack.profiles[0];
-        assert!(profile.match_score(
-            Some(&profile.manufacturer),
-            None,
-            None,
-            None,
-            None,
-            None,
-        ).is_none());
+        assert!(
+            profile
+                .match_score(Some(&profile.manufacturer), None, None, None, None, None,)
+                .is_none()
+        );
     }
 
     #[test]
     fn rejects_invalid_package_and_duplicate_records() {
         let mut pack = bundled_baseline().unwrap();
         pack.packages[0].package_name = "not a package".into();
-        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidPackageName(_))));
+        assert!(matches!(
+            pack.validate(),
+            Err(KnowledgeError::InvalidPackageName(_))
+        ));
         let mut pack = bundled_baseline().unwrap();
         pack.packages.push(pack.packages[0].clone());
-        assert!(matches!(pack.validate(), Err(KnowledgeError::DuplicatePackage(_))));
+        assert!(matches!(
+            pack.validate(),
+            Err(KnowledgeError::DuplicatePackage(_))
+        ));
     }
 
     #[test]
@@ -533,10 +655,14 @@ mod tests {
 
     #[test]
     fn imported_evidence_cannot_self_assert_source_or_trust() {
-        let mut value: serde_json::Value = serde_json::from_str(include_str!("../data/baseline.v1.json")).unwrap();
-        value["packages"][0]["evidence"][0]["source_id"] = serde_json::Value::String("forged-source".into());
-        value["packages"][0]["evidence"][0]["trust"] = serde_json::Value::String("official_reviewed".into());
-        value["packages"][0]["evidence"][0]["validation"] = serde_json::Value::String("signature_valid".into());
+        let mut value: serde_json::Value =
+            serde_json::from_str(include_str!("../data/baseline.v1.json")).unwrap();
+        value["packages"][0]["evidence"][0]["source_id"] =
+            serde_json::Value::String("forged-source".into());
+        value["packages"][0]["evidence"][0]["trust"] =
+            serde_json::Value::String("official_reviewed".into());
+        value["packages"][0]["evidence"][0]["validation"] =
+            serde_json::Value::String("signature_valid".into());
         let imported = parse_pack(&value.to_string()).unwrap();
         let evidence = &imported.packages[0].evidence[0];
         assert_eq!(evidence.source_id, imported.source.source_id);
@@ -549,38 +675,62 @@ mod tests {
     fn rejects_malformed_source_homepage() {
         let mut pack = bundled_baseline().unwrap();
         pack.source.homepage = Some("https://".into());
-        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidMetadata(_))));
+        assert!(matches!(
+            pack.validate(),
+            Err(KnowledgeError::InvalidMetadata(_))
+        ));
 
         let mut pack = bundled_baseline().unwrap();
         pack.source.homepage = Some("https://.example.org".into());
-        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidMetadata(_))));
+        assert!(matches!(
+            pack.validate(),
+            Err(KnowledgeError::InvalidMetadata(_))
+        ));
     }
 
     #[test]
     fn rejects_invalid_pack_metadata_and_evidence_identifiers() {
         let mut pack = bundled_baseline().unwrap();
         pack.pack_id = "../unsafe".into();
-        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidPackId(_))));
+        assert!(matches!(
+            pack.validate(),
+            Err(KnowledgeError::InvalidPackId(_))
+        ));
 
         let mut pack = bundled_baseline().unwrap();
         pack.packages[0].evidence[0].record_id = "../record".into();
-        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidEvidenceReference(_))));
+        assert!(matches!(
+            pack.validate(),
+            Err(KnowledgeError::InvalidEvidenceReference(_))
+        ));
     }
 
     #[test]
     fn rejects_self_referential_and_duplicate_dependencies() {
         let mut pack = bundled_baseline().unwrap();
         pack.packages[0].dependencies = vec!["com.android.settings".into()];
-        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidMetadata(_))));
+        assert!(matches!(
+            pack.validate(),
+            Err(KnowledgeError::InvalidMetadata(_))
+        ));
 
         let mut pack = bundled_baseline().unwrap();
         pack.packages[0].dependencies = vec!["com.example.dep".into(), "com.example.dep".into()];
-        assert!(matches!(pack.validate(), Err(KnowledgeError::InvalidMetadata(_))));
+        assert!(matches!(
+            pack.validate(),
+            Err(KnowledgeError::InvalidMetadata(_))
+        ));
     }
 
     #[test]
     fn compatibility_is_conservative_when_required_facts_are_unknown() {
-        let scope = CompatibilityScope { min_api: Some(30), max_api: None, manufacturers: vec![], device_codenames: vec![], fingerprint_prefixes: vec![] };
+        let scope = CompatibilityScope {
+            min_api: Some(30),
+            max_api: None,
+            manufacturers: vec![],
+            device_codenames: vec![],
+            fingerprint_prefixes: vec![],
+        };
         assert!(!scope.matches(None, None, None, None));
         assert!(scope.matches(Some(34), None, None, None));
     }
@@ -588,12 +738,47 @@ mod tests {
     #[test]
     fn profile_matching_is_exact_and_deterministic() {
         let pack = bundled_baseline().unwrap();
-        let profile = pack.profiles.iter()
+        let profile = pack
+            .profiles
+            .iter()
             .find(|profile| profile.profile_id == "google-pixel-8-pro")
             .unwrap();
-        assert!(profile.match_score(Some("Google"), Some("Pixel 8 Pro"), None, Some("husky"), Some(34), None).is_some());
-        assert!(profile.match_score(Some("Google"), Some("Pixel 8"), None, Some("husky"), Some(34), None).is_none());
-        assert!(profile.match_score(Some("Xiaomi"), Some("Pixel 8 Pro"), None, Some("husky"), Some(34), None).is_none());
+        assert!(
+            profile
+                .match_score(
+                    Some("Google"),
+                    Some("Pixel 8 Pro"),
+                    None,
+                    Some("husky"),
+                    Some(34),
+                    None
+                )
+                .is_some()
+        );
+        assert!(
+            profile
+                .match_score(
+                    Some("Google"),
+                    Some("Pixel 8"),
+                    None,
+                    Some("husky"),
+                    Some(34),
+                    None
+                )
+                .is_none()
+        );
+        assert!(
+            profile
+                .match_score(
+                    Some("Xiaomi"),
+                    Some("Pixel 8 Pro"),
+                    None,
+                    Some("husky"),
+                    Some(34),
+                    None
+                )
+                .is_none()
+        );
     }
 
     #[test]
@@ -603,16 +788,34 @@ mod tests {
         for profile in &pack.profiles {
             let model = profile.model_aliases.first().unwrap();
             let codename = profile.device_codenames.first().unwrap();
-            assert!(profile.match_score(
-                Some("Google"), Some(model), None, Some(codename), Some(36), None,
-            ).is_some(), "profile {} should match its exact AOSP model/codename", profile.profile_id);
+            assert!(
+                profile
+                    .match_score(
+                        Some("Google"),
+                        Some(model),
+                        None,
+                        Some(codename),
+                        Some(36),
+                        None,
+                    )
+                    .is_some(),
+                "profile {} should match its exact AOSP model/codename",
+                profile.profile_id
+            );
         }
     }
 }
 
-
 pub mod resolver;
-pub use resolver::{DeviceFacts, PackageResolution, PackageResolutionState, ProfileResolution, resolve_package, resolve_profiles};
+pub use resolver::{
+    DeviceFacts, PackageResolution, PackageResolutionState, ProfileResolution, resolve_package,
+    resolve_profiles,
+};
 
 mod signature;
-pub use signature::{production_root_keys, verify_signed_pack, KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, PinnedKey, RepositoryIndexEntry, RootRotationStatement, SignatureError, SignedKnowledgePack, SignedKnowledgeRepositoryIndex, SignedPackManifest, SignedSourceRevocationSnapshot, SourceRevocationStatement, VerifiedKnowledgePack};
+pub use signature::{
+    KeyRevocationStatement, KeyRole, KeyRotationStatement, Keyring, PinnedKey,
+    RepositoryIndexEntry, RootRotationStatement, SignatureError, SignedKnowledgePack,
+    SignedKnowledgeRepositoryIndex, SignedPackManifest, SignedSourceRevocationSnapshot,
+    SourceRevocationStatement, VerifiedKnowledgePack, production_root_keys, verify_signed_pack,
+};

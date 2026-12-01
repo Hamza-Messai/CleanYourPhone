@@ -8,9 +8,11 @@ use clean_your_phone_trust_store::{SqliteTrustStore, TrustStoreError};
 
 use crate::{
     repository_client::{KnowledgeRepositoryClient, RepositoryClientError},
-    repository_refresh::{refresh_due, RefreshCoordinatorError, RefreshRunReport, RepositoryRefreshPolicy},
+    repository_refresh::{
+        RefreshCoordinatorError, RefreshRunReport, RepositoryRefreshPolicy, refresh_due,
+    },
+    repository_storage::{TrustStorageError, prepare_trust_database_path},
     signed_knowledge::SignedKnowledgeService,
-    repository_storage::{prepare_trust_database_path, TrustStorageError},
 };
 
 #[derive(Clone, Debug)]
@@ -44,7 +46,10 @@ pub async fn refresh_production_repository(
     config: &RepositoryRuntimeConfig,
     now_unix: u64,
 ) -> Result<RefreshRunReport, RepositoryRuntimeError> {
-    let trust_database_path = prepare_trust_database_path(&config.trust_database_path, config.restrict_parent_permissions)?;
+    let trust_database_path = prepare_trust_database_path(
+        &config.trust_database_path,
+        config.restrict_parent_permissions,
+    )?;
     let client = KnowledgeRepositoryClient::new(&config.repository_base_url)?;
     let store = Arc::new(SqliteTrustStore::open_production(&trust_database_path)?);
     // SQLite creates the file during open; apply owner-only mode before any network work.
@@ -58,6 +63,7 @@ pub async fn refresh_production_repository(
         &config.repository_index_path,
         now_unix,
         RepositoryRefreshPolicy::default(),
-    ).await?;
+    )
+    .await?;
     Ok(report)
 }
