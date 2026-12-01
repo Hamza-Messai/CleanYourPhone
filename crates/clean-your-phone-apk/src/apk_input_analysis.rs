@@ -171,8 +171,11 @@ mod tests {
         ApkSetManifest {
             path: path.to_owned(),
             role,
-            sdk_compatibility: ApkSdkAnalysis::default(),
-            tracker_analysis: TrackerAnalysis::default(),
+            sdk_compatibility: ApkSdkAnalysis { min_sdk: None, target_sdk: None, observations: Vec::new() },
+            tracker_analysis: TrackerAnalysis {
+                catalog_version: String::new(), package_name: None, scanned_components: 0,
+                matches: Vec::new(), limitations: Vec::new(),
+            },
             metadata,
             components: ApkComponentInventory::default(),
         }
