@@ -115,9 +115,12 @@ impl KnowledgeRepositoryClient {
         now_unix: u64,
     ) -> Result<ConditionalRepositoryIndexFetch, RepositoryClientError> {
         let origin = self.base_url.origin().ascii_serialization();
-        match self.fetch_bounded_conditional(relative_path, MAX_SNAPSHOT_BYTES, if_none_match).await? {
+        let cached = service.latest_cached_repository_response(&origin,relative_path,now_unix)?;
+        let validator_owned = if_none_match.map(str::to_owned).or_else(||cached.as_ref().map(|item|item.etag.clone()));
+        let validator = validator_owned.as_deref();
+        match self.fetch_bounded_conditional(relative_path, MAX_SNAPSHOT_BYTES, validator).await? {
             ConditionalFetch::NotModified { etag } => {
-                let validator = etag.as_deref().or(if_none_match).ok_or(RepositoryClientError::InvalidEtag)?;
+                let validator = etag.as_deref().or(validator).ok_or(RepositoryClientError::InvalidEtag)?;
                 let cached = service.load_cached_repository_response(&origin,relative_path,validator,now_unix)?;
                 let index: SignedKnowledgeRepositoryIndex = serde_json::from_slice(&cached.body)?;
                 service.confirm_cached_repository_index(&index,now_unix)?;
@@ -148,9 +151,12 @@ impl KnowledgeRepositoryClient {
         now_unix: u64,
     ) -> Result<ConditionalManifestFetch, RepositoryClientError> {
         let origin = self.base_url.origin().ascii_serialization();
-        match self.fetch_bounded_conditional(&entry.manifest_path, MAX_SNAPSHOT_BYTES, if_none_match).await? {
+        let cached = service.latest_cached_repository_response(&origin,&entry.manifest_path,now_unix)?;
+        let validator_owned = if_none_match.map(str::to_owned).or_else(||cached.as_ref().map(|item|item.etag.clone()));
+        let validator = validator_owned.as_deref();
+        match self.fetch_bounded_conditional(&entry.manifest_path, MAX_SNAPSHOT_BYTES, validator).await? {
             ConditionalFetch::NotModified { etag } => {
-                let validator = etag.as_deref().or(if_none_match).ok_or(RepositoryClientError::InvalidEtag)?;
+                let validator = etag.as_deref().or(validator).ok_or(RepositoryClientError::InvalidEtag)?;
                 let cached = service.load_cached_repository_response(&origin,&entry.manifest_path,validator,now_unix)?;
                 if cached.binding_sha256 != entry.manifest_sha256 || cached.sequence != entry.pack_sequence
                     || sha256_hex(&cached.body) != entry.manifest_sha256 {
