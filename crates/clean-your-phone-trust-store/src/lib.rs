@@ -332,7 +332,8 @@ impl SqliteTrustStore {
             let statement: RootRotationStatement =
                 serde_json::from_str(&json).map_err(|_| TrustStoreError::InvalidState)?;
             let effective = to_u64(effective)?;
-            if effective <= previous || statement.effective_sequence != effective
+            if effective <= previous || statement.sequence < previous
+                || statement.effective_sequence != effective
                 || sha256(&statement.signing_bytes()?) != digest {
                 return Err(TrustStoreError::InvalidState);
             }
