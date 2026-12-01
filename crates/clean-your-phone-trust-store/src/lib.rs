@@ -15,6 +15,7 @@ pub enum TrustStoreError {
     #[error("SQLite error: {0}")] Database(#[from] rusqlite::Error),
     #[error("trust store lock is poisoned")] LockPoisoned,
     #[error("invalid initial root key set: {0}")] InvalidRoots(String),
+    #[error("production trust database does not contain the compiled active root set")] ProductionRootMismatch,
     #[error("signature verification error: {0}")] Verification(#[from] SignatureError),
     #[error("unsupported trust store schema: {0}")] UnsupportedSchema(i64),
     #[error("persisted trust state is invalid")] InvalidState,
@@ -56,6 +57,18 @@ pub struct CachedRepositoryResponse {
 
 pub struct SqliteTrustStore { connection: Mutex<Connection> }
 
+fn contains_exact_active_roots(persisted: &[PinnedKey], expected: &[PinnedKey]) -> bool {
+    !expected.is_empty() && expected.iter().all(|wanted| {
+        persisted.iter().any(|actual| {
+            actual.key_id == wanted.key_id
+                && actual.public_key_hex == wanted.public_key_hex
+                && actual.role == KeyRole::Root
+                && actual.valid_from_sequence == wanted.valid_from_sequence
+                && actual.revoked_at_sequence.is_none()
+        })
+    })
+}
+
 impl SqliteTrustStore {
     /// Initial roots are used only when creating an empty database. Existing roots are immutable
     /// through this parameter and can change only through a root-authorized rotation workflow.
@@ -68,10 +81,16 @@ impl SqliteTrustStore {
     }
 
     /// Opens the trust store using the compiled, fingerprint-checked production root bundle.
-    /// Existing databases retain their persisted roots; this does not replace or repair them.
+    /// Existing databases are never rewritten: they must already contain every compiled
+    /// production root as an active, byte-for-byte matching root or opening fails closed.
     pub fn open_production(path: impl AsRef<Path>) -> Result<Self, TrustStoreError> {
-        let roots = clean_your_phone_knowledge::production_root_keys()?;
-        Self::open(path, roots)
+        let expected = clean_your_phone_knowledge::production_root_keys()?;
+        let store = Self::open(path, expected.clone())?;
+        let persisted = store.public_keys()?;
+        if !contains_exact_active_roots(&persisted, &expected) {
+            return Err(TrustStoreError::ProductionRootMismatch);
+        }
+        Ok(store)
     }
 
     fn initialize(mut db: Connection, roots: Vec<PinnedKey>) -> Result<Self, TrustStoreError> {
@@ -636,6 +655,19 @@ fn sha256(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn production_root_match_is_required_and_must_be_active() {
+        let expected = clean_your_phone_knowledge::production_root_keys().unwrap();
+        assert!(contains_exact_active_roots(&expected, &expected));
+        assert!(!contains_exact_active_roots(&[], &expected));
+        let mut revoked = expected.clone();
+        revoked[0].revoked_at_sequence = Some(2);
+        assert!(!contains_exact_active_roots(&revoked, &expected));
+        let mut substituted = expected.clone();
+        substituted[0].public_key_hex = "00".repeat(32);
+        assert!(!contains_exact_active_roots(&substituted, &expected));
+    }
     use ed25519_dalek::SigningKey;
 
     fn root() -> PinnedKey {
