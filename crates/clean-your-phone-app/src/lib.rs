@@ -12,7 +12,7 @@ use clean_your_phone_knowledge::{DeviceFacts, KnowledgePack, resolve_profiles};
 use crate::analysis::{analyze_inventory, create_cleanup_plan, DeviceAnalysisReport, AnalysisServiceError};
 
 use clean_your_phone_core::{
-    AndroidDevice, AndroidDeviceInfo, AndroidPackage, AuditEvent, AuditEventKind, AuditRecord,
+    AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, PackageName, AuditEvent, AuditEventKind, AuditRecord,
     AuditSink, CleanYourPhoneError, DeviceBackend, DeviceId,
 };
 
@@ -135,6 +135,22 @@ where
         Ok(DeviceAnalysisReport { profile, findings, cleanup_plan })
     }
 
+
+    /// Inspects requested and reported grant state for one explicitly selected package.
+    /// Permission inspection is read-only; output does not prove an app actually accessed data.
+    pub async fn inspect_package_permissions(
+        &self,
+        device_id: &DeviceId,
+        package_name: &PackageName,
+    ) -> Result<Vec<privacy::PermissionFinding>, CleanYourPhoneError> {
+        let permissions = self.backend.inspect_package_permissions(device_id, package_name).await?;
+        self.audit.append(AuditEvent {
+            occurred_at_unix_ms: current_unix_time_ms(),
+            kind: AuditEventKind::PackagePermissionsInspected { permission_count: permissions.len() },
+        })?;
+        Ok(privacy::assess_permissions(permissions))
+    }
+
     /// Lists visible installed packages for one explicitly selected device.
     pub async fn inspect_packages(
         &self,
@@ -164,7 +180,7 @@ fn current_unix_time_ms() -> u64 {
 mod tests {
     use async_trait::async_trait;
     use clean_your_phone_core::{
-        AndroidDevice, AndroidDeviceInfo, AndroidPackage, AuditEventKind, CleanYourPhoneError,
+        AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, PackageName, AuditEventKind, CleanYourPhoneError,
         DeviceConnectionState, DeviceId, PackageOrigin,
     };
 
@@ -201,6 +217,16 @@ mod tests {
                 build_fingerprint: None,
                 security_patch: None,
             })
+        }
+
+        async fn inspect_package_permissions(
+            &self,
+            device_id: &DeviceId,
+            package_name: &PackageName,
+        ) -> Result<Vec<AndroidPermission>, CleanYourPhoneError> {
+            assert_eq!(device_id.as_str(), "test-device");
+            assert_eq!(package_name.as_str(), "com.example.app");
+            Ok(vec![AndroidPermission { name: "android.permission.CAMERA".into(), requested: true, granted: Some(true) }])
         }
 
         async fn list_packages(
@@ -270,6 +296,20 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn permission_inspection_classifies_sensitivity_and_audits_count_only() {
+        let service = InspectionService::new(FakeBackend);
+        let device_id = DeviceId::new("test-device").unwrap();
+        let package_name = PackageName::new("com.example.app").unwrap();
+        let findings = service.inspect_package_permissions(&device_id, &package_name).await.unwrap();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].sensitivity, privacy::PermissionSensitivity::High);
+        assert_eq!(findings[0].granted, Some(true));
+        let audit = service.audit_log().records().unwrap();
+        assert_eq!(audit.len(), 1);
+        assert_eq!(audit[0].event.kind, AuditEventKind::PackagePermissionsInspected { permission_count: 1 });
+    }
+
     #[test]
     fn audit_log_sequence_is_monotonic_and_clones_share_state() {
         let first = InMemoryAuditLog::default();
@@ -289,3 +329,4 @@ mod tests {
 
 
 pub mod analysis;
+pub mod privacy;
