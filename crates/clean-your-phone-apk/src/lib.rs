@@ -412,3 +412,6 @@ pub use components::{ApkComponent, ApkComponentError, ApkComponentInventory, Aap
 
 mod sdk;
 pub use sdk::{ApkSdkAnalysis, SdkLevel, SdkObservation, SdkObservationCode, analyze_sdk_compatibility};
+
+mod trackers;
+pub use trackers::{TRACKER_CATALOG_VERSION, TrackerAnalysis, TrackerCategory, TrackerEvidence, TrackerMatch, analyze_trackers};
