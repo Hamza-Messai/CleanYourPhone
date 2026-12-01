@@ -15,7 +15,7 @@ pub enum TrustStoreError {
     #[error("SQLite error: {0}")] Database(#[from] rusqlite::Error),
     #[error("trust store lock is poisoned")] LockPoisoned,
     #[error("invalid initial root key set: {0}")] InvalidRoots(String),
-    #[error("production trust database root lineage does not match the compiled root and signed rotations")] ProductionRootMismatch,
+    #[error("production trust database does not match the compiled root and signed rotation lineage")] ProductionRootMismatch,
     #[error("signature verification error: {0}")] Verification(#[from] SignatureError),
     #[error("unsupported trust store schema: {0}")] UnsupportedSchema(i64),
     #[error("persisted trust state is invalid")] InvalidState,
@@ -79,7 +79,7 @@ pub struct CachedRepositoryResponse {
 
 pub struct SqliteTrustStore { connection: Mutex<Connection> }
 
-fn contains_exact_active_roots(persisted: &[PinnedKey], expected: &[PinnedKey]) -> bool {
+fn contains_compiled_root_anchors(persisted: &[PinnedKey], expected: &[PinnedKey]) -> bool {
     !expected.is_empty()
         && expected.iter().all(|wanted| persisted.iter().any(|actual| {
             actual.key_id == wanted.key_id
@@ -108,7 +108,7 @@ impl SqliteTrustStore {
         let expected = clean_your_phone_knowledge::production_root_keys()?;
         let store = Self::open(path, expected.clone())?;
         let persisted = store.public_keys()?;
-        if !contains_exact_active_roots(&persisted, &expected)
+        if !contains_compiled_root_anchors(&persisted, &expected)
             || store.verify_root_rotation_lineage(&expected).is_err() {
             return Err(TrustStoreError::ProductionRootMismatch);
         }
@@ -921,8 +921,18 @@ mod tests {
         assert!(keys.iter().any(|key| key.key_id == "test-root-next" && key.revoked_at_sequence.is_none()));
         store.verify_root_rotation_lineage(&[root()]).unwrap();
 
+        let rogue = SigningKey::from_bytes(&[9; 32]);
         {
             let db = store.connection.lock().unwrap();
+            db.execute(
+                "INSERT INTO signing_keys(key_id,public_key_hex,role,valid_from,revoked_at) VALUES('rogue-root',?1,'root',3,NULL)",
+                [rogue.verifying_key().to_bytes().iter().map(|byte| format!("{byte:02x}")).collect::<String>()],
+            ).unwrap();
+        }
+        assert!(store.verify_root_rotation_lineage(&[root()]).is_err());
+        {
+            let db = store.connection.lock().unwrap();
+            db.execute("DELETE FROM signing_keys WHERE key_id='rogue-root'", []).unwrap();
             db.execute("UPDATE root_rotation_log SET statement_json='{}' WHERE effective_sequence=3", []).unwrap();
         }
         assert!(store.verify_root_rotation_lineage(&[root()]).is_err());
