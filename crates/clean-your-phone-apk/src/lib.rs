@@ -31,7 +31,7 @@ pub struct ApkFeature {
     pub gl_es_version: Option<String>,
     /// None for implied declarations whose required state is not explicit in badging output.
     pub required: Option<bool>,
-    /// One of: explicit, explicit_optional, or implied.
+    /// One of: explicit, explicit_optional, implied, or gl_es.
     pub source: String,
 }
 
@@ -98,6 +98,8 @@ pub fn parse_badging(input: &str) -> Result<ApkMetadata, ApkParseError> {
                 "explicit_optional"
             } else if line.starts_with("uses-implied-feature") {
                 "implied"
+            } else if line.starts_with("uses-gl-es:") {
+                "gl_es"
             } else {
                 "explicit"
             };
@@ -205,9 +207,9 @@ mod tests {
         assert_eq!(metadata.requested_permissions.len(), 2);
         assert_eq!(metadata.native_code, vec!["armeabi-v7a", "arm64-v8a"]);
         assert_eq!(metadata.features.len(), 4);
-        assert_eq!(metadata.features[0].required, Some(true));
-        assert_eq!(metadata.features[1].required, Some(false));
-        assert!(metadata.features.iter().any(|feature| feature.gl_es_version.as_deref() == Some("0x00030000")));
+        assert!(metadata.features.iter().any(|feature| feature.name.as_deref() == Some("android.hardware.camera") && feature.required == Some(true)));
+        assert!(metadata.features.iter().any(|feature| feature.name.as_deref() == Some("android.hardware.camera.autofocus") && feature.required == Some(false)));
+        assert!(metadata.features.iter().any(|feature| feature.gl_es_version.as_deref() == Some("0x00030000") && feature.source == "gl_es" && feature.required.is_none()));
         assert!(metadata.features.iter().any(|feature| feature.source == "implied" && feature.required.is_none()));
     }
 
