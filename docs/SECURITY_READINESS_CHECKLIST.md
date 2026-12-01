@@ -1,7 +1,7 @@
 # Security Readiness Checklist — Authentication, Signed Knowledge, Execution and Recovery
 
 > Status: planning and owner-input document  
-> Baseline: `main` after PR #59 and the durable repository-cache implementation — pinned production root, signed repository-index anti-rollback, and SQLite-backed ETag/cache binding are present; refresh scheduling and execution gates remain incomplete.
+> Baseline: `main` after PR #59 and the durable repository-cache implementation — pinned production root, signed repository-index anti-rollback, and SQLite-backed ETag/cache binding are present; host-triggered refresh planning is implemented; startup/resume integration, retry/backoff, and execution gates remain incomplete.
 > Scope: complete the security prerequisites for milestones 3–5. This document does not enable device mutation.
 
 This document lists the decisions, material, and local checks the project owner should provide before implementation continues. **Do not send passwords, private keys, recovery codes, device serial numbers, or other secrets in GitHub issues, pull requests, or ChatGPT.** Public keys and non-secret policy choices are safe to share.
@@ -360,3 +360,11 @@ Do not merge a later-stage PR merely because it compiles. Each gate requires its
 - AOSP build/device references: https://source.android.com/docs/setup/reference/build-numbers
 - F-Droid signed repository API guidance: https://f-droid.org/docs/All_our_APIs/
 - F-Droid signing process: https://f-droid.org/docs/Signing_Process/
+
+
+### Repository refresh coordination
+- [x] Persisted freshness checkpoints exposed read-only to the application layer.
+- [x] Deterministic six-hour refresh lead window for signed revocation snapshots and repository indexes.
+- [x] Refresh revocations before indexes; fail the refresh operation on either failure and keep activation blocked.
+- [ ] Invoke from application startup/resume lifecycle and add bounded retry/backoff with durable attempt state.
+- [ ] Define and implement root rotation/recovery and signed root-bundle update distribution.

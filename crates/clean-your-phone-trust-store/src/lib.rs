@@ -375,6 +375,20 @@ impl SqliteTrustStore {
         Ok(RepositoryIndexStatus { sequence:index.sequence,issued_at_unix:index.issued_at_unix,expires_at_unix:index.expires_at_unix })
     }
 
+    /// Returns the persisted revocation freshness checkpoint without mutating it.
+    pub fn revocation_snapshot_status(&self) -> Result<Option<RevocationSnapshotStatus>, TrustStoreError> {
+        let db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
+        let row: Option<(i64, i64, i64)> = db.query_row(
+            "SELECT sequence,issued_at,expires_at FROM revocation_snapshot_state WHERE singleton=1",
+            [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        ).optional()?;
+        row.map(|(sequence, issued, expires)| Ok(RevocationSnapshotStatus {
+            sequence: to_u64(sequence)?,
+            issued_at_unix: to_u64(issued)?,
+            expires_at_unix: to_u64(expires)?,
+        })).transpose()
+    }
+
     pub fn repository_index_status(&self) -> Result<Option<RepositoryIndexStatus>, TrustStoreError> {
         let db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
         let row: Option<(i64, i64, i64)> = db.query_row(

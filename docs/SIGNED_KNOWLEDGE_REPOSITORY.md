@@ -112,3 +112,8 @@ The current application service exposes verification and durable revocation APIs
 ## 9. Production root bootstrap
 
 The first production Ed25519 root public key is pinned in the knowledge crate. Its raw 32-byte public key is decoded, fingerprinted with SHA-256, and compared to the compiled fingerprint before a `PinnedKey` is returned. `SqliteTrustStore::open_production` supplies this bundle only to the existing database initialization path. It seeds a new database but does not replace roots in an existing database. See [PRODUCTION_ROOT_TRUST.md](PRODUCTION_ROOT_TRUST.md) for the exact public fingerprint, custody requirements, and limitations. The private root key is never part of the repository or trust database.
+
+
+## 9. Application refresh coordination
+
+The application layer exposes a deterministic `RepositoryRefreshPolicy` and `refresh_due` coordinator. Missing, invalid, future-dated, expired, or metadata expiring within six hours is considered due. Revocation snapshots are fetched before the signed repository index. A failure returns an error; callers must block new activation. Hosts should invoke this on startup/resume. This is an invocation-based coordinator only: no background task, timer, durable retry/backoff, or OS scheduler is installed, and no downloaded pack is activated.

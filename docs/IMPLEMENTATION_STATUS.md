@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated: 2026-12-01 (production trust-store bootstrap hardened)
+Updated: 2026-12-01 (deterministic repository refresh coordinator added)
 
 ## Active phase
 
@@ -159,3 +159,9 @@ The pre-execution guard now records count-only success and rejection events for 
 The detailed remaining work and its security dependencies are maintained in [REMAINING_WORK_BATCHES.md](REMAINING_WORK_BATCHES.md). Documentation reconciliation and the first production-root bootstrap slice are merged. Durable ETag/cache binding for signed indexes and index-bound manifests is implemented in schema v6. Batch 1 remains active for refresh scheduling and remaining root lifecycle/recovery review. Do not start knowledge activation until Batch 1 is closed. Later work covers explicit knowledge review/activation, production authentication and confirmation, durable approvals and OS-protected storage, live package identity, and finally bounded mutation with verification and recovery.
 
 The presence of a planned batch does not mean its capability exists. No device-changing ADB operation or production mutation path is implemented or authorized. Do not describe the project as execution-ready until Gates A–E and their acceptance criteria are satisfied.
+
+### Repository metadata refresh policy (Gate A partial)
+- `RepositoryRefreshPolicy` evaluates persisted signed-index and revocation-snapshot expiry checkpoints and marks missing, invalid, future-dated, expired, or within-six-hours-of-expiry metadata as due.
+- `refresh_due` refreshes revocation snapshots before the signed repository index, using the bounded HTTPS client and existing durable ETag/cache verification paths.
+- The coordinator returns errors on refresh failures; callers must keep new activation blocked. It does not activate packs.
+- Hosts must invoke the coordinator on application startup/resume. No background daemon, timer, or platform scheduler is installed yet; retry cadence and last-attempt backoff remain host-integration work.

@@ -466,3 +466,5 @@ pub mod preflight;
 pub mod pre_execution_guard;
 pub mod signed_knowledge;
 pub mod repository_client;
+
+pub mod repository_refresh;
