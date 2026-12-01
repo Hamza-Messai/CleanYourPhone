@@ -174,7 +174,7 @@ mod tests {
     use crate::{bundled_baseline, EvidenceReference, PackageClassification, PackageRisk, SourceKind, TrustLevel, ValidationStatus};
 
     fn facts() -> DeviceFacts {
-        DeviceFacts { api_level: Some(34), manufacturer: Some("Google".into()), model: Some("Pixel 8".into()), product: Some("husky".into()), device_codename: Some("husky".into()), build_fingerprint: None }
+        DeviceFacts { api_level: Some(34), manufacturer: Some("Google".into()), model: Some("Pixel 8 Pro".into()), product: Some("husky".into()), device_codename: Some("husky".into()), build_fingerprint: None }
     }
 
     #[test]
