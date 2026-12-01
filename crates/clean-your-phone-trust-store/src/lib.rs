@@ -468,6 +468,9 @@ impl SqliteTrustStore {
         kind: RepositoryRefreshKind,
         attempted_at_unix: u64,
     ) -> Result<RepositoryRefreshAttempt, TrustStoreError> {
+        if attempted_at_unix == 0 {
+            return Err(TrustStoreError::InvalidState);
+        }
         let mut db = self.connection.lock().map_err(|_| TrustStoreError::LockPoisoned)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let previous: Option<(i64, i64)> = tx.query_row(
@@ -917,6 +920,14 @@ mod tests {
         ));
         store.clear_repository_refresh_failure(RepositoryRefreshKind::Index).unwrap();
         assert_eq!(store.repository_refresh_attempt(RepositoryRefreshKind::Index).unwrap(), None);
+
+        let revocations = store.record_repository_refresh_failure(RepositoryRefreshKind::Revocations, 2_000).unwrap();
+        assert_eq!(revocations.consecutive_failures, 1);
+        assert_eq!(store.repository_refresh_attempt(RepositoryRefreshKind::Index).unwrap(), None);
+        assert!(matches!(
+            store.record_repository_refresh_failure(RepositoryRefreshKind::Index, 0),
+            Err(TrustStoreError::InvalidState)
+        ));
     }
 
     #[test]
