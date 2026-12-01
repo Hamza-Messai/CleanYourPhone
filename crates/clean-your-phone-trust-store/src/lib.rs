@@ -307,6 +307,50 @@ mod tests {
             store.verify_and_accept(&signed, payload, 500, "0.1.0"),
             Err(TrustStoreError::Verification(SignatureError::Rollback))
         ));
+
+        let mut source_revocation = SourceRevocationStatement {
+            root_key_id: "test-root".into(),
+            source_id: "bundled-baseline".into(),
+            effective_sequence: 2,
+            issued_at_unix: 600,
+            reason: "source compromised".into(),
+            signature_hex: String::new(),
+        };
+        source_revocation.signature_hex = root_signing.sign(&source_revocation.signing_bytes().unwrap()).to_bytes()
+            .iter().map(|b| format!("{b:02x}")).collect();
+        store.apply_source_revocation(&source_revocation).unwrap();
+
+        let mut next_manifest = signed.manifest.clone();
+        next_manifest.sequence = 2;
+        let next_signature = release_signing.sign(&next_manifest.signing_bytes().unwrap());
+        let next_signed = SignedKnowledgePack {
+            manifest: next_manifest,
+            signature_hex: next_signature.to_bytes().iter().map(|b| format!("{b:02x}")).collect(),
+        };
+        assert!(matches!(
+            store.verify_and_accept(&next_signed, payload, 500, "0.1.0"),
+            Err(TrustStoreError::SourceRevoked)
+        ));
+    }
+
+    #[test]
+    fn migrates_schema_one_without_replacing_existing_root_keys() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE trust_meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
+             CREATE TABLE signing_keys(
+               key_id TEXT PRIMARY KEY, public_key_hex TEXT NOT NULL,
+               role TEXT NOT NULL, valid_from INTEGER NOT NULL, revoked_at INTEGER NULL);
+             INSERT INTO trust_meta(k,v) VALUES('schema','1');"
+        ).unwrap();
+        let key = root();
+        db.execute(
+            "INSERT INTO signing_keys(key_id,public_key_hex,role,valid_from,revoked_at) VALUES(?1,?2,'root',1,NULL)",
+            params![key.key_id, key.public_key_hex]
+        ).unwrap();
+        let store = SqliteTrustStore::initialize(db, Vec::new()).unwrap();
+        assert_eq!(store.public_keys().unwrap(), vec![key]);
+        assert!(store.source_revocation_sequence("bundled-baseline").unwrap().is_none());
     }
 
     #[test]
