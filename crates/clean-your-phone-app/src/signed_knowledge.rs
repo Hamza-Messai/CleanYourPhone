@@ -9,7 +9,7 @@ use clean_your_phone_knowledge::{
     KeyRevocationStatement, KeyRotationStatement, SignedKnowledgePack,
     SignedSourceRevocationSnapshot, SignedKnowledgeRepositoryIndex, SourceRevocationStatement, VerifiedKnowledgePack,
 };
-use clean_your_phone_trust_store::{RepositoryIndexStatus, RevocationSnapshotStatus, SqliteTrustStore, TrustStoreError};
+use clean_your_phone_trust_store::{CachedRepositoryResponse, RepositoryIndexStatus, RevocationSnapshotStatus, SqliteTrustStore, TrustStoreError};
 
 #[derive(Clone)]
 pub struct SignedKnowledgeService {
@@ -29,6 +29,31 @@ impl SignedKnowledgeService {
         now_unix: u64,
     ) -> Result<RepositoryIndexStatus, TrustStoreError> {
         self.store.accept_repository_index(index, now_unix)
+    }
+
+    /// Stores exact repository response bytes after the caller has verified their signed binding.
+    pub fn store_verified_repository_response(
+        &self, origin: &str, path: &str, etag: &str, body: &[u8], binding_sha256: &str,
+        sequence: u64, expires_at_unix: u64, now_unix: u64,
+    ) -> Result<(), TrustStoreError> {
+        self.store.store_verified_repository_response(origin,path,etag,body,binding_sha256,sequence,expires_at_unix,now_unix)
+    }
+
+    /// Loads a cached representation only when its ETag, digest, current signed binding,
+    /// sequence and expiry all match.
+    pub fn load_verified_repository_response(
+        &self, origin: &str, path: &str, etag: &str, binding_sha256: &str,
+        sequence: u64, now_unix: u64,
+    ) -> Result<CachedRepositoryResponse, TrustStoreError> {
+        self.store.load_verified_repository_response(origin,path,etag,binding_sha256,sequence,now_unix)
+    }
+
+    /// Re-verifies a cached root-signed index against the persisted accepted checkpoint
+    /// without attempting to advance its monotonic sequence a second time.
+    pub fn confirm_cached_repository_index(
+        &self, index: &SignedKnowledgeRepositoryIndex, now_unix: u64,
+    ) -> Result<RepositoryIndexStatus, TrustStoreError> {
+        self.store.confirm_cached_repository_index(index,now_unix)
     }
 
     /// Verifies exact pack bytes and durably records the accepted source sequence.
