@@ -21,7 +21,7 @@ The receipt must be revalidated against the same principal, plan digest, device,
 - No default/mock provider that could be mistaken for real authentication.
 - No CLI/MCP method that accepts an agent-supplied boolean or string as proof of human confirmation.
 - No persistent storage, signing keys, token issuance, or device executor.
-- No integration with the existing approval service yet.
+- The public approval service now requires the opaque principal and confirmation receipt; the legacy local-context-only approve/validate methods are crate-private.
 
 Provider adapters that mint opaque evidence must live inside the trusted application crate and independently verify their evidence source. A future UI/OS confirmation surface must be outside agent-controlled input. Merely implementing a provider trait in an untrusted client does not establish trust.
 
@@ -32,3 +32,12 @@ Provider adapters that mint opaque evidence must live inside the trusted applica
 3. Route approval creation through that provider and bind approvals to principal and receipt.
 4. Ensure CLI/MCP agents can request a challenge but cannot forge or bypass its completion.
 5. Define durable storage, crash consistency, key protection, retention, and recovery before persistence is introduced.
+
+
+## Approval-service integration foundation
+
+The public approval-recording API now requires an opaque authenticated principal, a challenge bound to the exact serialized plan digest and device, and the corresponding opaque confirmation receipt. It also checks that the principal maps to the active local operator session. Approval records capture the principal ID, challenge ID, and confirmation timestamp.
+
+The corresponding public validation path rechecks the principal, challenge, receipt, plan digest, device, local session, and current validity window. Confirmation challenge IDs are single-use within the process-local approval service and shared by cloned service handles. The consumed-challenge registry is bounded by the same configured capacity as approval records and does not silently evict entries.
+
+The older approval methods that accept only local operator/session context are crate-private, so CLI/MCP callers cannot use them as a substitute for trusted confirmation. No real provider currently mints the opaque evidence; therefore this does not yet enable an end-user approval workflow. Persistent storage and execution remain out of scope.
