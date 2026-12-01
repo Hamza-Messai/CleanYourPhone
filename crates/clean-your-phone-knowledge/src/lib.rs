@@ -326,3 +326,7 @@ mod tests {
         assert!(profile.match_score(Some("Xiaomi"), Some("Pixel 8"), Some("husky"), Some("husky"), Some(34), None).is_none());
     }
 }
+
+
+pub mod resolver;
+pub use resolver::{DeviceFacts, PackageResolution, PackageResolutionState, ProfileResolution, resolve_package, resolve_profiles};
