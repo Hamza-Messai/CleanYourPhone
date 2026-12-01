@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use clean_your_phone_adb::AdbClient;
 use clean_your_phone_apk::{AaptClient, AaptComponent, AaptComponentClient, ApkComponentInventory, ApkFeature, ApkMetadata, ApkSignatureReport, ApkSignerClient, ApkSdkAnalysis, TrackerAnalysis, analyze_sdk_compatibility, analyze_trackers};
 use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport, privacy::{self, PermissionFinding}};
@@ -107,9 +107,12 @@ enum Commands {
         /// Optional path to the Android SDK Build Tools apksigner executable.
         #[arg(long, value_name = "PATH")]
         apksigner_path: Option<PathBuf>,
-        /// Optional destination for the generated Markdown or JSON report.
+        /// Optional destination for the generated report.
         #[arg(long, value_name = "PATH")]
         output: Option<PathBuf>,
+        /// Report format. Defaults to Markdown; --json remains supported for compatibility.
+        #[arg(long, value_enum, conflicts_with = "json")]
+        format: Option<ApkReportFormat>,
     },
     /// Verify a local APK signature and inspect its signing certificate fingerprints.
     ApkSignature {
@@ -126,6 +129,13 @@ enum Commands {
         #[arg(long, value_name = "SERIAL")]
         serial: String,
     },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
+enum ApkReportFormat {
+    Markdown,
+    Json,
+    Html,
 }
 
 #[derive(Serialize)]
@@ -308,7 +318,7 @@ async fn main() -> Result<()> {
             let analysis = analyze_trackers(&metadata, &inventory);
             if cli.json { print_json(&analysis)?; } else { print_apk_tracker_analysis(&analysis); }
         }
-        Commands::ApkReport { apk, aapt_path, apksigner_path, output } => {
+        Commands::ApkReport { apk, aapt_path, apksigner_path, output, format } => {
             let mut aapt = AaptClient::new();
             if let Some(path) = aapt_path.as_ref() {
                 aapt = aapt.with_executable(path);
@@ -352,10 +362,15 @@ async fn main() -> Result<()> {
                     "Tracker signatures are partial indicators, not proof of SDK activity or data transmission.",
                 ],
             };
-            let rendered = if cli.json {
-                serde_json::to_string_pretty(&report)?
+            let report_format = format.unwrap_or(if cli.json {
+                ApkReportFormat::Json
             } else {
-                render_apk_audit_markdown(&report)
+                ApkReportFormat::Markdown
+            });
+            let rendered = match report_format {
+                ApkReportFormat::Markdown => render_apk_audit_markdown(&report),
+                ApkReportFormat::Json => serde_json::to_string_pretty(&report)?,
+                ApkReportFormat::Html => render_apk_audit_html(&report),
             };
             if let Some(path) = output {
                 std::fs::write(&path, rendered.as_bytes())
@@ -572,6 +587,273 @@ fn render_apk_audit_markdown(report: &ApkAuditReport) -> String {
         output.push_str(&format!("- {}\n", markdown_escape(limitation)));
     }
     output.push_str("\nThis report is static evidence from local tools. It is not a malware verdict, runtime behavior trace, or publisher trust assessment.\n");
+    output
+}
+
+
+fn html_escape(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        match character {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&#39;"),
+            value if value.is_control() => {
+                if value == '\n' || value == '\r' || value == '\t' {
+                    escaped.push(' ');
+                }
+            }
+            value => escaped.push(value),
+        }
+    }
+    escaped
+}
+
+fn html_value(value: Option<&str>) -> String {
+    value.map(html_escape).unwrap_or_else(|| "Unknown".to_owned())
+}
+
+fn render_apk_audit_html(report: &ApkAuditReport) -> String {
+    let mut output = String::new();
+    output.push_str("<!doctype html>\n<html lang=\"en\">\n<head>\n");
+    output.push_str("<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
+    output.push_str("<meta name=\"color-scheme\" content=\"light dark\">\n");
+    output.push_str("<title>CleanYourPhone — APK privacy audit</title>\n");
+    output.push_str(r#"<style>
+:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color-scheme:light dark}
+body{margin:0;background:Canvas;color:CanvasText;line-height:1.55}
+main{max-width:1100px;margin:0 auto;padding:2rem 1.25rem 4rem}
+h1{font-size:clamp(1.8rem,4vw,2.5rem);margin-bottom:.25rem}
+h2{font-size:1.25rem;margin:0 0 1rem}
+section{margin:1.5rem 0;padding:1.25rem;border:1px solid color-mix(in srgb,CanvasText 18%,transparent);border-radius:14px}
+.muted{color:GrayText}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.75rem}
+.metric{padding:.8rem;background:color-mix(in srgb,CanvasText 5%,Canvas);border-radius:10px}
+.metric strong{display:block;font-size:.8rem;color:GrayText}
+table{width:100%;border-collapse:collapse;display:block;overflow-x:auto}
+th,td{text-align:left;vertical-align:top;padding:.65rem;border-bottom:1px solid color-mix(in srgb,CanvasText 15%,transparent);min-width:8rem}
+th{font-size:.85rem;color:GrayText}
+code{overflow-wrap:anywhere}
+ul{padding-left:1.4rem}
+.notice{padding:1rem;border-left:4px solid #b7791f;background:color-mix(in srgb,#b7791f 10%,Canvas)}
+footer{margin-top:2rem;color:GrayText;font-size:.9rem}
+@media print{body{background:white;color:black}section{break-inside:avoid;border-color:#bbb}.muted,th{color:#444}}
+</style>
+"#);
+    output.push_str("</head>\n<body>\n<main>\n");
+    output.push_str("<h1>Local APK privacy audit</h1>\n");
+    output.push_str(&format!(
+        "<p class=\"muted\">Report schema: {}</p>\n",
+        html_escape(report.schema_version)
+    ));
+    output.push_str("<section><h2>APK identity</h2><div class=\"grid\">");
+    let metadata = &report.metadata;
+    for (label, value) in [
+        ("Package", html_value(metadata.package_name.as_deref())),
+        ("Application", html_value(metadata.application_label.as_deref())),
+        ("Version name", html_value(metadata.version_name.as_deref())),
+        ("Version code", html_value(metadata.version_code.as_deref())),
+        ("Minimum SDK", html_value(metadata.min_sdk.as_deref())),
+        ("Target SDK", html_value(metadata.target_sdk.as_deref())),
+        ("Launchable activity", html_value(metadata.launchable_activity.as_deref())),
+        ("Native ABIs", if metadata.native_code.is_empty() { "Unknown".to_owned() } else { html_escape(&metadata.native_code.join(", ")) }),
+    ] {
+        output.push_str(&format!(
+            "<div class=\"metric\"><strong>{}</strong>{}</div>",
+            html_escape(label),
+            value
+        ));
+    }
+    output.push_str("</div></section>\n");
+
+    output.push_str("<section><h2>Requested permissions and sensitivity</h2>");
+    if report.permission_findings.is_empty() {
+        output.push_str("<p>None reported.</p>");
+    } else {
+        output.push_str("<table><thead><tr><th>Permission</th><th>Sensitivity</th><th>Domain</th><th>Grant state</th><th>Explanation</th></tr></thead><tbody>");
+        for finding in &report.permission_findings {
+            output.push_str(&format!(
+                "<tr><td><code>{}</code></td><td>{:?}</td><td>{:?}</td><td>Unknown (APK-only)</td><td>{}</td></tr>",
+                html_escape(&finding.name),
+                finding.sensitivity,
+                finding.domain,
+                html_escape(&finding.explanation)
+            ));
+        }
+        output.push_str("</tbody></table>");
+    }
+    output.push_str("<p class=\"muted\">Sensitivity labels describe declared capabilities, not runtime grants or proof of actual access.</p></section>\n");
+
+    output.push_str("<section><h2>Declared hardware and software features</h2>");
+    if metadata.features.is_empty() {
+        output.push_str("<p>None reported.</p>");
+    } else {
+        output.push_str("<table><thead><tr><th>Feature</th><th>Requirement</th><th>Source</th></tr></thead><tbody>");
+        for feature in &metadata.features {
+            let name = feature.name.as_deref().or(feature.gl_es_version.as_deref()).unwrap_or("Unknown");
+            let requirement = match feature.required {
+                Some(true) => "Required",
+                Some(false) => "Optional",
+                None => "Not stated",
+            };
+            output.push_str(&format!(
+                "<tr><td><code>{}</code></td><td>{}</td><td>{}</td></tr>",
+                html_escape(name),
+                requirement,
+                html_escape(&feature.source)
+            ));
+        }
+        output.push_str("</tbody></table>");
+    }
+    output.push_str("</section>\n");
+
+    output.push_str("<section><h2>Signature verification</h2>");
+    output.push_str(&format!(
+        "<p>Verified: <strong>{}</strong> · Signers: <strong>{}</strong></p>",
+        report.signature.verified,
+        report.signature.signer_count
+    ));
+    if !report.signature.schemes.is_empty() {
+        output.push_str("<ul>");
+        for scheme in &report.signature.schemes {
+            output.push_str(&format!("<li>{}: {}</li>", html_escape(&scheme.name), scheme.verified));
+        }
+        output.push_str("</ul>");
+    }
+    if !report.signature.signers.is_empty() {
+        output.push_str("<table><thead><tr><th>Signer</th><th>Certificate DN</th><th>SHA-256</th></tr></thead><tbody>");
+        for signer in &report.signature.signers {
+            output.push_str(&format!(
+                "<tr><td>{}</td><td>{}</td><td><code>{}</code></td></tr>",
+                signer.signer_index,
+                html_value(signer.distinguished_name.as_deref()),
+                html_value(signer.sha256_digest.as_deref())
+            ));
+        }
+        output.push_str("</tbody></table>");
+    }
+    output.push_str("<p class=\"muted\">Signature verification does not establish publisher identity or trust.</p></section>\n");
+
+    output.push_str("<section><h2>Manifest components</h2>");
+    if report.components.components.is_empty() {
+        output.push_str("<p>No component declarations reported.</p>");
+    } else {
+        output.push_str("<table><thead><tr><th>Type</th><th>Name</th><th>Exported</th><th>Enabled</th><th>Intent filter</th><th>Permission</th></tr></thead><tbody>");
+        for component in &report.components.components {
+            output.push_str(&format!(
+                "<tr><td>{}</td><td><code>{}</code></td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                html_escape(&component.kind),
+                html_escape(&component.name),
+                component.exported.map(|value| value.to_string()).unwrap_or_else(|| "Unknown".to_owned()),
+                component.enabled.map(|value| value.to_string()).unwrap_or_else(|| "Unknown".to_owned()),
+                component.has_intent_filter,
+                html_value(component.permission.as_deref())
+            ));
+        }
+        output.push_str("</tbody></table>");
+    }
+    output.push_str("</section>\n");
+
+    output.push_str("<section><h2>Exported component exposure review</h2>");
+    if report.component_exposure_findings.is_empty() {
+        output.push_str("<p>No component declarations were available for review.</p>");
+    } else {
+        output.push_str("<table><thead><tr><th>Type</th><th>Component</th><th>Assessment</th><th>Component permission</th></tr></thead><tbody>");
+        for finding in &report.component_exposure_findings {
+            let assessment = match finding.assessment {
+                ComponentExposureAssessment::NotExported => "Explicitly not exported",
+                ComponentExposureAssessment::ExportedWithComponentPermission => "Exported with component-level permission",
+                ComponentExposureAssessment::ExportedPermissionInheritanceUnknown => "Exported; application-level permission inheritance not evaluated",
+                ComponentExposureAssessment::ExportedStateUnknown => "Exported state unknown",
+            };
+            output.push_str(&format!(
+                "<tr><td>{}</td><td><code>{}</code></td><td>{}</td><td>{}</td></tr>",
+                html_escape(&finding.kind),
+                html_escape(&finding.name),
+                assessment,
+                html_value(finding.component_permission.as_deref())
+            ));
+        }
+        output.push_str("</tbody></table>");
+    }
+    output.push_str("<p class=\"muted\">Exported declarations are manifest indicators, not vulnerability verdicts. Application-level permission inheritance and runtime reachability are not evaluated.</p></section>\n");
+
+    output.push_str("<section><h2>SDK compatibility observations</h2>");
+    for (label, level) in [
+        ("Minimum SDK", report.sdk_compatibility.min_sdk.as_ref()),
+        ("Target SDK", report.sdk_compatibility.target_sdk.as_ref()),
+    ] {
+        if let Some(level) = level {
+            output.push_str(&format!(
+                "<p>{}: API {} ({})</p>",
+                label,
+                level.api_level,
+                html_value(level.android_release.as_deref())
+            ));
+        }
+    }
+    if report.sdk_compatibility.observations.is_empty() {
+        output.push_str("<p>No compatibility observations generated.</p>");
+    } else {
+        output.push_str("<ul>");
+        for observation in &report.sdk_compatibility.observations {
+            output.push_str(&format!(
+                "<li><strong>{:?}</strong>: {}</li>",
+                observation.code,
+                html_escape(&observation.message)
+            ));
+        }
+        output.push_str("</ul>");
+    }
+    output.push_str("</section>\n");
+
+    output.push_str("<section><h2>Known SDK manifest indicators</h2>");
+    output.push_str(&format!(
+        "<p>Catalog version: {} · Components scanned: {} · Matches: {}</p>",
+        html_escape(&report.tracker_analysis.catalog_version),
+        report.tracker_analysis.scanned_components,
+        report.tracker_analysis.matches.len()
+    ));
+    if report.tracker_analysis.matches.is_empty() {
+        output.push_str("<p>No bundled signatures matched. This does not mean the APK is tracker-free.</p>");
+    } else {
+        output.push_str("<ul>");
+        for item in &report.tracker_analysis.matches {
+            output.push_str(&format!(
+                "<li><strong>{}</strong> — {:?}, {}% indicator-match confidence<ul>",
+                html_escape(&item.name),
+                item.category,
+                item.confidence
+            ));
+            for evidence in &item.evidence {
+                output.push_str(&format!(
+                    "<li><code>{}</code> ({})</li>",
+                    html_escape(&evidence.declared_component),
+                    html_escape(&evidence.component_kind)
+                ));
+            }
+            output.push_str("</ul></li>");
+        }
+        output.push_str("</ul>");
+    }
+    if !report.tracker_analysis.limitations.is_empty() {
+        output.push_str("<h3>Tracker analysis limitations</h3><ul>");
+        for limitation in &report.tracker_analysis.limitations {
+            output.push_str(&format!("<li>{}</li>", html_escape(limitation)));
+        }
+        output.push_str("</ul>");
+    }
+    output.push_str("</section>\n");
+
+    output.push_str("<section><h2>Scope and limitations</h2><div class=\"notice\">Static local analysis only. This report is not a malware verdict, runtime behavior trace, or publisher trust assessment.</div><ul>");
+    for limitation in &report.scope {
+        output.push_str(&format!("<li>{}</li>", html_escape(limitation)));
+    }
+    output.push_str("</ul></section>\n");
+    output.push_str("<footer>Generated by CleanYourPhone. No APK code was executed and no device was modified.</footer>\n");
+    output.push_str("</main>\n</body>\n</html>\n");
     output
 }
 
@@ -812,6 +1094,43 @@ fn truncate(value: &str, max_chars: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn html_escape_encodes_markup_quotes_and_control_characters() {
+        assert_eq!(
+            html_escape("<script title=\"x\">A & B</script>\nnext"),
+            "&lt;script title=&quot;x&quot;&gt;A &amp; B&lt;/script&gt; next"
+        );
+    }
+
+    #[test]
+    fn html_report_escapes_untrusted_apk_metadata_and_is_self_contained() {
+        let mut metadata = ApkMetadata::default();
+        metadata.package_name = Some("org.example.app".to_owned());
+        metadata.application_label = Some("<img src=x onerror=alert(1)>".to_owned());
+        let components = ApkComponentInventory::default();
+        let report = ApkAuditReport {
+            schema_version: "1.2.0",
+            signature: ApkSignatureReport::default(),
+            components: components.clone(),
+            component_exposure_findings: Vec::new(),
+            sdk_compatibility: analyze_sdk_compatibility(&metadata),
+            tracker_analysis: analyze_trackers(&metadata, &components),
+            permission_findings: assess_apk_manifest_permissions(&metadata),
+            metadata,
+            scope: vec!["Local-only report".to_owned()],
+        };
+
+        let html = render_apk_audit_html(&report);
+        assert!(html.contains("<!doctype html>"));
+        assert!(html.contains("<meta name=\"viewport\""));
+        assert!(html.contains("&lt;img src=x onerror=alert(1)&gt;"));
+        assert!(!html.contains("<img src=x onerror=alert(1)>"));
+        assert!(html.contains("Scope and limitations"));
+        assert!(html.contains("No APK code was executed"));
+        assert!(!html.contains("https://"));
+    }
+
+
     use super::*;
 
     #[test]
