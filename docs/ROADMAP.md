@@ -58,7 +58,7 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Define opaque authenticated-principal and human-confirmation evidence contracts.
 - [x] Bind public approval recording/validation to principal, exact plan digest, device, receipt, and active local session.
 - [x] Enforce process-local single-use confirmation challenge IDs across cloned approval-service handles.
-- A real local authentication provider and trusted human-confirmation UI/OS boundary.
+- A real local authentication provider and trusted human-confirmation UI/OS boundary (the orchestration seam exists; production adapters do not).
 - Durable approval/session storage with crash consistency, retention, and recovery policy.
 - Approval records bound to live device state and revalidated execution preconditions.
 - Reversible disable/enable where supported.

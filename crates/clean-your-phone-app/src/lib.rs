@@ -370,3 +370,4 @@ pub mod privacy;
 pub mod approval;
 pub mod session;
 pub mod trust;
+pub mod approval_flow;

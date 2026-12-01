@@ -48,6 +48,7 @@ impl AuthenticatedPrincipal {
     pub fn principal_id(&self) -> &str { &self.principal_id }
     pub fn local_operator_id(&self) -> &LocalOperatorId { &self.local_operator_id }
     pub fn method(&self) -> AuthenticationMethod { self.method }
+    pub fn authenticated_at_unix_ms(&self) -> u64 { self.authenticated_at_unix_ms }
     pub fn expires_at_unix_ms(&self) -> u64 { self.expires_at_unix_ms }
     pub fn validate_at(&self, now: u64) -> Result<(), TrustBoundaryError> {
         if now < self.authenticated_at_unix_ms { return Err(TrustBoundaryError::NotYetValid); }
@@ -76,7 +77,7 @@ impl HumanConfirmationChallenge {
         let id = id.into();
         let digest = digest.into();
         if !valid_id(&id) || !valid_digest(&digest) { return Err(TrustBoundaryError::InvalidIdentifier); }
-        if expires <= created { return Err(TrustBoundaryError::InvalidTimeWindow); }
+        if expires <= created || expires > principal.expires_at_unix_ms { return Err(TrustBoundaryError::InvalidTimeWindow); }
         principal.validate_at(created)?;
         Ok(Self { challenge_id: id, principal_id: principal.principal_id.clone(), plan_digest_sha256: digest, device_id: device, created_at_unix_ms: created, expires_at_unix_ms: expires })
     }
@@ -111,7 +112,7 @@ impl HumanConfirmationReceipt {
 
     pub fn validate_for(&self, challenge: &HumanConfirmationChallenge, principal: &AuthenticatedPrincipal, digest: &str, device: &DeviceId, now: u64) -> Result<(), TrustBoundaryError> {
         principal.validate_at(now)?;
-        if self.challenge_id != challenge.challenge_id || self.principal_id != principal.principal_id || self.plan_digest_sha256 != digest || self.plan_digest_sha256 != challenge.plan_digest_sha256 || self.device_id != *device || self.device_id != challenge.device_id || now < self.confirmed_at_unix_ms || now >= self.expires_at_unix_ms || now >= challenge.expires_at_unix_ms {
+        if challenge.principal_id != principal.principal_id || self.challenge_id != challenge.challenge_id || self.principal_id != principal.principal_id || self.plan_digest_sha256 != digest || self.plan_digest_sha256 != challenge.plan_digest_sha256 || self.device_id != *device || self.device_id != challenge.device_id || self.expires_at_unix_ms != challenge.expires_at_unix_ms || self.confirmed_at_unix_ms < challenge.created_at_unix_ms || now < self.confirmed_at_unix_ms || now >= self.expires_at_unix_ms || now >= challenge.expires_at_unix_ms {
             return Err(TrustBoundaryError::ChallengeMismatch);
         }
         Ok(())
