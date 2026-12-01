@@ -1,6 +1,12 @@
 # Implementation Status
 
-Updated: 2026-12-01 (ordered root-rotation, revocation, and index refresh coordination added)
+Updated: 2026-12-01 (explicit CLI and MCP production repository refresh entrypoints added)
+
+### Repository refresh host integration (Gate A partial)
+- The shared application crate now exposes an explicit production refresh entrypoint using the compiled pinned root and caller-selected SQLite path.
+- CLI exposes `repository-refresh`; MCP exposes `refresh_repository_metadata`, enabled only with operator-configured trust database and HTTPS repository URL environment variables.
+- Neither host performs network refresh at startup. Ordinary inspection commands remain offline. Root rotations are applied before revocations and the signed repository index; failures stop subsequent stages. No knowledge pack is activated.
+- Still incomplete: automatic startup/resume integration, per-user platform data-directory selection and ACL enforcement, OS key-store integration, authenticated backup, tamper-evident audit, and lost-root recovery.
 
 ## Active phase
 
@@ -154,9 +160,9 @@ The application now provides a read-only pre-execution guard that validates the 
 The pre-execution guard now records count-only success and rejection events for preflight capture and per-batch revalidation. Events intentionally omit serials, package names, plan contents, challenge identifiers, and credentials. The shared in-memory audit log has a configurable positive capacity (10,000 by default), rejects writes when full, and never silently evicts records. Audit append failure blocks the guard from returning a successful evidence/check result. The log remains volatile and is not tamper-evident or durable. The guard also exposes an explicit constructor for selecting a bounded audit capacity; capacity exhaustion and clone-shared exhaustion are covered by source regression tests, and the existing record remains intact when a new append is rejected. Sequence-number overflow is also covered by a regression test that verifies no record is appended.
 
 
-## Post-PR #66 planning baseline
+## Post-PR #67 planning baseline
 
-The detailed remaining work and its security dependencies are maintained in [REMAINING_WORK_BATCHES.md](REMAINING_WORK_BATCHES.md). PRs #58–#66 establish documentation reconciliation, production-root bootstrap, durable ETag/cache binding, production-root mismatch rejection, deterministic refresh policy and retry/backoff, signed root-key rotation, HTTPS rotation distribution, and idempotent exact replay. The refresh coordinator now applies root rotations before revocations and the repository index. Batch 1 remains active for host startup/resume wiring, explicit production repository configuration, and a reviewed lost-root recovery policy. Do not start knowledge activation until Batch 1 is closed. Later work covers explicit knowledge review/activation, production authentication and confirmation, durable approvals and OS-protected storage, live package identity, and finally bounded mutation with verification and recovery.
+The detailed remaining work and its security dependencies are maintained in [REMAINING_WORK_BATCHES.md](REMAINING_WORK_BATCHES.md). PRs #58–#66 establish documentation reconciliation, production-root bootstrap, durable ETag/cache binding, production-root mismatch rejection, deterministic refresh policy and retry/backoff, signed root-key rotation, HTTPS rotation distribution, and idempotent exact replay. The refresh coordinator now applies root rotations before revocations and the repository index. Batch 1 remains active for optional automatic startup/resume wiring, platform-specific protected storage, and a reviewed lost-root recovery policy. Explicit CLI/MCP refresh entrypoints and operator-supplied repository configuration are now implemented. Do not start knowledge activation until Batch 1 is closed. Later work covers explicit knowledge review/activation, production authentication and confirmation, durable approvals and OS-protected storage, live package identity, and finally bounded mutation with verification and recovery.
 
 The presence of a planned batch does not mean its capability exists. No device-changing ADB operation or production mutation path is implemented or authorized. Do not describe the project as execution-ready until Gates A–E and their acceptance criteria are satisfied.
 

@@ -2,7 +2,7 @@ use std::{env, path::PathBuf};
 
 use anyhow::Result;
 use clean_your_phone_adb::AdbClient;
-use clean_your_phone_app::InspectionService;
+use clean_your_phone_app::{InspectionService, repository_runtime::{refresh_production_repository, RepositoryRuntimeConfig}};
 use clean_your_phone_apk::{analyze_apk_input, ApkInputAnalysis};
 use clean_your_phone_core::{DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
@@ -210,6 +210,28 @@ impl CleanYourPhoneMcp {
     }
 
     #[tool(
+        description = "Explicitly refresh signed repository trust metadata using server-configured HTTPS endpoints and the pinned production root. Performs network requests only when this tool is called; never activates knowledge packs or modifies an Android device. Requires CLEANYOURPHONE_TRUST_DATABASE and CLEANYOURPHONE_REPOSITORY_URL environment variables."
+    )]
+    async fn refresh_repository_metadata(&self) -> Result<CallToolResult, McpError> {
+        let config = match configured_repository_runtime() {
+            Ok(config) => config,
+            Err(error) => return Ok(CallToolResult::error(vec![ContentBlock::text(error)])),
+        };
+        let now_unix = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+            Ok(value) => value.as_secs(),
+            Err(_) => return Ok(CallToolResult::error(vec![ContentBlock::text(
+                "System clock is before the Unix epoch; repository refresh is blocked.".to_owned()
+            )])),
+        };
+        match refresh_production_repository(&config, now_unix).await {
+            Ok(report) => Ok(json_tool_result(&report)),
+            Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                "Signed repository metadata refresh failed; no knowledge pack was activated: {error}"
+            ))])),
+        }
+    }
+
+    #[tool(
         description = "Read-only package intelligence analysis for one explicitly selected Android device. Returns classifications, provenance, dependency signals, and a non-executable cleanup proposal. Does not modify the device."
     )]
     async fn analyze_device_packages(
@@ -255,6 +277,25 @@ fn json_tool_result<T: Serialize>(value: &T) -> CallToolResult {
             "Could not serialize inspection result: {error}"
         ))]),
     }
+}
+
+fn configured_repository_runtime() -> Result<RepositoryRuntimeConfig, String> {
+    let trust_database_path = env::var_os("CLEANYOURPHONE_TRUST_DATABASE")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(|| "CLEANYOURPHONE_TRUST_DATABASE is not configured".to_owned())?;
+    let repository_base_url = env::var("CLEANYOURPHONE_REPOSITORY_URL")
+        .map_err(|_| "CLEANYOURPHONE_REPOSITORY_URL is not configured".to_owned())?;
+    Ok(RepositoryRuntimeConfig {
+        trust_database_path,
+        repository_base_url,
+        root_rotation_path: env::var("CLEANYOURPHONE_ROOT_ROTATIONS_PATH")
+            .unwrap_or_else(|_| "trust/root-rotations.json".to_owned()),
+        revocation_snapshot_path: env::var("CLEANYOURPHONE_REVOCATIONS_PATH")
+            .unwrap_or_else(|_| "trust/revocations.json".to_owned()),
+        repository_index_path: env::var("CLEANYOURPHONE_REPOSITORY_INDEX_PATH")
+            .unwrap_or_else(|_| "index.json".to_owned()),
+    })
 }
 
 fn configured_adb() -> AdbClient {

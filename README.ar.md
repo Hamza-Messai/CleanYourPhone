@@ -100,3 +100,16 @@ cargo run -p clean-your-phone -- apk-device-analyze --serial <SERIAL> --package 
 الترخيص: Apache-2.0.
 
 يمكن استخدام `apk-set-inspect` لفهرسة ملف APK Set بامتداد `.apks` محليًا. يقرأ الأمر بيانات ZIP الوصفية فقط، ويصنف ملفات APK الأساسية وملفات split، ويعرض أحجامها دون فك ضغطها أو استخراجها أو تحليل Manifest الخاص بها. تُرفض حاليًا أرشيفات ZIP64 والمشفرة ومتعددة الأقراص وطرق الضغط غير المدعومة. هذه خطوة فهرسة آمنة وليست بعدُ تحليلًا لمحتوى كل split.
+
+
+## تحديث بيانات الثقة للمستودع
+
+أُضيف أمر صريح لتحديث بيانات الثقة الموقّعة باستخدام مفتاح الجذر الإنتاجي المثبّت:
+
+```sh
+cargo run -p clean-your-phone -- repository-refresh --trust-database ./data/trust.sqlite --repository-url https://repo.example.org/
+```
+
+يجب أن يكون مجلد قاعدة البيانات موجودًا مسبقًا. المسارات الافتراضية النسبية هي `trust/root-rotations.json` و`trust/revocations.json` و`index.json`. يطبّق الأمر تدوير مفاتيح الجذر أولًا، ثم بيانات الإلغاء، ثم فهرس المستودع. لا يفعّل حزم المعرفة ولا يتصل بالشبكة تلقائيًا عند تشغيل أوامر CLI العادية.
+
+يوفر خادم MCP أداة صريحة باسم `refresh_repository_metadata`، ولا تتاح إلا بعد ضبط `CLEANYOURPHONE_TRUST_DATABASE` و`CLEANYOURPHONE_REPOSITORY_URL` في بيئة الخادم. يمكن تخصيص المسارات عبر `CLEANYOURPHONE_ROOT_ROTATIONS_PATH` و`CLEANYOURPHONE_REVOCATIONS_PATH` و`CLEANYOURPHONE_REPOSITORY_INDEX_PATH`. لا ينفذ الخادم التحديث عند بدء التشغيل، ولا يفعّل حزم المعرفة.

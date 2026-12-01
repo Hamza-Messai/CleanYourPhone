@@ -468,3 +468,4 @@ pub mod signed_knowledge;
 pub mod repository_client;
 
 pub mod repository_refresh;
+pub mod repository_runtime;

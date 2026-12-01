@@ -1,7 +1,7 @@
 # Security Readiness Checklist — Authentication, Signed Knowledge, Execution and Recovery
 
 > Status: planning and owner-input document  
-> Baseline: `main` after PR #66 — pinned production root, signed repository-index anti-rollback, SQLite-backed ETag/cache binding, deterministic refresh coordination, durable fail-closed retry/backoff, and signed root-rotation lineage are present. PR #65 adds bounded HTTPS distribution of continuity-preserving root rotations; PR #66 makes exact rotation-feed replays idempotent while rejecting conflicting records; PR #67 orders coordinated refresh as root rotations, revocations, then repository index. Explicit production configuration, host startup/resume integration, lost-root recovery, and execution gates remain incomplete.
+> Baseline: `main` after PR #67 — pinned production root, signed repository-index anti-rollback, SQLite-backed ETag/cache binding, deterministic refresh coordination, durable fail-closed retry/backoff, and signed root-rotation lineage are present. PR #65 adds bounded HTTPS distribution of continuity-preserving root rotations; PR #66 makes exact rotation-feed replays idempotent while rejecting conflicting records; PR #67 orders coordinated refresh as root rotations, revocations, then repository index. Explicit CLI/MCP refresh entrypoints and operator-supplied repository configuration are now present. Automatic startup/resume, protected platform storage, lost-root recovery, and execution gates remain incomplete.
 > Scope: complete the security prerequisites for milestones 3–5. This document does not enable device mutation.
 
 This document lists the decisions, material, and local checks the project owner should provide before implementation continues. **Do not send passwords, private keys, recovery codes, device serial numbers, or other secrets in GitHub issues, pull requests, or ChatGPT.** Public keys and non-secret policy choices are safe to share.
@@ -23,7 +23,7 @@ Not implemented yet:
 
 - Production authentication and a trusted human-confirmation adapter.
 - Durable approval/session/challenge storage, protected key material, crash recovery, and retention.
-- Signed pack verification, pinned public keys, key rotation, key revocation, durable root-signed source revocation statements, signed revocation snapshot freshness, bounded HTTPS repository retrieval, and root-signed repository-index discovery with SQLite anti-rollback persistence now exist as foundations. The first source-pinned production root and SQLite-backed ETag/cache binding for signed indexes and index-bound manifests are implemented. The production trust-store entrypoint replays signed root rotations from the compiled root and rejects unrecorded root rows; legacy migration remains a separately reviewed operation. OS key-store/ACL and database integrity protections, explicit production repository configuration, host startup/resume integration, lost-root recovery, authenticated backup, tamper-evident audit, and reviewed source activation remain unimplemented. Durable retry/backoff exists, but it is invoked only when a host calls the refresh coordinator.
+- Signed pack verification, pinned public keys, key rotation, key revocation, durable root-signed source revocation statements, signed revocation snapshot freshness, bounded HTTPS repository retrieval, and root-signed repository-index discovery with SQLite anti-rollback persistence now exist as foundations. The first source-pinned production root and SQLite-backed ETag/cache binding for signed indexes and index-bound manifests are implemented. The production trust-store entrypoint replays signed root rotations from the compiled root and rejects unrecorded root rows; legacy migration remains a separately reviewed operation. OS key-store/ACL and database integrity protections, automatic startup/resume integration, protected platform storage, lost-root recovery, authenticated backup, tamper-evident audit, and reviewed source activation remain unimplemented. Durable retry/backoff exists, but it is invoked only when a host calls the refresh coordinator.
 - Per-batch package version and signing-certificate revalidation.
 - A bounded mutation executor, post-action verification, recovery journal, and rollback coordinator.
 
@@ -367,7 +367,9 @@ Do not merge a later-stage PR merely because it compiles. Each gate requires its
 - [x] Deterministic six-hour refresh lead window for signed revocation snapshots and repository indexes.
 - [x] Refresh revocations before indexes; fail the refresh operation on either failure and keep activation blocked.
 - [x] Apply root rotations before revocation snapshots and the signed repository index on each coordinator invocation.
-- [ ] Wire explicit production configuration and invoke the coordinator from each supported host startup/resume lifecycle.
+- [x] Provide explicit CLI and MCP entrypoints with operator-supplied repository configuration; ordinary startup remains offline.
+- [ ] Decide and implement a protected per-user trust database/cache location and platform ACL policy.
+- [ ] Wire a reviewed opt-in startup/resume refresh policy for supported hosts.
 - [x] Persist independent retry state and capped exponential backoff; return an explicit fail-closed deferral while a retry is not yet due.
 - [x] Define and implement continuity-preserving root rotation with an ordered signed statement log and production-open lineage replay.
 - [x] Distribute continuity-preserving signed root-rotation statements through the bounded HTTPS repository client.
