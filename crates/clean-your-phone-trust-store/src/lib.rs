@@ -88,13 +88,39 @@ pub struct CachedRepositoryResponse {
 
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KnowledgeReviewDecision { Approved, Rejected }
 impl KnowledgeReviewDecision {
     fn as_str(self)->&'static str { match self {Self::Approved=>"approved",Self::Rejected=>"rejected"} }
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KnowledgeReviewStatus { Pending, Approved, Rejected }
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KnowledgeSourceStatus {
+    pub source_id:String,pub display_name:String,pub source_version:String,pub homepage:Option<String>,pub enabled:bool,pub registered_at_unix:u64,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KnowledgePackLifecycleRecord {
+    pub source_id:String,pub pack_id:String,pub pack_version:String,pub sequence:u64,pub payload_sha256:String,
+    pub verified_at_unix:u64,pub expires_at_unix:u64,pub review_status:KnowledgeReviewStatus,
+    pub reviewer_label:Option<String>,pub reviewed_at_unix:Option<u64>,pub active:bool,pub source_enabled:bool,
+}
 fn valid_sha256(value:&str)->bool { value.len()==64 && value.bytes().all(|byte|byte.is_ascii_digit()||(b'a'..=b'f').contains(&byte)) }
 
 pub struct SqliteTrustStore { connection: Mutex<Connection> }
+
+fn lifecycle_record_from_row(row:&rusqlite::Row<'_>)->rusqlite::Result<KnowledgePackLifecycleRecord>{
+    let status:String=row.get(7)?;
+    Ok(KnowledgePackLifecycleRecord{
+        source_id:row.get(0)?,pack_id:row.get(1)?,pack_version:row.get(2)?,
+        sequence:to_u64(row.get(3)?).map_err(|_|rusqlite::Error::InvalidQuery)?,payload_sha256:row.get(4)?,
+        verified_at_unix:to_u64(row.get(5)?).map_err(|_|rusqlite::Error::InvalidQuery)?,
+        expires_at_unix:to_u64(row.get(6)?).map_err(|_|rusqlite::Error::InvalidQuery)?,
+        review_status:match status.as_str(){"pending"=>KnowledgeReviewStatus::Pending,"approved"=>KnowledgeReviewStatus::Approved,"rejected"=>KnowledgeReviewStatus::Rejected,_=>return Err(rusqlite::Error::InvalidQuery)},
+        reviewer_label:row.get(8)?,reviewed_at_unix:row.get::<_,Option<i64>>(9)?.map(to_u64).transpose().map_err(|_|rusqlite::Error::InvalidQuery)?,
+        active:row.get::<_,i64>(10)?==1,source_enabled:row.get::<_,i64>(11)?==1,
+    })
+}
 
 fn contains_compiled_root_anchors(persisted: &[PinnedKey], expected: &[PinnedKey]) -> bool {
     !expected.is_empty()
@@ -736,6 +762,35 @@ impl SqliteTrustStore {
         Ok(verified)
     }
 
+
+    pub fn knowledge_sources(&self)->Result<Vec<KnowledgeSourceStatus>,TrustStoreError>{
+        let db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
+        let mut query=db.prepare("SELECT source_id,display_name,source_version,homepage,enabled,registered_at FROM knowledge_sources ORDER BY source_id")?;
+        let rows=query.query_map([],|row|Ok(KnowledgeSourceStatus{
+            source_id:row.get(0)?,display_name:row.get(1)?,source_version:row.get(2)?,homepage:row.get(3)?,
+            enabled:row.get::<_,i64>(4)?==1,registered_at_unix:to_u64(row.get(5)?).map_err(|_|rusqlite::Error::InvalidQuery)?,
+        }))?;
+        rows.collect::<Result<Vec<_>,_>>().map_err(TrustStoreError::from)
+    }
+
+    pub fn knowledge_pack_lifecycle_records(&self,source_id:Option<&str>)->Result<Vec<KnowledgePackLifecycleRecord>,TrustStoreError>{
+        let db=self.connection.lock().map_err(|_|TrustStoreError::LockPoisoned)?;
+        let mut records=Vec::new();
+        if let Some(source)=source_id {
+            let mut query=db.prepare("SELECT p.source_id,p.pack_id,p.pack_version,p.sequence,p.payload_sha256,p.verified_at,p.expires_at,p.review_status,p.reviewer_label,p.reviewed_at,
+                EXISTS(SELECT 1 FROM knowledge_pack_active a WHERE a.source_id=p.source_id AND a.pack_id=p.pack_id AND a.pack_version=p.pack_version AND a.payload_sha256=p.payload_sha256),s.enabled
+                FROM knowledge_pack_versions p JOIN knowledge_sources s ON s.source_id=p.source_id WHERE p.source_id=?1 ORDER BY p.pack_id,p.sequence")?;
+            let rows=query.query_map([source],|row| lifecycle_record_from_row(row))?;
+            records.extend(rows.collect::<Result<Vec<_>,_>>()?);
+        }else{
+            let mut query=db.prepare("SELECT p.source_id,p.pack_id,p.pack_version,p.sequence,p.payload_sha256,p.verified_at,p.expires_at,p.review_status,p.reviewer_label,p.reviewed_at,
+                EXISTS(SELECT 1 FROM knowledge_pack_active a WHERE a.source_id=p.source_id AND a.pack_id=p.pack_id AND a.pack_version=p.pack_version AND a.payload_sha256=p.payload_sha256),s.enabled
+                FROM knowledge_pack_versions p JOIN knowledge_sources s ON s.source_id=p.source_id ORDER BY p.source_id,p.pack_id,p.sequence")?;
+            let rows=query.query_map([],|row| lifecycle_record_from_row(row))?;
+            records.extend(rows.collect::<Result<Vec<_>,_>>()?);
+        }
+        Ok(records)
+    }
 
     /// Registers a community source. Imported metadata cannot promote itself to an official source;
     /// this lifecycle currently accepts only explicitly registered community repositories.
