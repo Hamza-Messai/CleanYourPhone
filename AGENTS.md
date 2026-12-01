@@ -2,7 +2,7 @@
 
 ## Mission and active stage
 
-Develop CleanYourPhone according to the approved specifications. The active implementation stage is **Phase 3 — Privacy and APK Analysis**. The current code is read-only.
+Develop CleanYourPhone according to the approved specifications. The active implementation stage is **Phase 4 — Safe Execution and Recovery (approval foundation only; no execution path)**. The current code is read-only.
 
 ## Read first
 
@@ -56,4 +56,4 @@ Read relevant module specifications and tests for each task.
 
 Discover → Inspect → Analyze → Plan → Explain → Request approval → Revalidate → Execute small batches → Verify → Report.
 
-Package intelligence and non-executable plan generation are implemented. Permission inspection is read-only. Approval lifecycle, device-changing execution, verification, and recovery are not implemented. Do not improvise a device-mutating workaround.
+Package intelligence, read-only privacy/APK analysis, and non-executable plan generation are implemented. The process-local approval registry is bounded and remains a library-only foundation. Durable authenticated approvals, device-changing execution, verification, and recovery are not implemented. Do not improvise a device-mutating workaround.

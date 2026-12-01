@@ -4,7 +4,7 @@ Updated: 2026-12-01
 
 ## Active phase
 
-**Phase 3 — Privacy and APK Analysis (read-only inspection and local APK analysis)**
+**Phase 4 — Safe Execution and Recovery (approval foundation only; no execution path)**
 
 ## Implemented source areas
 
@@ -45,13 +45,15 @@ Updated: 2026-12-01
 
 ### Phase 4 — Safe Execution and Recovery (foundation only)
 - Process-local approval records bound to the SHA-256 digest of the complete serialized cleanup plan and its explicitly selected device.
-- Approval expiry, explicit invalidation, duplicate-ID rejection, and validation against plan edits/device mismatch.
+- Bounded approval registry (default maximum 1,024 records; configurable non-zero capacity), shared by cloned handles, with no automatic eviction.
+- Approval expiry, explicit invalidation, duplicate-ID rejection, capacity enforcement, and validation against plan edits/device mismatch.
 - Approval recording is not an executable authorization token; plans remain non-executable and no device-changing backend or executor is present.
 
 ## Explicitly not implemented
 
 - Any device-changing ADB operation or execution engine.
 - Durable/authenticated approval identity, persisted approval history, plan-signing keys, and precondition revalidation during execution.
+- Approval registry capacity management across process restarts; current limits apply only to one in-memory service instance.
 - Reversible disable/enable, approved permission changes, uninstall-for-user, bounded batching, verification, snapshots, or recovery.
 - Device APK extraction/import, broader reviewed tracker/ad/analytics signature coverage, HTML reporting, and complete permission-rule coverage.
 - Knowledge repository networking, signature verification/key management, source activation/update UI, or community pack import command.
