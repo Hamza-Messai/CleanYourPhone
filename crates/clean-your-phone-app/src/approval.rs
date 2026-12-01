@@ -10,13 +10,13 @@ use std::{
 
 const DEFAULT_MAX_APPROVAL_RECORDS: usize = 1_024;
 
-use clean_your_phone_core::{DeviceId, PackageName, RequestedOperation, SafetyPolicy};
+use clean_your_phone_core::{DeviceId, LocalOperator, LocalOperatorId, PackageName, RequestedOperation, SafetyPolicy, SessionId};
 use clean_your_phone_knowledge::{PackageClassification, PackageRisk};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
-use crate::analysis::CleanupPlan;
+use crate::{analysis::CleanupPlan, session::{LocalSessionService, SessionServiceError}};
 
 /// Lifecycle state of an approval record.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -33,6 +33,10 @@ pub struct PlanApprovalRecord {
     pub plan_id: String,
     pub plan_digest_sha256: String,
     pub device_id: DeviceId,
+    pub operator_id: LocalOperatorId,
+    pub session_id: SessionId,
+    pub session_issued_at_unix_ms: u64,
+    pub session_expires_at_unix_ms: u64,
     pub approved_at_unix_ms: u64,
     pub expires_at_unix_ms: u64,
     pub approved_item_count: usize,
@@ -72,6 +76,10 @@ pub enum ApprovalError {
     StoreFull,
     #[error("approval store lock was poisoned")]
     StoreUnavailable,
+    #[error("approval is bound to a different operator or session")]
+    SessionBindingMismatch,
+    #[error("operator session is not valid for this approval operation: {0}")]
+    Session(#[from] SessionServiceError),
     #[error("cleanup plan could not be serialized")]
     PlanSerialization,
 }
@@ -120,7 +128,11 @@ impl PlanApprovalService {
         approval_id: impl Into<String>,
         approved_at_unix_ms: u64,
         expires_at_unix_ms: u64,
+        sessions: &LocalSessionService,
+        operator: &LocalOperator,
+        session_id: &SessionId,
     ) -> Result<PlanApprovalRecord, ApprovalError> {
+        let active_session = sessions.validate(session_id, operator, approved_at_unix_ms)?;
         let approval_id = approval_id.into();
         if !is_valid_identifier(&approval_id) {
             return Err(ApprovalError::InvalidApprovalId);
@@ -163,6 +175,10 @@ impl PlanApprovalService {
             plan_id: plan.plan_id.clone(),
             plan_digest_sha256: digest,
             device_id: plan.device_id.clone(),
+            operator_id: operator.id().clone(),
+            session_id: active_session.id().clone(),
+            session_issued_at_unix_ms: active_session.issued_at_unix_ms(),
+            session_expires_at_unix_ms: active_session.expires_at_unix_ms(),
             approved_at_unix_ms,
             expires_at_unix_ms,
             approved_item_count: plan.items.len(),
@@ -187,10 +203,22 @@ impl PlanApprovalService {
         plan: &CleanupPlan,
         selected_device: &DeviceId,
         now_unix_ms: u64,
+        sessions: &LocalSessionService,
+        operator: &LocalOperator,
+        session_id: &SessionId,
     ) -> Result<PlanApprovalRecord, ApprovalError> {
         let records = self.records.lock().map_err(|_| ApprovalError::StoreUnavailable)?;
         let record = records.get(approval_id).ok_or(ApprovalError::NotFound)?;
 
+        if &record.operator_id != operator.id() || &record.session_id != session_id {
+            return Err(ApprovalError::SessionBindingMismatch);
+        }
+        let active_session = sessions.validate(session_id, operator, now_unix_ms)?;
+        if active_session.issued_at_unix_ms() != record.session_issued_at_unix_ms
+            || active_session.expires_at_unix_ms() != record.session_expires_at_unix_ms
+        {
+            return Err(ApprovalError::SessionBindingMismatch);
+        }
         if record.status == ApprovalStatus::Invalidated {
             return Err(ApprovalError::Invalidated);
         }
@@ -243,13 +271,31 @@ pub fn plan_digest(plan: &CleanupPlan) -> Result<String, ApprovalError> {
 mod tests {
     use super::*;
     use clean_your_phone_core::{
+        LocalOperator, LocalOperatorId, LocalOperatorSession, SessionId,
         PolicyDecision, PolicyReason, RiskTier,
     };
+    use crate::session::LocalSessionService;
     use crate::analysis::{
         CleanupPlanItem, PlanPrecondition, ProposedAction,
     };
     use clean_your_phone_knowledge::{PackageClassification, PackageRisk};
 
+    fn session_context(now: u64) -> (LocalSessionService, LocalOperator, SessionId) {
+        let operator = LocalOperator::new(LocalOperatorId::new("operator-1").unwrap(), "Test operator").unwrap();
+        let session_id = SessionId::new("session-1").unwrap();
+        let session = LocalOperatorSession::new(session_id.clone(), operator.id().clone(), 100, 1_000).unwrap();
+        let sessions = LocalSessionService::default();
+        sessions.start(operator.clone(), session, now).unwrap();
+        (sessions, operator, session_id)
+    }
+    fn approve(service: &PlanApprovalService, plan: &CleanupPlan, id: impl Into<String>, approved: u64, expires: u64) -> Result<PlanApprovalRecord, ApprovalError> {
+        let (sessions, operator, session_id) = session_context(approved);
+        service.approve(plan, id, approved, expires, &sessions, &operator, &session_id)
+    }
+    fn validate(service: &PlanApprovalService, id: &str, plan: &CleanupPlan, device: &DeviceId, now: u64) -> Result<PlanApprovalRecord, ApprovalError> {
+        let (sessions, operator, session_id) = session_context(now);
+        service.validate(id, plan, device, now, &sessions, &operator, &session_id)
+    }
     fn plan() -> CleanupPlan {
         CleanupPlan {
             plan_id: "plan-001".to_owned(),
@@ -282,28 +328,52 @@ mod tests {
     fn approval_is_bound_to_exact_plan_and_device() {
         let service = PlanApprovalService::default();
         let plan = plan();
-        let record = service.approve(&plan, "approval-1", 200, 500).unwrap();
+        let record = approve(&service, &plan, "approval-1", 200, 500).unwrap();
 
         assert_eq!(record.plan_digest_sha256, plan_digest(&plan).unwrap());
         assert_eq!(
-            service.validate("approval-1", &plan, &plan.device_id, 300).unwrap(),
+            validate(&service, "approval-1", &plan, &plan.device_id, 300).unwrap(),
             record
         );
 
         let mut changed = plan.clone();
         changed.items[0].explanation.push_str(" changed");
         assert_eq!(
-            service.validate("approval-1", &changed, &plan.device_id, 300),
+            validate(&service, "approval-1", &changed, &plan.device_id, 300),
             Err(ApprovalError::PlanChanged)
         );
 
         let other_device = DeviceId::new("other-device").unwrap();
         assert_eq!(
-            service.validate("approval-1", &plan, &other_device, 300),
+            validate(&service, "approval-1", &plan, &other_device, 300),
             Err(ApprovalError::DeviceMismatch)
         );
     }
 
+    #[test]
+    fn approval_is_bound_to_the_same_operator_session_and_rejects_revocation() {
+        let service = PlanApprovalService::default();
+        let plan = plan();
+        let (sessions, operator, session_id) = session_context(200);
+        let record = service.approve(&plan, "approval-session", 200, 800, &sessions, &operator, &session_id).unwrap();
+        assert_eq!(record.operator_id, *operator.id());
+        assert_eq!(record.session_id, session_id);
+        assert_eq!(record.session_issued_at_unix_ms, 100);
+        assert_eq!(record.session_expires_at_unix_ms, 1_000);
+        assert!(service.validate("approval-session", &plan, &plan.device_id, 300, &sessions, &operator, &session_id).is_ok());
+        let other = LocalOperator::new(LocalOperatorId::new("operator-2").unwrap(), "Other").unwrap();
+        assert_eq!(
+            service.validate("approval-session", &plan, &plan.device_id, 300, &sessions, &other, &session_id),
+            Err(ApprovalError::SessionBindingMismatch)
+        );
+        let other_session = SessionId::new("other-session").unwrap();
+        assert_eq!(
+            service.validate("approval-session", &plan, &plan.device_id, 300, &sessions, &operator, &other_session),
+            Err(ApprovalError::SessionBindingMismatch)
+        );
+        sessions.revoke(&session_id, operator.id(), 350).unwrap();
+        assert_eq!(service.validate("approval-session", &plan, &plan.device_id, 351, &sessions, &operator, &session_id), Err(ApprovalError::Session(SessionServiceError::InvalidSession(clean_your_phone_core::IdentityError::SessionRevoked))));
+    }
     #[test]
     fn malformed_cleanup_plan_identifiers_are_rejected() {
         let service = PlanApprovalService::default();
@@ -320,7 +390,7 @@ mod tests {
             let mut invalid_plan = plan();
             invalid_plan.plan_id = invalid_id.to_owned();
             assert_eq!(
-                service.approve(
+                approve(&service,
                     &invalid_plan,
                     format!("approval-plan-id-{index}"),
                     200,
@@ -333,7 +403,7 @@ mod tests {
         let mut oversized = plan();
         oversized.plan_id = "p".repeat(129);
         assert_eq!(
-            service.approve(&oversized, "approval-oversized-plan-id", 200, 500),
+            approve(&service, &oversized, "approval-oversized-plan-id", 200, 500),
             Err(ApprovalError::InvalidPlanId)
         );
     }
@@ -345,7 +415,7 @@ mod tests {
         future_plan.created_at_unix_ms = 201;
 
         assert_eq!(
-            service.approve(&future_plan, "approval-before-plan", 200, 500),
+            approve(&service, &future_plan, "approval-before-plan", 200, 500),
             Err(ApprovalError::PlanCreatedAfterApproval)
         );
     }
@@ -356,8 +426,7 @@ mod tests {
         let mut current_plan = plan();
         current_plan.created_at_unix_ms = 200;
 
-        assert!(service
-            .approve(&current_plan, "approval-at-plan-time", 200, 500)
+        assert!(approve(&service, &current_plan, "approval-at-plan-time", 200, 500)
             .is_ok());
     }
 
@@ -365,22 +434,22 @@ mod tests {
     fn approval_is_not_valid_before_its_approval_timestamp() {
         let service = PlanApprovalService::default();
         let plan = plan();
-        service.approve(&plan, "approval-1", 200, 500).unwrap();
+        approve(&service, &plan, "approval-1", 200, 500).unwrap();
 
         assert_eq!(
-            service.validate("approval-1", &plan, &plan.device_id, 199),
+            validate(&service, "approval-1", &plan, &plan.device_id, 199),
             Err(ApprovalError::NotYetValid)
         );
-        assert!(service.validate("approval-1", &plan, &plan.device_id, 200).is_ok());
+        assert!(validate(&service, "approval-1", &plan, &plan.device_id, 200).is_ok());
     }
 
     #[test]
     fn approval_expires_at_the_exact_expiry_timestamp() {
         let service = PlanApprovalService::default();
         let plan = plan();
-        service.approve(&plan, "approval-1", 200, 500).unwrap();
+        approve(&service, &plan, "approval-1", 200, 500).unwrap();
         assert_eq!(
-            service.validate("approval-1", &plan, &plan.device_id, 500),
+            validate(&service, "approval-1", &plan, &plan.device_id, 500),
             Err(ApprovalError::Expired)
         );
     }
@@ -389,13 +458,13 @@ mod tests {
     fn invalidation_preserves_the_record_and_blocks_validation() {
         let service = PlanApprovalService::default();
         let plan = plan();
-        service.approve(&plan, "approval-1", 200, 500).unwrap();
+        approve(&service, &plan, "approval-1", 200, 500).unwrap();
 
         let invalidated = service.invalidate("approval-1").unwrap();
         assert_eq!(invalidated.status, ApprovalStatus::Invalidated);
         assert_eq!(service.records().unwrap().len(), 1);
         assert_eq!(
-            service.validate("approval-1", &plan, &plan.device_id, 300),
+            validate(&service, "approval-1", &plan, &plan.device_id, 300),
             Err(ApprovalError::Invalidated)
         );
     }
@@ -404,16 +473,16 @@ mod tests {
     fn duplicate_ids_and_plans_without_approval_gates_are_rejected() {
         let service = PlanApprovalService::default();
         let plan = plan();
-        service.approve(&plan, "approval-1", 200, 500).unwrap();
+        approve(&service, &plan, "approval-1", 200, 500).unwrap();
         assert_eq!(
-            service.approve(&plan, "approval-1", 200, 500),
+            approve(&service, &plan, "approval-1", 200, 500),
             Err(ApprovalError::DuplicateApproval)
         );
 
         let mut ungated = plan.clone();
         ungated.items[0].requires_user_approval = false;
         assert_eq!(
-            service.approve(&ungated, "approval-2", 200, 500),
+            approve(&service, &ungated, "approval-2", 200, 500),
             Err(ApprovalError::InvalidPlan)
         );
 
@@ -423,7 +492,7 @@ mod tests {
             reason: PolicyReason::ReadOnlyOperation,
         };
         assert_eq!(
-            service.approve(&policy_mismatch, "approval-3", 200, 500),
+            approve(&service, &policy_mismatch, "approval-3", 200, 500),
             Err(ApprovalError::InvalidPlan)
         );
     }
@@ -436,14 +505,14 @@ mod tests {
         malformed.items[0].preconditions.package_must_be_installed =
             "com.example;unsafe".to_owned();
         assert_eq!(
-            service.approve(&malformed, "approval-malformed", 200, 500),
+            approve(&service, &malformed, "approval-malformed", 200, 500),
             Err(ApprovalError::InvalidPlan)
         );
 
         let mut duplicate = plan();
         duplicate.items.push(duplicate.items[0].clone());
         assert_eq!(
-            service.approve(&duplicate, "approval-duplicate-target", 200, 500),
+            approve(&service, &duplicate, "approval-duplicate-target", 200, 500),
             Err(ApprovalError::InvalidPlan)
         );
     }
@@ -454,14 +523,14 @@ mod tests {
         let mut invalid_confidence = plan();
         invalid_confidence.items[0].confidence = 101;
         assert_eq!(
-            service.approve(&invalid_confidence, "approval-confidence", 200, 500),
+            approve(&service, &invalid_confidence, "approval-confidence", 200, 500),
             Err(ApprovalError::InvalidPlan)
         );
 
         let mut invalid_classification = plan();
         invalid_classification.items[0].classification = PackageClassification::Essential;
         assert_eq!(
-            service.approve(&invalid_classification, "approval-classification", 200, 500),
+            approve(&service, &invalid_classification, "approval-classification", 200, 500),
             Err(ApprovalError::InvalidPlan)
         );
     }
@@ -470,23 +539,23 @@ mod tests {
     fn registry_capacity_is_enforced_without_evicting_audit_records() {
         let service = PlanApprovalService::with_capacity(1).unwrap();
         let plan = plan();
-        service.approve(&plan, "approval-1", 200, 500).unwrap();
+        approve(&service, &plan, "approval-1", 200, 500).unwrap();
 
         assert_eq!(
-            service.approve(&plan, "approval-2", 200, 500),
+            approve(&service, &plan, "approval-2", 200, 500),
             Err(ApprovalError::StoreFull)
         );
         assert_eq!(service.records().unwrap().len(), 1);
-        assert!(service.validate("approval-1", &plan, &plan.device_id, 300).is_ok());
+        assert!(validate(&service, "approval-1", &plan, &plan.device_id, 300).is_ok());
 
         service.invalidate("approval-1").unwrap();
         assert_eq!(
-            service.approve(&plan, "approval-3", 200, 500),
+            approve(&service, &plan, "approval-3", 200, 500),
             Err(ApprovalError::StoreFull)
         );
         assert_eq!(service.records().unwrap().len(), 1);
         assert_eq!(
-            service.validate("approval-1", &plan, &plan.device_id, 300),
+            validate(&service, "approval-1", &plan, &plan.device_id, 300),
             Err(ApprovalError::Invalidated)
         );
     }
@@ -505,14 +574,14 @@ mod tests {
         let mut executable = plan();
         executable.is_executable = true;
         assert_eq!(
-            service.approve(&executable, "approval-1", 200, 500),
+            approve(&service, &executable, "approval-1", 200, 500),
             Err(ApprovalError::InvalidPlan)
         );
 
         let mut empty = plan();
         empty.items.clear();
         assert_eq!(
-            service.approve(&empty, "approval-2", 200, 500),
+            approve(&service, &empty, "approval-2", 200, 500),
             Err(ApprovalError::InvalidPlan)
         );
     }
