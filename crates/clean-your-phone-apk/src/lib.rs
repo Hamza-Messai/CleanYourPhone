@@ -418,3 +418,6 @@ pub use trackers::{TRACKER_CATALOG_VERSION, TrackerAnalysis, TrackerCategory, Tr
 
 mod apk_set;
 pub use apk_set::{ApkSetEntry, ApkSetEntryRole, ApkSetError, ApkSetInventory, inspect_apk_set, parse_apk_set_zip};
+
+mod apk_set_analysis;
+pub use apk_set_analysis::{ApkSetAnalysis, ApkSetAnalysisError, ApkSetIdentityFinding, ApkSetManifest, analyze_apk_set};

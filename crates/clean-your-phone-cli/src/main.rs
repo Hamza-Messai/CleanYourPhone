@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use clean_your_phone_adb::AdbClient;
-use clean_your_phone_apk::{AaptClient, AaptComponent, AaptComponentClient, ApkComponentInventory, ApkFeature, ApkMetadata, ApkSignatureReport, ApkSignerClient, ApkSdkAnalysis, ApkSetInventory, TrackerAnalysis, analyze_sdk_compatibility, analyze_trackers, inspect_apk_set};
+use clean_your_phone_apk::{AaptClient, AaptComponent, AaptComponentClient, ApkComponentInventory, ApkFeature, ApkMetadata, ApkSignatureReport, ApkSignerClient, ApkSdkAnalysis, ApkSetAnalysis, ApkSetInventory, TrackerAnalysis, analyze_apk_set, analyze_sdk_compatibility, analyze_trackers, inspect_apk_set};
 use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport, privacy::{self, PermissionFinding}};
 use clean_your_phone_core::{AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
@@ -119,6 +119,14 @@ enum Commands {
         /// Path to a user-selected local APK Set archive.
         #[arg(long, value_name = "APKS")]
         archive: PathBuf,
+    },
+    /// Extract each APK Set entry temporarily and analyze its manifest metadata locally.
+    ApkSetAnalyze {
+        #[arg(long, value_name = "APKS")]
+        archive: PathBuf,
+        /// Optional path to the Android SDK Build Tools aapt executable.
+        #[arg(long, value_name = "PATH")]
+        aapt_path: Option<PathBuf>,
     },
     /// Verify a local APK signature and inspect its signing certificate fingerprints.
     ApkSignature {
@@ -395,6 +403,15 @@ async fn main() -> Result<()> {
                 print_apk_set_inventory(&inventory);
             }
         }
+        Commands::ApkSetAnalyze { archive, aapt_path } => {
+            let report = analyze_apk_set(&archive, aapt_path.as_deref()).await
+                .context("could not analyze APK Set split manifests")?;
+            if cli.json {
+                print_json(&report)?;
+            } else {
+                print_apk_set_analysis(&report);
+            }
+        }
         Commands::ApkSignature { apk, apksigner_path } => {
             let mut signer = ApkSignerClient::new();
             if let Some(path) = apksigner_path {
@@ -435,6 +452,30 @@ fn print_apk_set_inventory(inventory: &ApkSetInventory) {
             entry.role, entry.path, entry.compressed_size, entry.uncompressed_size, entry.compression_method);
     }
     println!("Note: archive entries were not extracted or executed; APK contents were not analyzed.");
+}
+
+fn print_apk_set_analysis(report: &ApkSetAnalysis) {
+    println!("APK Set manifest analysis: {} entries", report.apk_count);
+    for item in &report.manifests {
+        println!("- {:?}: {}", item.role, item.path);
+        println!("  Package: {}", item.metadata.package_name.as_deref().unwrap_or("unknown"));
+        println!("  Version: {} ({})",
+            item.metadata.version_name.as_deref().unwrap_or("unknown"),
+            item.metadata.version_code.as_deref().unwrap_or("unknown"));
+        println!("  Requested permissions: {}", item.metadata.requested_permissions.len());
+        println!("  Manifest components: {}", item.components.components.len());
+        println!("  Tracker indicators: {}", item.tracker_analysis.matches.len());
+    }
+    if report.identity_findings.is_empty() {
+        println!("Identity consistency: no observed package/version mismatches");
+    } else {
+        println!("Identity consistency findings:");
+        for finding in &report.identity_findings {
+            println!("- {} mismatch in {}: expected {}, observed {}",
+                finding.field, finding.path, finding.expected, finding.observed);
+        }
+    }
+    for limitation in &report.limitations { println!("Note: {limitation}"); }
 }
 
 fn current_unix_ms() -> u64 {
