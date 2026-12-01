@@ -79,7 +79,14 @@ fn create_temp_apk() -> Result<(TemporaryApk, File), ApkSetAnalysisError> {
     for _ in 0..16 {
         let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let path = directory.join(format!("clean-your-phone-apk-{}-{sequence}.apk", std::process::id()));
-        match OpenOptions::new().write(true).read(true).create_new(true).open(&path) {
+        let mut options = OpenOptions::new();
+        options.write(true).read(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        match options.open(&path) {
             Ok(file) => return Ok((TemporaryApk(path), file)),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(ApkSetAnalysisError::Io(error.to_string())),
