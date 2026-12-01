@@ -104,8 +104,8 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - Signed releases and verifiable checksums.
 - English, Arabic RTL, and French localization tests.
 
-## Post-PR #61 execution plan
+## Post-PR #62 execution plan
 
 The ordered remaining work is tracked in [REMAINING_WORK_BATCHES.md](REMAINING_WORK_BATCHES.md). That document is the detailed batch plan and dependency map. Do not begin a mutation-capable batch before its security prerequisites are accepted.
 
-Batch 0 documentation baseline, the source-pinned production root, durable ETag/cache binding, and production-root mismatch rejection are merged. PR #62 adds deterministic refresh planning and a callable refresh coordinator that refreshes revocations before the signed index. Batch 1 remains active: the host must invoke it on startup/resume, with retry/backoff and root lifecycle/recovery still outstanding. This is not a background daemon or OS scheduler. Do not begin Batch 2 until Batch 1 is explicitly closed. Later work remains explicit knowledge review/activation, production authentication, durable approvals, live package identity, and only then bounded execution and recovery.
+Batch 0 documentation baseline, the source-pinned production root, durable ETag/cache binding, production-root mismatch rejection, and deterministic metadata refresh coordination are merged. PR #63 adds SQLite-persisted independent retry checkpoints with deterministic exponential backoff (30 seconds to six hours); refreshes deferred by backoff fail closed. Batch 1 remains active: host startup/resume integration and root lifecycle/recovery remain outstanding. This is not a background daemon or OS scheduler. Do not begin Batch 2 until Batch 1 is explicitly closed. Later work remains explicit knowledge review/activation, production authentication, durable approvals, live package identity, and only then bounded execution and recovery.
