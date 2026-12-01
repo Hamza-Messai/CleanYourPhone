@@ -108,8 +108,7 @@ fn classify(name: &str) -> (PermissionDomain, PermissionSensitivity, &'static st
         "android.permission.READ_MEDIA_AUDIO" | "android.permission.READ_MEDIA_VISUAL_USER_SELECTED" =>
             (D::Media, S::Elevated, "Can access selected or scoped media when granted."),
         "android.permission.BLUETOOTH_SCAN" | "android.permission.BLUETOOTH_CONNECT" |
-        "android.permission.BLUETOOTH_ADVERTISE" | "android.permission.NEARBY_WIFI_DEVICES" |
-        "android.permission.ACCESS_FINE_LOCATION" =>
+        "android.permission.BLUETOOTH_ADVERTISE" | "android.permission.NEARBY_WIFI_DEVICES" =>
             (D::NearbyDevices, S::Elevated, "Can discover or interact with nearby devices when granted."),
         "android.permission.BLUETOOTH" | "android.permission.BLUETOOTH_ADMIN" |
         "android.permission.NFC" =>
