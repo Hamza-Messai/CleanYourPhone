@@ -34,7 +34,8 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Local sensitivity/domain labels and CLI/MCP access.
 - [x] Read-only package-scoped AppOps inspection with unknown-mode preservation and CLI/MCP access.
 - [x] Initial local APK manifest metadata: package/version, SDK indicators, requested permissions, launchable activity, and native ABI via bounded `aapt`.
-- APK component inventory, signing certificate verification, and deeper SDK analysis.
+- [x] Local APK signing-certificate verification and fingerprint extraction via bounded `apksigner`.
+- APK component inventory and deeper SDK analysis.
 - Device APK extraction and user-provided APK/split import.
 - Local tracker/ad/analytics signatures.
 - HTML and Markdown reporting.

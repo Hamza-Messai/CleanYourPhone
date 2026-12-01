@@ -28,7 +28,7 @@ CleanYourPhone helps users inspect Android devices, understand installed package
 
 - **clean-your-phone-core:** validated device/package models, read-only backend contracts, risk tiers, and centralized safety decisions.
 - **clean-your-phone-app:** shared inspection, package intelligence, permission privacy findings, deterministic analysis, dependency signals, and non-executable cleanup plans.
-- **clean-your-phone-apk:** bounded local `aapt dump badging` execution and manifest metadata parsing; no APK upload or device interaction.
+- **clean-your-phone-apk:** bounded local `aapt dump badging` and `apksigner verify --print-certs` execution, manifest metadata parsing, and signing-certificate fingerprints; no APK upload or device interaction.
 - **clean-your-phone-knowledge:** versioned data-only package intelligence, device profiles, compatibility scopes, provenance, confidence, risk, and a conservative bundled baseline.
 - **clean-your-phone-adb:** bounded, read-only adapter for official ADB, device build-property queries, package inventory, and package permission diagnostics.
 - **clean-your-phone:** CLI host diagnostics, device listing, device-property inspection, package inventory, and permission inspection.
@@ -46,10 +46,11 @@ cargo run -p clean-your-phone -- packages --serial <DEVICE_SERIAL>
 cargo run -p clean-your-phone -- permissions --serial <DEVICE_SERIAL> --package <PACKAGE_NAME>
 cargo run -p clean-your-phone -- appops --serial <DEVICE_SERIAL> --package <PACKAGE_NAME>
 cargo run -p clean-your-phone -- apk-metadata --apk <LOCAL_APK_PATH> --aapt-path <AAPT_PATH>
+cargo run -p clean-your-phone -- apk-signature --apk <LOCAL_APK_PATH> --apksigner-path <APKSIGNER_PATH>
 cargo run -p clean-your-phone -- analyze --serial <DEVICE_SERIAL>
 ```
 
-Pass `--json` for machine-readable output or `--adb-path <PATH>` to select a specific ADB executable. Device information is limited to an allow-list of Android build/product properties. Package inventory uses the read-only package listing query. The `permissions` command uses `dumpsys package` for one validated package identifier and reports requested/grant state plus local capability sensitivity; it does not infer actual app access. The `appops` command uses the read-only package-scoped `cmd appops get` query and preserves reported modes, including unfamiliar values; modes are policy observations, not proof of actual access. `apk-metadata` reads a user-selected local APK with Android SDK Build Tools `aapt`, extracting package/version, SDK indicators, launchable activity, requested manifest permissions, and native ABIs. It does not execute APK code, access a device, or upload the file; use a trusted, updated `aapt` because APK files are untrusted parser input.
+Pass `--json` for machine-readable output or `--adb-path <PATH>` to select a specific ADB executable. Device information is limited to an allow-list of Android build/product properties. Package inventory uses the read-only package listing query. The `permissions` command uses `dumpsys package` for one validated package identifier and reports requested/grant state plus local capability sensitivity; it does not infer actual app access. The `appops` command uses the read-only package-scoped `cmd appops get` query and preserves reported modes, including unfamiliar values; modes are policy observations, not proof of actual access. `apk-metadata` reads a user-selected local APK with Android SDK Build Tools `aapt`, extracting package/version, SDK indicators, launchable activity, requested manifest permissions, and native ABIs. It does not execute APK code, access a device, or upload the file; use trusted, updated `aapt` and `apksigner` because APK files are untrusted parser input. `apk-signature` verifies the APK and reports signer certificate fingerprints; a fingerprint alone does not establish publisher trust.
 
 ### MCP server
 
