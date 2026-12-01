@@ -76,9 +76,9 @@ The local verifier now accepts a `SignedSourceRevocationSnapshot` envelope conta
 
 The canonical signature input is domain-separated and binds the snapshot metadata, each statement's canonical bytes, and each statement signature. Source IDs must be strictly sorted and unique. The snapshot signature and every included root-signed source statement are verified before any database changes are committed.
 
-The trust-store schema is now version 3. A successful snapshot is applied in one SQLite transaction: all new source revocations are persisted and the snapshot sequence/freshness checkpoint advances together. A conflicting replacement, invalid statement, or non-increasing snapshot sequence aborts the transaction. Existing revocations are additive and are never removed merely because a later snapshot omits them.
+The trust-store schema is now version 4. A successful snapshot is applied in one SQLite transaction: all new source revocations are persisted and the snapshot sequence/freshness checkpoint advances together. A conflicting replacement, invalid statement, or non-increasing snapshot sequence aborts the transaction. Existing revocations are additive and are never removed merely because a later snapshot omits them.
 
-The current policy enforces a maximum 24-hour validity interval. The snapshot must not be future-dated, expired, or older than 24 hours at verification time. Signed pack acceptance now fails closed if no fresh verified snapshot is present. This establishes a local freshness gate, but it does not make an offline client aware of a revocation that has not yet been downloaded.
+The current policy enforces a maximum 24-hour validity interval. The snapshot must not be future-dated, expired, or older than 24 hours at verification time. The database also persists the last observed trust-check time and rejects local wall-clock rollback relative to that checkpoint. Signed pack acceptance now fails closed if no fresh verified snapshot is present. This establishes a local freshness gate, but it does not make an offline client aware of a revocation that has not yet been downloaded.
 
 ## 6. Download and cache requirements
 
