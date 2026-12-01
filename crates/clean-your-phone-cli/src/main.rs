@@ -33,7 +33,7 @@ struct Cli {
 enum Commands {
     /// Explicitly refresh signed repository trust metadata using the pinned production root.
     RepositoryRefresh {
-        /// Existing or new SQLite trust database path; parent directory must already exist.
+        /// SQLite trust database path; parent is created if needed. Keep custom parent directories private; Unix database file mode is restricted.
         #[arg(long, value_name = "PATH")]
         trust_database: PathBuf,
         /// HTTPS repository origin, including an optional fixed path prefix.
@@ -273,6 +273,7 @@ async fn main() -> Result<()> {
                 root_rotation_path: root_rotations,
                 revocation_snapshot_path: revocations,
                 repository_index_path: repository_index,
+                restrict_parent_permissions: false,
             };
             let now_unix = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

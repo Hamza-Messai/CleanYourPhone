@@ -10,6 +10,7 @@ use crate::{
     repository_client::{KnowledgeRepositoryClient, RepositoryClientError},
     repository_refresh::{refresh_due, RefreshCoordinatorError, RefreshRunReport, RepositoryRefreshPolicy},
     signed_knowledge::SignedKnowledgeService,
+    repository_storage::{prepare_trust_database_path, TrustStorageError},
 };
 
 #[derive(Clone, Debug)]
@@ -19,6 +20,8 @@ pub struct RepositoryRuntimeConfig {
     pub root_rotation_path: String,
     pub revocation_snapshot_path: String,
     pub repository_index_path: String,
+    /// Restrict the parent directory only for the application-managed default location.
+    pub restrict_parent_permissions: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -29,6 +32,8 @@ pub enum RepositoryRuntimeError {
     Client(#[from] RepositoryClientError),
     #[error("repository refresh failed: {0}")]
     Refresh(#[from] RefreshCoordinatorError),
+    #[error("trust database storage is unsafe or unavailable: {0}")]
+    TrustStorage(#[from] TrustStorageError),
 }
 
 /// Explicitly refresh production trust metadata using the pinned production root.
@@ -39,10 +44,13 @@ pub async fn refresh_production_repository(
     config: &RepositoryRuntimeConfig,
     now_unix: u64,
 ) -> Result<RefreshRunReport, RepositoryRuntimeError> {
+    let trust_database_path = prepare_trust_database_path(&config.trust_database_path, config.restrict_parent_permissions)?;
     let client = KnowledgeRepositoryClient::new(&config.repository_base_url)?;
-    let store = Arc::new(SqliteTrustStore::open_production(&config.trust_database_path)?);
+    let store = Arc::new(SqliteTrustStore::open_production(&trust_database_path)?);
+    // SQLite creates the file during open; apply owner-only mode before any network work.
+    prepare_trust_database_path(&trust_database_path)?;
     let service = SignedKnowledgeService::new(store);
-    Ok(refresh_due(
+    let report = refresh_due(
         &client,
         &service,
         &config.root_rotation_path,
@@ -50,5 +58,6 @@ pub async fn refresh_production_repository(
         &config.repository_index_path,
         now_unix,
         RepositoryRefreshPolicy::default(),
-    ).await?)
+    ).await?;
+    Ok(report)
 }
