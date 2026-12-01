@@ -34,12 +34,13 @@ Updated: 2026-12-01
 - Local sensitivity/domain classification for common location, camera, microphone, contacts, messages, call-log, phone, calendar, sensor, media, nearby-device, notification, network, and storage permissions.
 - Shared application service with count-only audit event; CLI `permissions` command and MCP `inspect_package_permissions` tool.
 - Findings explicitly distinguish capability/permission metadata from proof of actual access or data transmission.
+- Read-only package-scoped `cmd appops get` inspection with bounded parsing, preserved unfamiliar modes, CLI `appops`, MCP `inspect_package_app_ops`, and count-only audit.
 
 ## Explicitly not implemented
 
 - Any device-changing ADB operation or execution engine.
 - Approval-token lifecycle, plan signing/immutability, precondition revalidation during execution, batching, verification, or recovery.
-- AppOps inspection, APK manifest/components/signing/SDK analysis, device APK extraction/import, tracker signatures, Markdown/HTML reports, and broader permission rule coverage.
+- APK manifest/components/signing/SDK analysis, device APK extraction/import, tracker signatures, Markdown/HTML reports, and broader permission rule coverage.
 - Knowledge repository networking, signature verification/key management, source activation/update UI, or community pack import command.
 - GUI.
 
