@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use clean_your_phone_adb::AdbClient;
 use clean_your_phone_apk::{AaptClient, AaptComponent, AaptComponentClient, ApkComponentInventory, ApkFeature, ApkMetadata, ApkSignatureReport, ApkSignerClient, ApkSdkAnalysis, ApkInputAnalysis, ApkInputInventory, ApkSetAnalysis, ApkSetInventory, TrackerAnalysis, analyze_apk_input, analyze_apk_set, analyze_sdk_compatibility, analyze_trackers, inspect_apk_input, inspect_apk_set};
-use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport, privacy::{self, PermissionFinding}};
+use clean_your_phone_app::{InspectionService, analysis::DeviceAnalysisReport, privacy::{self, PermissionFinding}, repository_runtime::{refresh_production_repository, RepositoryRuntimeConfig}};
 use clean_your_phone_core::{AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, DeviceId, PackageName};
 use clean_your_phone_knowledge::bundled_baseline;
 use serde::Serialize;
@@ -31,6 +31,24 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Explicitly refresh signed repository trust metadata using the pinned production root.
+    RepositoryRefresh {
+        /// Existing or new SQLite trust database path; parent directory must already exist.
+        #[arg(long, value_name = "PATH")]
+        trust_database: PathBuf,
+        /// HTTPS repository origin, including an optional fixed path prefix.
+        #[arg(long, value_name = "HTTPS_URL")]
+        repository_url: String,
+        /// Relative endpoint for the ordered root-rotation feed.
+        #[arg(long, default_value = "trust/root-rotations.json")]
+        root_rotations: String,
+        /// Relative endpoint for the signed revocation snapshot.
+        #[arg(long, default_value = "trust/revocations.json")]
+        revocations: String,
+        /// Relative endpoint for the root-signed repository index.
+        #[arg(long, default_value = "index.json")]
+        repository_index: String,
+    },
     /// Check the host-side ADB executable. Does not contact a device.
     Doctor,
     /// List devices known to the local ADB server.
@@ -248,6 +266,29 @@ async fn main() -> Result<()> {
     let inspection = InspectionService::new(adb.clone());
 
     match cli.command {
+        Commands::RepositoryRefresh { trust_database, repository_url, root_rotations, revocations, repository_index } => {
+            let config = RepositoryRuntimeConfig {
+                trust_database_path: trust_database,
+                repository_base_url: repository_url,
+                root_rotation_path: root_rotations,
+                revocation_snapshot_path: revocations,
+                repository_index_path: repository_index,
+            };
+            let now_unix = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .context("system clock is before Unix epoch")?
+                .as_secs();
+            let report = refresh_production_repository(&config, now_unix).await
+                .context("signed repository metadata refresh failed; no knowledge pack was activated")?;
+            if cli.json { print_json(&report)?; }
+            else {
+                println!("Signed repository metadata refresh completed");
+                println!("New root rotations applied: {}", report.root_rotations_applied);
+                println!("Revocation snapshot refreshed: {}", report.revocation_snapshot.is_some());
+                println!("Repository index refreshed: {}", report.repository_index.is_some());
+                println!("Knowledge packs activated: no");
+            }
+        }
         Commands::Doctor => {
             let version = adb
                 .version()
