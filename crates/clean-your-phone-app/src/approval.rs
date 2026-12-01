@@ -276,10 +276,20 @@ mod tests {
             Err(ApprovalError::DuplicateApproval)
         );
 
-        let mut ungated = plan;
+        let mut ungated = plan.clone();
         ungated.items[0].requires_user_approval = false;
         assert_eq!(
             service.approve(&ungated, "approval-2", 200, 500),
+            Err(ApprovalError::InvalidPlan)
+        );
+
+        let mut policy_mismatch = plan;
+        policy_mismatch.items[0].policy_decision = PolicyDecision::AllowReadOnly {
+            risk: RiskTier::ReadOnly,
+            reason: PolicyReason::ReadOnlyOperation,
+        };
+        assert_eq!(
+            service.approve(&policy_mismatch, "approval-3", 200, 500),
             Err(ApprovalError::InvalidPlan)
         );
     }
