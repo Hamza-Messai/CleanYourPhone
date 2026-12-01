@@ -270,7 +270,7 @@ fn is_safe_remote_apk_path(path: &str) -> bool {
         "/system_ext/app/", "/system_ext/priv-app/",
         "/product/app/", "/product/priv-app/",
         "/vendor/app/", "/vendor/priv-app/",
-        "/odm/app/", "/odm/priv-app/", "/apex/",
+        "/odm/app/", "/odm/priv-app/", "/mnt/expand/", "/apex/",
     ].iter().any(|prefix| path.starts_with(prefix));
     allowed_root
         && path.ends_with(".apk")
@@ -329,8 +329,8 @@ mod tests {
     #[test]
     fn parses_and_sorts_package_apk_paths() {
         let input = concat!(
-            "package:/data/app/~~token/org.example.app/base.apk\\n",
-            "package:/data/app/~~token/org.example.app/split_config.en.apk\\n",
+            "package:/data/app/~~token/org.example.app/base.apk\n",
+            "package:/data/app/~~token/org.example.app/split_config.en.apk\n",
         );
         let paths = parse_package_apk_paths(input).unwrap();
         assert_eq!(paths.len(), 2);

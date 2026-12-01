@@ -205,8 +205,20 @@ impl AdbClient {
                     return Err(error);
                 }
             };
-            file.flush().await?;
-            file.sync_all().await?;
+            if let Err(error) = file.flush().await {
+                drop(file);
+                let _ = fs::remove_file(&temporary_path).await;
+                for item in &extracted { let _ = fs::remove_file(&item.local_path).await; }
+                let _ = fs::remove_dir(&destination).await;
+                return Err(CleanYourPhoneError::Io(error));
+            }
+            if let Err(error) = file.sync_all().await {
+                drop(file);
+                let _ = fs::remove_file(&temporary_path).await;
+                for item in &extracted { let _ = fs::remove_file(&item.local_path).await; }
+                let _ = fs::remove_dir(&destination).await;
+                return Err(CleanYourPhoneError::Io(error));
+            }
             drop(file);
             if let Err(error) = fs::rename(&temporary_path, &local_path).await {
                 let _ = fs::remove_file(&temporary_path).await;
