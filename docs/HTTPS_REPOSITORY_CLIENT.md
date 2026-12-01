@@ -6,7 +6,7 @@ Every endpoint is a caller-selected relative path made only of ASCII alphanumeri
 
 Responses are streamed into bounded memory. Revocation snapshot JSON is limited to 2 MiB; knowledge payloads are limited to 16 MiB. A payload must match the expected lowercase SHA-256 before it is passed to the content-addressed cache. The revocation snapshot is parsed and then verified/applied by SignedKnowledgeService; invalid signatures, stale snapshots, and sequence rollback fail closed.
 
-This client does not follow redirects, discover arbitrary repository origins, download archives, execute content, activate packs, or mutate Android devices. Callers must supply a trusted configured repository origin and exact relative endpoint paths. Automatic refresh scheduling, signed repository index discovery, and offline cache policy remain future work. Caller-managed ETag/conditional requests and bounded transient GET retries are implemented below.
+This client does not follow redirects, discover arbitrary repository origins, download archives, execute content, activate packs, or mutate Android devices. Callers must supply a trusted configured repository origin and exact relative endpoint paths. Automatic refresh scheduling and offline cache policy remain future work; signed repository index discovery is implemented below. Caller-managed ETag/conditional requests and bounded transient GET retries are implemented below.
 
 
 ## Conditional refresh and retry behavior
