@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 pub enum AuditEventKind {
     DeviceDiscoveryCompleted { reported_device_count: usize },
     DeviceInspectionCompleted,
-    PackageInventoryCompleted { package_count: usize },\n    PackagePermissionsInspected { permission_count: usize },
+    PackageInventoryCompleted { package_count: usize },
+    PackagePermissionsInspected { permission_count: usize },
 }
 
 /// A timestamped event before the audit sink assigns its local sequence.
