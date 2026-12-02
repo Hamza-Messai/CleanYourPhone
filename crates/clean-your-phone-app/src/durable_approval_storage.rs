@@ -18,6 +18,8 @@ use thiserror::Error;
 use crate::approval::{ApprovalStatus, PlanApprovalRecord};
 
 const SCHEMA_VERSION: i64 = 1;
+const DEFAULT_MAX_SESSIONS: usize = 1_024;
+const DEFAULT_MAX_APPROVALS: usize = 1_024;
 
 #[derive(Debug, Error)]
 pub enum DurableApprovalStoreError {
@@ -70,27 +72,50 @@ pub struct StoredApprovalSnapshot {
 #[derive(Clone)]
 pub struct SqliteDurableApprovalStore {
     connection: Arc<Mutex<Connection>>,
+    max_sessions: usize,
+    max_approvals: usize,
 }
 
 impl SqliteDurableApprovalStore {
     /// Opens or creates a database at an explicit path. Path permissions and OS-key protection
     /// are outside this storage-only phase and must be supplied by the later Gate C layer.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, DurableApprovalStoreError> {
-        let connection = Connection::open(path)?;
-        Self::from_connection(connection)
+        Self::open_with_limits(path, DEFAULT_MAX_SESSIONS, DEFAULT_MAX_APPROVALS)
+    }
+
+    /// Opens a database with explicit positive row limits. Limits reject new records without eviction.
+    pub fn open_with_limits(
+        path: impl AsRef<Path>,
+        max_sessions: usize,
+        max_approvals: usize,
+    ) -> Result<Self, DurableApprovalStoreError> {
+        if max_sessions == 0 || max_approvals == 0 {
+            return Err(DurableApprovalStoreError::UnsupportedSchema);
+        }
+        Self::from_connection(Connection::open(path)?, max_sessions, max_approvals)
     }
 
     /// In-memory SQLite is useful for deterministic host-only tests.
     pub fn open_in_memory() -> Result<Self, DurableApprovalStoreError> {
-        Self::from_connection(Connection::open_in_memory()?)
+        Self::from_connection(
+            Connection::open_in_memory()?,
+            DEFAULT_MAX_SESSIONS,
+            DEFAULT_MAX_APPROVALS,
+        )
     }
 
-    fn from_connection(connection: Connection) -> Result<Self, DurableApprovalStoreError> {
+    fn from_connection(
+        connection: Connection,
+        max_sessions: usize,
+        max_approvals: usize,
+    ) -> Result<Self, DurableApprovalStoreError> {
         connection.busy_timeout(std::time::Duration::from_secs(5))?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
         initialize_schema(&connection)?;
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
+            max_sessions,
+            max_approvals,
         })
     }
 
@@ -108,6 +133,10 @@ impl SqliteDurableApprovalStore {
         let operator_json = serde_json::to_string(operator)?;
         let session_json = serde_json::to_string(session)?;
         let connection = self.connection.lock().map_err(|_| DurableApprovalStoreError::Unavailable)?;
+        let count: i64 = connection.query_row("SELECT COUNT(*) FROM sessions", [], |row| row.get(0))?;
+        if usize::try_from(count).unwrap_or(usize::MAX) >= self.max_sessions {
+            return Err(DurableApprovalStoreError::DuplicateSession);
+        }
         let result = connection.execute(
             "INSERT INTO sessions (session_id, operator_id, issued_at_ms, expires_at_ms, revoked_at_ms, operator_json, session_json)
              VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6)",
@@ -140,7 +169,8 @@ impl SqliteDurableApprovalStore {
         revoked_at_unix_ms: u64,
     ) -> Result<(), DurableApprovalStoreError> {
         let connection = self.connection.lock().map_err(|_| DurableApprovalStoreError::Unavailable)?;
-        let changed = connection.execute(
+        let tx = connection.unchecked_transaction()?;
+        let changed = tx.execute(
             "UPDATE sessions SET revoked_at_ms = ?1
              WHERE session_id = ?2 AND operator_id = ?3 AND revoked_at_ms IS NULL
                AND ?1 >= issued_at_ms",
@@ -151,6 +181,12 @@ impl SqliteDurableApprovalStore {
             ],
         )?;
         if changed == 1 {
+            tx.execute(
+                "UPDATE approvals SET state = 'invalidated', invalidated_at_ms = ?1
+                 WHERE session_id = ?2 AND state = 'unverified'",
+                params![to_i64(revoked_at_unix_ms)?, session_id.as_str()],
+            )?;
+            tx.commit()?;
             Ok(())
         } else {
             Err(DurableApprovalStoreError::SessionNotFoundOrMismatch)
@@ -174,6 +210,10 @@ impl SqliteDurableApprovalStore {
         let record_json = serde_json::to_string(record)?;
         let connection = self.connection.lock().map_err(|_| DurableApprovalStoreError::Unavailable)?;
         let tx = connection.unchecked_transaction()?;
+        let count: i64 = tx.query_row("SELECT COUNT(*) FROM approvals", [], |row| row.get(0))?;
+        if usize::try_from(count).unwrap_or(usize::MAX) >= self.max_approvals {
+            return Err(DurableApprovalStoreError::DuplicateApproval);
+        }
         let session = tx.query_row(
             "SELECT issued_at_ms, expires_at_ms, revoked_at_ms
              FROM sessions WHERE session_id = ?1 AND operator_id = ?2",
@@ -194,8 +234,8 @@ impl SqliteDurableApprovalStore {
         }
         let result = tx.execute(
             "INSERT INTO approvals
-             (approval_id, session_id, operator_id, plan_digest, approved_at_ms, expires_at_ms, state, record_json)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'unverified', ?7)",
+             (approval_id, session_id, operator_id, plan_digest, approved_at_ms, expires_at_ms, state, confirmation_challenge_id, record_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'unverified', ?7, ?8)",
             params![
                 record.approval_id,
                 record.session_id.as_str(),
@@ -203,6 +243,7 @@ impl SqliteDurableApprovalStore {
                 record.plan_digest_sha256,
                 to_i64(record.approved_at_unix_ms)?,
                 to_i64(record.expires_at_unix_ms)?,
+                record.confirmation_challenge_id,
                 record_json
             ],
         );
@@ -237,11 +278,11 @@ impl SqliteDurableApprovalStore {
         let connection = self.connection.lock().map_err(|_| DurableApprovalStoreError::Unavailable)?;
         let tx = connection.unchecked_transaction()?;
         let approval = tx.query_row(
-            "SELECT expires_at_ms, state, session_id FROM approvals WHERE approval_id = ?1",
+            "SELECT expires_at_ms, state, session_id, confirmation_challenge_id FROM approvals WHERE approval_id = ?1",
             [approval_id],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)),
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, Option<String>>(3)?)),
         ).optional()?;
-        let Some((expires, state, session_id)) = approval else {
+        let Some((expires, state, session_id, expected_challenge_id)) = approval else {
             return Err(DurableApprovalStoreError::ApprovalUnavailable);
         };
         let session_active = tx.query_row(
@@ -249,7 +290,10 @@ impl SqliteDurableApprovalStore {
             params![to_i64(consumed_at_unix_ms)?, session_id],
             |row| row.get::<_, bool>(0),
         ).optional()?.unwrap_or(false);
-        if state != "unverified" || to_i64(consumed_at_unix_ms)? >= expires || !session_active {
+        if state != "unverified"
+            || expected_challenge_id.as_deref() != Some(challenge_id)
+            || to_i64(consumed_at_unix_ms)? >= expires
+            || !session_active {
             return Err(DurableApprovalStoreError::ApprovalUnavailable);
         }
         match tx.execute(
@@ -347,6 +391,7 @@ fn initialize_schema(connection: &Connection) -> Result<(), DurableApprovalStore
                 approved_at_ms INTEGER NOT NULL CHECK (approved_at_ms >= 0),
                 expires_at_ms INTEGER NOT NULL CHECK (expires_at_ms > approved_at_ms),
                 state TEXT NOT NULL CHECK (state IN ('unverified', 'invalidated')),
+                confirmation_challenge_id TEXT,
                 invalidated_at_ms INTEGER,
                 record_json TEXT NOT NULL
              );
