@@ -17,6 +17,30 @@ use clean_your_phone_trust_store::{
     RevocationSnapshotStatus, SqliteTrustStore, TrustStoreError,
 };
 
+/// Exact repository bytes and signed metadata binding accepted by the trust store.
+pub struct VerifiedRepositoryResponse<'a> {
+    pub origin: &'a str,
+    pub path: &'a str,
+    pub etag: &'a str,
+    pub body: &'a [u8],
+    pub binding_sha256: &'a str,
+    pub sequence: u64,
+    pub expires_at_unix: u64,
+    pub now_unix: u64,
+}
+
+/// Editorial review decision and its complete immutable pack identity.
+pub struct CommunityPackReview<'a> {
+    pub source_id: &'a str,
+    pub pack_id: &'a str,
+    pub pack_version: &'a str,
+    pub payload_sha256: &'a str,
+    pub decision: KnowledgeReviewDecision,
+    pub notes: Option<&'a str>,
+    pub reviewer_label: Option<&'a str>,
+    pub now_unix: u64,
+}
+
 #[derive(Clone)]
 pub struct SignedKnowledgeService {
     store: Arc<SqliteTrustStore>,
@@ -40,24 +64,17 @@ impl SignedKnowledgeService {
     /// Stores exact repository response bytes after the caller has verified their signed binding.
     pub fn store_verified_repository_response(
         &self,
-        origin: &str,
-        path: &str,
-        etag: &str,
-        body: &[u8],
-        binding_sha256: &str,
-        sequence: u64,
-        expires_at_unix: u64,
-        now_unix: u64,
+        response: VerifiedRepositoryResponse<'_>,
     ) -> Result<(), TrustStoreError> {
         self.store.store_verified_repository_response(
-            origin,
-            path,
-            etag,
-            body,
-            binding_sha256,
-            sequence,
-            expires_at_unix,
-            now_unix,
+            response.origin,
+            response.path,
+            response.etag,
+            response.body,
+            response.binding_sha256,
+            response.sequence,
+            response.expires_at_unix,
+            response.now_unix,
         )
     }
 
@@ -182,24 +199,17 @@ impl SignedKnowledgeService {
 
     pub fn review_community_pack(
         &self,
-        source_id: &str,
-        pack_id: &str,
-        pack_version: &str,
-        payload_sha256: &str,
-        decision: KnowledgeReviewDecision,
-        notes: Option<&str>,
-        reviewer_label: Option<&str>,
-        now_unix: u64,
+        review: CommunityPackReview<'_>,
     ) -> Result<(), TrustStoreError> {
         self.store.review_community_pack(
-            source_id,
-            pack_id,
-            pack_version,
-            payload_sha256,
-            decision,
-            notes,
-            reviewer_label,
-            now_unix,
+            review.source_id,
+            review.pack_id,
+            review.pack_version,
+            review.payload_sha256,
+            review.decision,
+            review.notes,
+            review.reviewer_label,
+            review.now_unix,
         )
     }
 
