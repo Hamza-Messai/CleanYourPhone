@@ -151,7 +151,12 @@ impl PreExecutionGuard {
         C: crate::trust::HumanConfirmationProvider,
         B: DeviceBackend,
     {
-        let PreExecutionContext { selected_device, now_unix_ms, operator, session_id } = context;
+        let PreExecutionContext {
+            selected_device,
+            now_unix_ms,
+            operator,
+            session_id,
+        } = context;
         let result = async {
             let approval = coordinator.validate(
                 grant,
@@ -206,7 +211,12 @@ impl PreExecutionGuard {
         C: crate::trust::HumanConfirmationProvider,
         B: DeviceBackend,
     {
-        let PreExecutionContext { selected_device, now_unix_ms, operator, session_id } = context;
+        let PreExecutionContext {
+            selected_device,
+            now_unix_ms,
+            operator,
+            session_id,
+        } = context;
         let result = async {
             let approval: PlanApprovalRecord = coordinator.validate(
                 &evidence.grant,
