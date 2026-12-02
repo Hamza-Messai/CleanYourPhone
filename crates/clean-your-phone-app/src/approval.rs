@@ -962,11 +962,13 @@ mod tests {
                     &plan,
                     &plan.device_id,
                     300,
-                    &operator,
-                    &session_id,
-                    &principal,
-                    &challenge,
-                    &receipt,
+                    ApprovalTrustContext {
+                        operator: &operator,
+                        session_id: &session_id,
+                        principal: &principal,
+                        challenge: &challenge,
+                        receipt: &receipt,
+                    },
                 )
                 .is_ok()
         );
@@ -1067,11 +1069,13 @@ mod tests {
                     "approval-within-evidence-window",
                     250,
                     500,
-                    &operator,
-                    &session_id,
-                    &principal,
-                    &challenge,
-                    &receipt,
+                    ApprovalTrustContext {
+                        operator: &operator,
+                        session_id: &session_id,
+                        principal: &principal,
+                        challenge: &challenge,
+                        receipt: &receipt,
+                    },
                 )
                 .is_ok()
         );
