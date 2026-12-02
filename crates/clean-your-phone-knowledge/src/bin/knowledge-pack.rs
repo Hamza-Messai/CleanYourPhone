@@ -1,7 +1,7 @@
 use std::{
     fs::File,
     io::{self, Read},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
@@ -87,7 +87,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn read_bounded(path: &PathBuf) -> io::Result<Vec<u8>> {
+fn read_bounded(path: &Path) -> io::Result<Vec<u8>> {
     let file = File::open(path)?;
     if file.metadata()?.len() > MAX_PACK_BYTES {
         return Err(io::Error::new(
@@ -95,9 +95,12 @@ fn read_bounded(path: &PathBuf) -> io::Result<Vec<u8>> {
             "pack exceeds the 16 MiB authoring-tool limit",
         ));
     }
+    read_bounded_reader(file)
+}
 
+fn read_bounded_reader(mut reader: impl Read) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    file.take(MAX_PACK_BYTES + 1).read_to_end(&mut bytes)?;
+    reader.take(MAX_PACK_BYTES + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_PACK_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -145,20 +148,16 @@ mod tests {
 
     #[test]
     fn bounded_reader_rejects_oversized_input() {
-        let mut input = Cursor::new(vec![b'x'; (MAX_PACK_BYTES + 1) as usize]);
-        let mut bytes = Vec::new();
-        input
-            .take(MAX_PACK_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .expect("fixture read should succeed");
-        assert!(bytes.len() as u64 > MAX_PACK_BYTES);
+        let input = Cursor::new(vec![b'x'; (MAX_PACK_BYTES + 1) as usize]);
+        let error = read_bounded_reader(input).expect_err("oversized input must be rejected");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     }
 
     #[test]
     fn digest_is_stable_for_exact_bytes() {
         assert_eq!(
             sha256_hex(b"CleanYourPhone"),
-            "a9f4d9b9a6e8a1b0b1d2d1e6f4d5f9b5"
+            "2216938c05294a9f5dc5840b14aac60efe5c220209d2dfe5ec1bf873e519317d"
         );
     }
 }
