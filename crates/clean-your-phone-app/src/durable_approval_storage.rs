@@ -11,7 +11,7 @@ use std::{
 };
 
 use clean_your_phone_core::{LocalOperator, LocalOperatorId, LocalOperatorSession, SessionId};
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -374,7 +374,7 @@ fn from_i64(value: i64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clean_your_phone_core::{DeviceId, LocalOperatorId, PackageName};
+    use clean_your_phone_core::{DeviceId, LocalOperatorId};
     use crate::approval::PlanApprovalRecord;
 
     fn fixture() -> (SqliteDurableApprovalStore, LocalOperator, LocalOperatorSession) {
