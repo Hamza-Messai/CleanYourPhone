@@ -383,3 +383,10 @@ Do not merge a later-stage PR merely because it compiles. Each gate requires its
 The local `knowledge-pack validate` and `knowledge-pack digest` commands are data-processing utilities only. They read a user-selected UTF-8 JSON file with a 16 MiB bound, validate against the existing schema, and compute SHA-256 over exact bytes. Validation output is explicitly `schema_valid_untrusted`.
 
 These commands do not verify signatures, refresh revocation state, register sources, create reviewer decisions, activate packs, or grant any cleanup eligibility. They do not invoke ADB or execute content. The broader authoring batch remains incomplete until deterministic build/export, protected offline signing, source/review integration, and evidence/contributor workflows are implemented and independently reviewed.
+
+
+## PR #84 — isolated durable approval storage slice
+
+The proposed SQLite schema v1 stores bounded session context, opaque approval JSON, approval invalidation state, and unique challenge-consumption records. Session revocation and invalidation of its outstanding stored approvals are performed in one transaction. Challenge consumption is transactionally unique and must match the challenge ID bound into the stored approval record. This is a storage invariant, not proof that a trusted provider issued the challenge.
+
+Approval snapshots are always `unverified`; no API in this slice converts a stored row into a trusted grant. The existing process-local approval/session services are not wired to SQLite. OS-key protection, authenticated integrity, secure path/ACL policy, backup/restore, and crash-recovery acceptance remain Gate C requirements. No device mutation is enabled. The new tests were authored but have not been run locally by the implementation agent; the PR Windows workflow must provide validation evidence.
