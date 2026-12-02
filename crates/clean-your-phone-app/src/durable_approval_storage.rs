@@ -154,10 +154,15 @@ impl SqliteDurableApprovalStore {
             .map_err(|_| DurableApprovalStoreError::InvalidSession)?;
         let operator_json = serde_json::to_string(operator)?;
         let session_json = serde_json::to_string(session)?;
-        if operator_json.len() > MAX_SESSION_JSON_BYTES || session_json.len() > MAX_SESSION_JSON_BYTES {
+        if operator_json.len() > MAX_SESSION_JSON_BYTES
+            || session_json.len() > MAX_SESSION_JSON_BYTES
+        {
             return Err(DurableApprovalStoreError::RecordTooLarge);
         }
-        let connection = self.connection.lock().map_err(|_| DurableApprovalStoreError::Unavailable)?;
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| DurableApprovalStoreError::Unavailable)?;
         let tx = connection.unchecked_transaction()?;
         let count: i64 = tx.query_row("SELECT COUNT(*) FROM sessions", [], |row| row.get(0))?;
         if usize::try_from(count).unwrap_or(usize::MAX) >= self.max_sessions {
@@ -194,7 +199,10 @@ impl SqliteDurableApprovalStore {
         &self,
         session_id: &SessionId,
     ) -> Result<StoredSessionSnapshot, DurableApprovalStoreError> {
-        let connection = self.connection.lock().map_err(|_| DurableApprovalStoreError::Unavailable)?;
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| DurableApprovalStoreError::Unavailable)?;
         connection.query_row(
             "SELECT session_id, operator_id, issued_at_ms, expires_at_ms, revoked_at_ms, operator_json, session_json
              FROM sessions WHERE session_id = ?1",
@@ -221,7 +229,10 @@ impl SqliteDurableApprovalStore {
         operator_id: &LocalOperatorId,
         revoked_at_unix_ms: u64,
     ) -> Result<(), DurableApprovalStoreError> {
-        let connection = self.connection.lock().map_err(|_| DurableApprovalStoreError::Unavailable)?;
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| DurableApprovalStoreError::Unavailable)?;
         let tx = connection.unchecked_transaction()?;
         let changed = tx.execute(
             "UPDATE sessions SET revoked_at_ms = ?1
@@ -255,9 +266,15 @@ impl SqliteDurableApprovalStore {
         if record.status != ApprovalStatus::Approved
             || !valid_identifier(&record.approval_id)
             || record.plan_digest_sha256.len() != 64
-            || !record.plan_digest_sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+            || !record
+                .plan_digest_sha256
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
             || record.approved_item_count == 0
-            || record.confirmation_challenge_id.as_deref().is_none_or(|id| !valid_identifier(id))
+            || record
+                .confirmation_challenge_id
+                .as_deref()
+                .is_none_or(|id| !valid_identifier(id))
             || record.expires_at_unix_ms <= record.approved_at_unix_ms
         {
             return Err(DurableApprovalStoreError::InvalidApproval);
@@ -266,18 +283,29 @@ impl SqliteDurableApprovalStore {
         if record_json.len() > MAX_APPROVAL_JSON_BYTES {
             return Err(DurableApprovalStoreError::RecordTooLarge);
         }
-        let connection = self.connection.lock().map_err(|_| DurableApprovalStoreError::Unavailable)?;
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| DurableApprovalStoreError::Unavailable)?;
         let tx = connection.unchecked_transaction()?;
         let count: i64 = tx.query_row("SELECT COUNT(*) FROM approvals", [], |row| row.get(0))?;
         if usize::try_from(count).unwrap_or(usize::MAX) >= self.max_approvals {
             return Err(DurableApprovalStoreError::ApprovalStoreFull);
         }
-        let session = tx.query_row(
-            "SELECT issued_at_ms, expires_at_ms, revoked_at_ms
+        let session = tx
+            .query_row(
+                "SELECT issued_at_ms, expires_at_ms, revoked_at_ms
              FROM sessions WHERE session_id = ?1 AND operator_id = ?2",
-            params![record.session_id.as_str(), record.operator_id.as_str()],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, Option<i64>>(2)?)),
-        ).optional()?;
+                params![record.session_id.as_str(), record.operator_id.as_str()],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, Option<i64>>(2)?,
+                    ))
+                },
+            )
+            .optional()?;
         let Some((issued, expires, revoked)) = session else {
             return Err(DurableApprovalStoreError::InvalidApproval);
         };
@@ -329,11 +357,16 @@ impl SqliteDurableApprovalStore {
     ) -> Result<(), DurableApprovalStoreError> {
         if challenge_id.is_empty()
             || challenge_id.len() > 128
-            || !challenge_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+            || !challenge_id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
         {
             return Err(DurableApprovalStoreError::InvalidChallengeId);
         }
-        let connection = self.connection.lock().map_err(|_| DurableApprovalStoreError::Unavailable)?;
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| DurableApprovalStoreError::Unavailable)?;
         let tx = connection.unchecked_transaction()?;
         let approval = tx.query_row(
             "SELECT expires_at_ms, state, session_id, confirmation_challenge_id FROM approvals WHERE approval_id = ?1",
@@ -351,7 +384,8 @@ impl SqliteDurableApprovalStore {
         if state != "unverified"
             || expected_challenge_id.as_deref() != Some(challenge_id)
             || to_i64(consumed_at_unix_ms)? >= expires
-            || !session_active {
+            || !session_active
+        {
             return Err(DurableApprovalStoreError::ApprovalUnavailable);
         }
         match tx.execute(
@@ -378,7 +412,10 @@ impl SqliteDurableApprovalStore {
         approval_id: &str,
         invalidated_at_unix_ms: u64,
     ) -> Result<(), DurableApprovalStoreError> {
-        let connection = self.connection.lock().map_err(|_| DurableApprovalStoreError::Unavailable)?;
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| DurableApprovalStoreError::Unavailable)?;
         let changed = connection.execute(
             "UPDATE approvals SET state = 'invalidated', invalidated_at_ms = ?1
              WHERE approval_id = ?2 AND state = 'unverified' AND ?1 >= approved_at_ms",
@@ -396,7 +433,10 @@ impl SqliteDurableApprovalStore {
         &self,
         approval_id: &str,
     ) -> Result<StoredApprovalSnapshot, DurableApprovalStoreError> {
-        let connection = self.connection.lock().map_err(|_| DurableApprovalStoreError::Unavailable)?;
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| DurableApprovalStoreError::Unavailable)?;
         connection.query_row(
             "SELECT approval_id, session_id, operator_id, plan_digest, approved_at_ms, expires_at_ms, state, record_json
              FROM approvals WHERE approval_id = ?1",
@@ -418,8 +458,14 @@ impl SqliteDurableApprovalStore {
     }
 
     pub fn consumed_challenge_count(&self) -> Result<usize, DurableApprovalStoreError> {
-        let connection = self.connection.lock().map_err(|_| DurableApprovalStoreError::Unavailable)?;
-        let count: i64 = connection.query_row("SELECT COUNT(*) FROM consumed_challenges", [], |row| row.get(0))?;
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| DurableApprovalStoreError::Unavailable)?;
+        let count: i64 =
+            connection.query_row("SELECT COUNT(*) FROM consumed_challenges", [], |row| {
+                row.get(0)
+            })?;
         usize::try_from(count).map_err(|_| DurableApprovalStoreError::UnsupportedSchema)
     }
 }
@@ -469,7 +515,9 @@ fn initialize_schema(connection: &Connection) -> Result<(), DurableApprovalStore
 fn valid_identifier(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
-        && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
 fn to_i64(value: u64) -> Result<i64, DurableApprovalStoreError> {
@@ -483,13 +531,27 @@ fn from_i64(value: i64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clean_your_phone_core::{DeviceId, LocalOperatorId};
     use crate::approval::PlanApprovalRecord;
+    use clean_your_phone_core::{DeviceId, LocalOperatorId};
 
-    fn fixture() -> (SqliteDurableApprovalStore, LocalOperator, LocalOperatorSession) {
+    fn fixture() -> (
+        SqliteDurableApprovalStore,
+        LocalOperator,
+        LocalOperatorSession,
+    ) {
         let store = SqliteDurableApprovalStore::open_in_memory().unwrap();
-        let operator = LocalOperator::new(LocalOperatorId::new("operator-1").unwrap(), "Local operator").unwrap();
-        let session = LocalOperatorSession::new(SessionId::new("session-1").unwrap(), operator.id().clone(), 100, 1_000).unwrap();
+        let operator = LocalOperator::new(
+            LocalOperatorId::new("operator-1").unwrap(),
+            "Local operator",
+        )
+        .unwrap();
+        let session = LocalOperatorSession::new(
+            SessionId::new("session-1").unwrap(),
+            operator.id().clone(),
+            100,
+            1_000,
+        )
+        .unwrap();
         store.store_session(&operator, &session, 200).unwrap();
         (store, operator, session)
     }
@@ -523,13 +585,25 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         {
             let store = SqliteDurableApprovalStore::open(&path).unwrap();
-            let operator = LocalOperator::new(LocalOperatorId::new("operator-1").unwrap(), "Local operator").unwrap();
-            let session = LocalOperatorSession::new(SessionId::new("session-persist").unwrap(), operator.id().clone(), 100, 1_000).unwrap();
+            let operator = LocalOperator::new(
+                LocalOperatorId::new("operator-1").unwrap(),
+                "Local operator",
+            )
+            .unwrap();
+            let session = LocalOperatorSession::new(
+                SessionId::new("session-persist").unwrap(),
+                operator.id().clone(),
+                100,
+                1_000,
+            )
+            .unwrap();
             store.store_session(&operator, &session, 200).unwrap();
         }
         {
             let store = SqliteDurableApprovalStore::open(&path).unwrap();
-            let snapshot = store.load_session_snapshot(&SessionId::new("session-persist").unwrap()).unwrap();
+            let snapshot = store
+                .load_session_snapshot(&SessionId::new("session-persist").unwrap())
+                .unwrap();
             assert_eq!(snapshot.operator_id, "operator-1");
             assert_eq!(snapshot.issued_at_unix_ms, 100);
             assert!(snapshot.session_json.contains("session-persist"));
@@ -540,7 +614,9 @@ mod tests {
     #[test]
     fn approval_snapshot_is_always_marked_unverified() {
         let (store, operator, session) = fixture();
-        store.store_approval_record(&approval(&session, &operator)).unwrap();
+        store
+            .store_approval_record(&approval(&session, &operator))
+            .unwrap();
         let snapshot = store.load_approval_snapshot("approval-1").unwrap();
         assert_eq!(snapshot.state, StoredApprovalState::Unverified);
         assert!(snapshot.record_json.contains("not-verified-here"));
@@ -549,12 +625,16 @@ mod tests {
     #[test]
     fn challenge_consumption_is_atomic_and_replay_is_rejected() {
         let (store, operator, session) = fixture();
-        store.store_approval_record(&approval(&session, &operator)).unwrap();
+        store
+            .store_approval_record(&approval(&session, &operator))
+            .unwrap();
         assert!(matches!(
             store.consume_confirmation_challenge("wrong-challenge", "approval-1", 299),
             Err(DurableApprovalStoreError::ApprovalUnavailable)
         ));
-        store.consume_confirmation_challenge("challenge-1", "approval-1", 300).unwrap();
+        store
+            .consume_confirmation_challenge("challenge-1", "approval-1", 300)
+            .unwrap();
         assert_eq!(store.consumed_challenge_count().unwrap(), 1);
         assert!(matches!(
             store.consume_confirmation_challenge("challenge-1", "approval-1", 301),
@@ -572,11 +652,25 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         {
             let store = SqliteDurableApprovalStore::open(&path).unwrap();
-            let operator = LocalOperator::new(LocalOperatorId::new("operator-1").unwrap(), "Local operator").unwrap();
-            let session = LocalOperatorSession::new(SessionId::new("session-durable").unwrap(), operator.id().clone(), 100, 1_000).unwrap();
+            let operator = LocalOperator::new(
+                LocalOperatorId::new("operator-1").unwrap(),
+                "Local operator",
+            )
+            .unwrap();
+            let session = LocalOperatorSession::new(
+                SessionId::new("session-durable").unwrap(),
+                operator.id().clone(),
+                100,
+                1_000,
+            )
+            .unwrap();
             store.store_session(&operator, &session, 200).unwrap();
-            store.store_approval_record(&approval(&session, &operator)).unwrap();
-            store.consume_confirmation_challenge("challenge-1", "approval-1", 300).unwrap();
+            store
+                .store_approval_record(&approval(&session, &operator))
+                .unwrap();
+            store
+                .consume_confirmation_challenge("challenge-1", "approval-1", 300)
+                .unwrap();
         }
         {
             let store = SqliteDurableApprovalStore::open(&path).unwrap();
@@ -592,8 +686,12 @@ mod tests {
     #[test]
     fn revoking_session_blocks_future_challenge_consumption() {
         let (store, operator, session) = fixture();
-        store.store_approval_record(&approval(&session, &operator)).unwrap();
-        store.revoke_session(session.id(), operator.id(), 250).unwrap();
+        store
+            .store_approval_record(&approval(&session, &operator))
+            .unwrap();
+        store
+            .revoke_session(session.id(), operator.id(), 250)
+            .unwrap();
         assert_eq!(
             store.load_approval_snapshot("approval-1").unwrap().state,
             StoredApprovalState::Invalidated
@@ -607,9 +705,14 @@ mod tests {
     #[test]
     fn invalidation_retains_payload_and_marks_snapshot() {
         let (store, operator, session) = fixture();
-        store.store_approval_record(&approval(&session, &operator)).unwrap();
+        store
+            .store_approval_record(&approval(&session, &operator))
+            .unwrap();
         store.invalidate_approval("approval-1", 250).unwrap();
-        assert_eq!(store.load_approval_snapshot("approval-1").unwrap().state, StoredApprovalState::Invalidated);
+        assert_eq!(
+            store.load_approval_snapshot("approval-1").unwrap().state,
+            StoredApprovalState::Invalidated
+        );
     }
 
     #[test]
@@ -619,7 +722,9 @@ mod tests {
             store.store_session(&operator, &session, 200),
             Err(DurableApprovalStoreError::DuplicateSession)
         ));
-        store.store_approval_record(&approval(&session, &operator)).unwrap();
+        store
+            .store_approval_record(&approval(&session, &operator))
+            .unwrap();
         assert!(matches!(
             store.store_approval_record(&approval(&session, &operator)),
             Err(DurableApprovalStoreError::DuplicateApproval)
@@ -629,15 +734,33 @@ mod tests {
     #[test]
     fn configured_capacity_rejects_new_rows_without_eviction() {
         let store = SqliteDurableApprovalStore::open_with_limits(":memory:", 1, 1).unwrap();
-        let operator = LocalOperator::new(LocalOperatorId::new("operator-1").unwrap(), "Local operator").unwrap();
-        let session = LocalOperatorSession::new(SessionId::new("session-1").unwrap(), operator.id().clone(), 100, 1_000).unwrap();
+        let operator = LocalOperator::new(
+            LocalOperatorId::new("operator-1").unwrap(),
+            "Local operator",
+        )
+        .unwrap();
+        let session = LocalOperatorSession::new(
+            SessionId::new("session-1").unwrap(),
+            operator.id().clone(),
+            100,
+            1_000,
+        )
+        .unwrap();
         store.store_session(&operator, &session, 200).unwrap();
-        let second_session = LocalOperatorSession::new(SessionId::new("session-2").unwrap(), operator.id().clone(), 100, 1_000).unwrap();
+        let second_session = LocalOperatorSession::new(
+            SessionId::new("session-2").unwrap(),
+            operator.id().clone(),
+            100,
+            1_000,
+        )
+        .unwrap();
         assert!(matches!(
             store.store_session(&operator, &second_session, 200),
             Err(DurableApprovalStoreError::SessionStoreFull)
         ));
-        store.store_approval_record(&approval(&session, &operator)).unwrap();
+        store
+            .store_approval_record(&approval(&session, &operator))
+            .unwrap();
         let mut second_approval = approval(&session, &operator);
         second_approval.approval_id = "approval-2".into();
         second_approval.confirmation_challenge_id = Some("challenge-2".into());
@@ -645,7 +768,10 @@ mod tests {
             store.store_approval_record(&second_approval),
             Err(DurableApprovalStoreError::ApprovalStoreFull)
         ));
-        assert_eq!(store.load_approval_snapshot("approval-1").unwrap().state, StoredApprovalState::Unverified);
+        assert_eq!(
+            store.load_approval_snapshot("approval-1").unwrap().state,
+            StoredApprovalState::Unverified
+        );
     }
 
     #[test]
