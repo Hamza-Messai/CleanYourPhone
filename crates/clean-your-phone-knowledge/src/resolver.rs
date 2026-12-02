@@ -41,8 +41,13 @@ pub struct PackageResolution {
 #[serde(rename_all = "snake_case", tag = "status")]
 pub enum ProfileResolution {
     NoMatch,
-    Matched { profile: Box<DeviceProfile>, score: u16 },
-    Ambiguous { profiles: Vec<(DeviceProfile, u16)> },
+    Matched {
+        profile: Box<DeviceProfile>,
+        score: u16,
+    },
+    Ambiguous {
+        profiles: Vec<(DeviceProfile, u16)>,
+    },
 }
 
 /// Resolve package knowledge without treating any source as an authorization.
@@ -190,7 +195,10 @@ pub fn resolve_profiles(
         .collect();
     if top.len() == 1 {
         let (profile, score) = top.into_iter().next().expect("one profile match");
-        Ok(ProfileResolution::Matched { profile: Box::new(profile), score })
+        Ok(ProfileResolution::Matched {
+            profile: Box::new(profile),
+            score,
+        })
     } else {
         Ok(ProfileResolution::Ambiguous { profiles: top })
     }
@@ -218,7 +226,12 @@ mod tests {
     #[test]
     fn resolves_bundled_known_package_and_unknown_conservatively() {
         let pack = bundled_baseline().unwrap();
-        let result = resolve_package("com.android.settings", &[pack.clone()], &facts()).unwrap();
+        let result = resolve_package(
+            "com.android.settings",
+            std::slice::from_ref(&pack),
+            &facts(),
+        )
+        .unwrap();
         assert!(matches!(result.state, PackageResolutionState::Resolved(_)));
         let unknown = resolve_package("com.unknown.app", &[pack], &facts()).unwrap();
         assert_eq!(unknown.state, PackageResolutionState::Unknown);

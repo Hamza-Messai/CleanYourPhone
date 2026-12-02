@@ -2,6 +2,8 @@ name: Rust workspace validation
 
 on:
   pull_request:
+    branches:
+      - main
   push:
     branches:
       - main
@@ -18,24 +20,36 @@ jobs:
   validate:
     name: Format, test, and lint (Windows)
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: 1
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Install stable Rust toolchain
+      - name: Install the project Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: 1.100.0
           components: rustfmt, clippy
+
+      # Fail fast on formatting before restoring or saving the Cargo cache.
+      - name: Check formatting
+        run: cargo +1.100.0 fmt --all -- --check
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "."
 
-      - name: Check formatting
-        run: cargo fmt --all -- --check
+      # Run static analysis before the more expensive workspace test suite.
+      # Keep independent validation stages running so one failure does not hide others.
+      # The job remains failed if any validation step fails.
+      - name: Run strict Clippy
+        if: always()
+        run: cargo +1.100.0 clippy --workspace --all-targets -- -D warnings
 
       - name: Run workspace tests
-        run: cargo test --workspace --all-targets
-
-      - name: Run strict Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        if: always()
+        run: cargo +1.100.0 test --workspace --all-targets

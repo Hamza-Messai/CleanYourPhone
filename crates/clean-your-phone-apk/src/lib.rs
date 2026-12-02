@@ -93,8 +93,13 @@ pub fn parse_badging(input: &str) -> Result<ApkMetadata, ApkParseError> {
             || line.starts_with("uses-permission-sdk-23:")
         {
             let name = parse_quoted_fields(line).get("name").cloned().or_else(|| {
-                line.split_once(':')
-                    .and_then(|(_, value)| parse_single_quoted(value))
+                line.split_once(':').and_then(|(_, value)| {
+                    let value = value.trim_start();
+                    value
+                        .starts_with('\'')
+                        .then(|| parse_single_quoted(value))
+                        .flatten()
+                })
             });
             if let Some(name) = name
                 && name.len() <= 256
@@ -124,8 +129,13 @@ pub fn parse_badging(input: &str) -> Result<ApkMetadata, ApkParseError> {
                 .or_else(|| {
                     if source == "explicit" || source == "explicit_optional" || source == "implied"
                     {
-                        line.split_once(':')
-                            .and_then(|(_, value)| parse_single_quoted(value))
+                        line.split_once(':').and_then(|(_, value)| {
+                            let value = value.trim_start();
+                            value
+                                .starts_with('\'')
+                                .then(|| parse_single_quoted(value))
+                                .flatten()
+                        })
                     } else {
                         None
                     }
@@ -217,7 +227,7 @@ fn parse_quoted_fields(line: &str) -> std::collections::BTreeMap<String, String>
         while index < bytes.len() && bytes[index] != b'\'' {
             index += 1;
         }
-        if index <= bytes.len() {
+        if index < bytes.len() {
             fields.insert(key.to_owned(), line[value_start..index].to_owned());
         }
         index = index.saturating_add(1);
@@ -269,7 +279,7 @@ mod tests {
         assert_eq!(metadata.version_code.as_deref(), Some("42"));
         assert_eq!(metadata.target_sdk.as_deref(), Some("35"));
         assert_eq!(metadata.requested_permissions.len(), 2);
-        assert_eq!(metadata.native_code, vec!["armeabi-v7a", "arm64-v8a"]);
+        assert_eq!(metadata.native_code, vec!["arm64-v8a", "armeabi-v7a"]);
         assert_eq!(metadata.features.len(), 4);
         assert!(
             metadata

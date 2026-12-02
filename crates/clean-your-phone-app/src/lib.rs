@@ -14,9 +14,8 @@ use crate::analysis::{
 use clean_your_phone_knowledge::{DeviceFacts, KnowledgePack, resolve_profiles};
 
 use clean_your_phone_core::{
-    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AuditEvent,
-    AuditEventKind, AuditRecord, AuditSink, CleanYourPhoneError, DeviceBackend, DeviceId,
-    PackageName,
+    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AuditEvent, AuditEventKind,
+    AuditRecord, AuditSink, CleanYourPhoneError, DeviceBackend, DeviceId, PackageName,
 };
 
 /// In-memory append-only audit log for the current application process.

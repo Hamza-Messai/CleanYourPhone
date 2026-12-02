@@ -9,6 +9,7 @@ description = "Durable local trust roots, signing keys, revocations, and anti-ro
 clean-your-phone-knowledge = { path = "../clean-your-phone-knowledge" }
 rusqlite = { version = "0.32", features = ["bundled"] }
 thiserror.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
 

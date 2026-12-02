@@ -1,0 +1,19 @@
+# Local checks intentionally mirror the GitHub Actions validation order.
+# Install once with: lefthook install
+# Install Rust 1.100.0 with rustfmt and clippy before committing/pushing.
+
+pre-commit:
+  commands:
+    rustfmt:
+      run: cargo +1.100.0 fmt --all -- --check
+    staged-diff:
+      run: git diff --cached --check
+
+pre-push:
+  commands:
+    rustfmt:
+      run: cargo +1.100.0 fmt --all -- --check
+    strict-clippy:
+      run: cargo +1.100.0 clippy --workspace --all-targets -- -D warnings
+    workspace-tests:
+      run: cargo +1.100.0 test --workspace --all-targets

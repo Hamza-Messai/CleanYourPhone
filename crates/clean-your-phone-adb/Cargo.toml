@@ -11,5 +11,8 @@ serde.workspace = true
 clean-your-phone-core = { path = "../clean-your-phone-core" }
 tokio.workspace = true
 
+[dev-dependencies]
+serde_json.workspace = true
+
 [lints]
 workspace = true

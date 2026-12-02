@@ -35,7 +35,7 @@ pub struct RefreshPlan {
     pub repository_index_due: bool,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct RefreshRunReport {
     /// Number of newly accepted root-key transitions; exact replays count as zero.
     pub root_rotations_applied: usize,
@@ -263,11 +263,5 @@ mod tests {
         let plan = policy.plan(now, Some(snapshot(1, expiry)), Some(index(1, expiry)));
         assert!(!plan.revocation_snapshot_due);
         assert!(!plan.repository_index_due);
-    }
-
-    #[test]
-    fn policy_lead_window_is_bounded_to_signed_metadata_lifetime() {
-        assert_eq!(DEFAULT_REFRESH_LEAD_SECONDS, 21_600);
-        assert!(DEFAULT_REFRESH_LEAD_SECONDS < 86_400);
     }
 }

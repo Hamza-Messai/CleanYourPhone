@@ -330,6 +330,7 @@ mod tests {
             out.extend_from_slice(&[0; 4]);
             out.extend_from_slice(&0_u32.to_le_bytes());
             out.extend_from_slice(&0_u32.to_le_bytes());
+            out.extend_from_slice(&0_u32.to_le_bytes());
             out.extend_from_slice(&(n.len() as u16).to_le_bytes());
             out.extend_from_slice(&0_u16.to_le_bytes());
             out.extend_from_slice(n);
@@ -339,8 +340,9 @@ mod tests {
             cd.extend_from_slice(&0_u16.to_le_bytes());
             cd.extend_from_slice(&0_u16.to_le_bytes());
             cd.extend_from_slice(&[0; 4]);
-            cd.extend_from_slice(&0_u32.to_le_bytes());
-            cd.extend_from_slice(&0_u32.to_le_bytes());
+            cd.extend_from_slice(&0_u32.to_le_bytes()); // CRC-32
+            cd.extend_from_slice(&0_u32.to_le_bytes()); // compressed size
+            cd.extend_from_slice(&0_u32.to_le_bytes()); // uncompressed size
             cd.extend_from_slice(&(n.len() as u16).to_le_bytes());
             cd.extend_from_slice(&0_u16.to_le_bytes());
             cd.extend_from_slice(&0_u16.to_le_bytes());

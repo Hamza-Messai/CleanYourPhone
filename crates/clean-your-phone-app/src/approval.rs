@@ -108,6 +108,17 @@ pub enum ApprovalError {
     Trust(#[from] TrustBoundaryError),
 }
 
+/// Opaque trusted evidence required to record or revalidate an approval.
+///
+/// Grouping these references keeps the trust boundary explicit without weakening any checks.
+pub struct ApprovalTrustContext<'a> {
+    pub operator: &'a LocalOperator,
+    pub session_id: &'a SessionId,
+    pub principal: &'a AuthenticatedPrincipal,
+    pub challenge: &'a HumanConfirmationChallenge,
+    pub receipt: &'a HumanConfirmationReceipt,
+}
+
 /// In-memory approval registry. Records are lost when the process exits.
 ///
 /// Persistence and authenticated user identity are deliberately separate future concerns.
@@ -269,12 +280,15 @@ impl PlanApprovalService {
         approval_id: impl Into<String>,
         approved_at_unix_ms: u64,
         expires_at_unix_ms: u64,
-        operator: &LocalOperator,
-        session_id: &SessionId,
-        principal: &AuthenticatedPrincipal,
-        challenge: &HumanConfirmationChallenge,
-        receipt: &HumanConfirmationReceipt,
+        trust: ApprovalTrustContext<'_>,
     ) -> Result<PlanApprovalRecord, ApprovalError> {
+        let ApprovalTrustContext {
+            operator,
+            session_id,
+            principal,
+            challenge,
+            receipt,
+        } = trust;
         if principal.local_operator_id() != operator.id() {
             return Err(ApprovalError::PrincipalMismatch);
         }
@@ -338,12 +352,15 @@ impl PlanApprovalService {
         plan: &CleanupPlan,
         selected_device: &DeviceId,
         now_unix_ms: u64,
-        operator: &LocalOperator,
-        session_id: &SessionId,
-        principal: &AuthenticatedPrincipal,
-        challenge: &HumanConfirmationChallenge,
-        receipt: &HumanConfirmationReceipt,
+        trust: ApprovalTrustContext<'_>,
     ) -> Result<PlanApprovalRecord, ApprovalError> {
+        let ApprovalTrustContext {
+            operator,
+            session_id,
+            principal,
+            challenge,
+            receipt,
+        } = trust;
         if principal.local_operator_id() != operator.id() {
             return Err(ApprovalError::PrincipalMismatch);
         }
@@ -456,12 +473,29 @@ pub fn plan_digest(plan: &CleanupPlan) -> Result<String, ApprovalError> {
 mod tests {
     use super::*;
     use crate::analysis::{CleanupPlanItem, PlanPrecondition, ProposedAction};
-    use crate::session::LocalSessionService;
+    use crate::trust::{AuthenticationChallenge, AuthenticationMethod};
     use clean_your_phone_core::{
         LocalOperator, LocalOperatorId, LocalOperatorSession, PolicyDecision, PolicyReason,
         RiskTier, SessionId,
     };
     use clean_your_phone_knowledge::{PackageClassification, PackageRisk};
+
+    fn authenticated_principal(
+        principal_id: &str,
+        operator_id: LocalOperatorId,
+    ) -> AuthenticatedPrincipal {
+        let challenge =
+            AuthenticationChallenge::new(format!("auth-{principal_id}"), operator_id, 100, 1_000)
+                .expect("test authentication challenge is valid");
+        AuthenticatedPrincipal::verified(
+            principal_id.to_owned(),
+            &challenge,
+            AuthenticationMethod::Passkey,
+            150,
+            900,
+        )
+        .expect("test principal is bound to its challenge")
+    }
 
     fn session_context() -> (LocalOperator, SessionId, LocalOperatorSession) {
         let operator =
@@ -879,21 +913,11 @@ mod tests {
     }
     #[test]
     fn trusted_confirmation_is_required_and_single_use_for_approval() {
-        use crate::trust::{
-            AuthenticatedPrincipal, AuthenticationMethod, HumanConfirmationChallenge,
-            HumanConfirmationReceipt,
-        };
+        use crate::trust::{HumanConfirmationChallenge, HumanConfirmationReceipt};
         let service = PlanApprovalService::default();
         let plan = plan();
         let (operator, session_id) = ensure_session(&service, 200);
-        let principal = AuthenticatedPrincipal::verified(
-            "principal-1".to_owned(),
-            operator.id().clone(),
-            AuthenticationMethod::Passkey,
-            150,
-            900,
-        )
-        .unwrap();
+        let principal = authenticated_principal("principal-1", operator.id().clone());
         let digest = plan_digest(&plan).unwrap();
         let challenge = HumanConfirmationChallenge::new(
             "confirmation-1",
@@ -912,11 +936,13 @@ mod tests {
                 "trusted-approval-1",
                 250,
                 500,
-                &operator,
-                &session_id,
-                &principal,
-                &challenge,
-                &receipt,
+                ApprovalTrustContext {
+                    operator: &operator,
+                    session_id: &session_id,
+                    principal: &principal,
+                    challenge: &challenge,
+                    receipt: &receipt,
+                },
             )
             .unwrap();
         assert_eq!(
@@ -936,11 +962,13 @@ mod tests {
                     &plan,
                     &plan.device_id,
                     300,
-                    &operator,
-                    &session_id,
-                    &principal,
-                    &challenge,
-                    &receipt,
+                    ApprovalTrustContext {
+                        operator: &operator,
+                        session_id: &session_id,
+                        principal: &principal,
+                        challenge: &challenge,
+                        receipt: &receipt,
+                    },
                 )
                 .is_ok()
         );
@@ -951,11 +979,13 @@ mod tests {
                 "trusted-approval-2",
                 260,
                 500,
-                &operator,
-                &session_id,
-                &principal,
-                &challenge,
-                &receipt,
+                ApprovalTrustContext {
+                    operator: &operator,
+                    session_id: &session_id,
+                    principal: &principal,
+                    challenge: &challenge,
+                    receipt: &receipt,
+                },
             ),
             Err(ApprovalError::ConfirmationAlreadyUsed)
         );
@@ -963,22 +993,12 @@ mod tests {
 
     #[test]
     fn trusted_confirmation_rejects_principal_operator_mismatch() {
-        use crate::trust::{
-            AuthenticatedPrincipal, AuthenticationMethod, HumanConfirmationChallenge,
-            HumanConfirmationReceipt,
-        };
+        use crate::trust::{HumanConfirmationChallenge, HumanConfirmationReceipt};
         let service = PlanApprovalService::default();
         let plan = plan();
         let (operator, session_id) = ensure_session(&service, 200);
         let other_id = LocalOperatorId::new("operator-other").unwrap();
-        let principal = AuthenticatedPrincipal::verified(
-            "principal-other".to_owned(),
-            other_id,
-            AuthenticationMethod::Passkey,
-            150,
-            900,
-        )
-        .unwrap();
+        let principal = authenticated_principal("principal-other", other_id);
         let challenge = HumanConfirmationChallenge::new(
             "confirmation-other",
             &principal,
@@ -995,11 +1015,13 @@ mod tests {
                 "trusted-approval-mismatch",
                 250,
                 500,
-                &operator,
-                &session_id,
-                &principal,
-                &challenge,
-                &receipt,
+                ApprovalTrustContext {
+                    operator: &operator,
+                    session_id: &session_id,
+                    principal: &principal,
+                    challenge: &challenge,
+                    receipt: &receipt,
+                },
             ),
             Err(ApprovalError::PrincipalMismatch)
         );
@@ -1007,21 +1029,11 @@ mod tests {
 
     #[test]
     fn confirmation_expiry_caps_approval_expiry_without_consuming_failed_challenge() {
-        use crate::trust::{
-            AuthenticatedPrincipal, AuthenticationMethod, HumanConfirmationChallenge,
-            HumanConfirmationReceipt,
-        };
+        use crate::trust::{HumanConfirmationChallenge, HumanConfirmationReceipt};
         let service = PlanApprovalService::default();
         let plan = plan();
         let (operator, session_id) = ensure_session(&service, 200);
-        let principal = AuthenticatedPrincipal::verified(
-            "principal-expiry".to_owned(),
-            operator.id().clone(),
-            AuthenticationMethod::Passkey,
-            150,
-            900,
-        )
-        .unwrap();
+        let principal = authenticated_principal("principal-expiry", operator.id().clone());
         let challenge = HumanConfirmationChallenge::new(
             "confirmation-expiry",
             &principal,
@@ -1039,11 +1051,13 @@ mod tests {
                 "approval-too-long",
                 250,
                 700,
-                &operator,
-                &session_id,
-                &principal,
-                &challenge,
-                &receipt,
+                ApprovalTrustContext {
+                    operator: &operator,
+                    session_id: &session_id,
+                    principal: &principal,
+                    challenge: &challenge,
+                    receipt: &receipt,
+                },
             ),
             Err(ApprovalError::InvalidExpiry)
         );
@@ -1055,11 +1069,13 @@ mod tests {
                     "approval-within-evidence-window",
                     250,
                     500,
-                    &operator,
-                    &session_id,
-                    &principal,
-                    &challenge,
-                    &receipt,
+                    ApprovalTrustContext {
+                        operator: &operator,
+                        session_id: &session_id,
+                        principal: &principal,
+                        challenge: &challenge,
+                        receipt: &receipt,
+                    },
                 )
                 .is_ok()
         );
@@ -1067,22 +1083,12 @@ mod tests {
 
     #[test]
     fn confirmation_single_use_is_shared_across_cloned_services() {
-        use crate::trust::{
-            AuthenticatedPrincipal, AuthenticationMethod, HumanConfirmationChallenge,
-            HumanConfirmationReceipt,
-        };
+        use crate::trust::{HumanConfirmationChallenge, HumanConfirmationReceipt};
         let service = PlanApprovalService::default();
         let clone = service.clone();
         let plan = plan();
         let (operator, session_id) = ensure_session(&service, 200);
-        let principal = AuthenticatedPrincipal::verified(
-            "principal-clone".to_owned(),
-            operator.id().clone(),
-            AuthenticationMethod::Passkey,
-            150,
-            900,
-        )
-        .unwrap();
+        let principal = authenticated_principal("principal-clone", operator.id().clone());
         let challenge = HumanConfirmationChallenge::new(
             "confirmation-clone",
             &principal,
@@ -1100,11 +1106,13 @@ mod tests {
                 "approval-clone-first",
                 250,
                 500,
-                &operator,
-                &session_id,
-                &principal,
-                &challenge,
-                &receipt,
+                ApprovalTrustContext {
+                    operator: &operator,
+                    session_id: &session_id,
+                    principal: &principal,
+                    challenge: &challenge,
+                    receipt: &receipt,
+                },
             )
             .unwrap();
         assert_eq!(
@@ -1113,11 +1121,13 @@ mod tests {
                 "approval-clone-second",
                 260,
                 500,
-                &operator,
-                &session_id,
-                &principal,
-                &challenge,
-                &receipt,
+                ApprovalTrustContext {
+                    operator: &operator,
+                    session_id: &session_id,
+                    principal: &principal,
+                    challenge: &challenge,
+                    receipt: &receipt,
+                },
             ),
             Err(ApprovalError::ConfirmationAlreadyUsed)
         );

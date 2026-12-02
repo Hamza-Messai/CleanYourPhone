@@ -10,6 +10,7 @@ use clean_your_phone_knowledge::{
     verify_signed_pack,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use serde::Serialize;
 use std::{path::Path, sync::Mutex};
 use thiserror::Error;
 
@@ -82,14 +83,14 @@ pub enum TrustStoreError {
     KnowledgeStoreCapacity,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct RevocationSnapshotStatus {
     pub sequence: u64,
     pub issued_at_unix: u64,
     pub expires_at_unix: u64,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct RepositoryIndexStatus {
     pub sequence: u64,
     pub issued_at_unix: u64,
@@ -880,14 +881,8 @@ impl SqliteTrustStore {
         if !valid_sha256(expected_binding_sha256) || expected_sequence == 0 {
             return Err(TrustStoreError::InvalidRepositoryCache);
         }
-        let cached = self.load_cached_repository_response(
-            origin,
-            path,
-            expected_etag,
-            now_unix,
-        )?;
-        if cached.binding_sha256 != expected_binding_sha256
-            || cached.sequence != expected_sequence
+        let cached = self.load_cached_repository_response(origin, path, expected_etag, now_unix)?;
+        if cached.binding_sha256 != expected_binding_sha256 || cached.sequence != expected_sequence
         {
             return Err(TrustStoreError::InvalidCachedRepositoryResponse);
         }
@@ -2503,7 +2498,7 @@ mod tests {
     }
 
     #[test]
-    fn migrates_schema_five_to_eight_without_replacing_roots() {
+    fn migrates_schema_five_to_nine_without_replacing_roots() {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE trust_meta(k TEXT PRIMARY KEY,v TEXT NOT NULL);
@@ -2523,7 +2518,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, "8");
+        assert_eq!(version, "9");
         let table:String=db.query_row("SELECT name FROM sqlite_master WHERE type='table' AND name='repository_response_cache'",[],|r|r.get(0)).unwrap();
         assert_eq!(table, "repository_response_cache");
         let retry_table:String=db.query_row("SELECT name FROM sqlite_master WHERE type='table' AND name='repository_refresh_state'",[],|r|r.get(0)).unwrap();
@@ -2620,7 +2615,7 @@ mod tests {
 
     #[test]
     fn verifies_and_persists_source_sequence_atomically() {
-        use clean_your_phone_knowledge::{bundled_baseline, SignedPackManifest};
+        use clean_your_phone_knowledge::{SignedPackManifest, bundled_baseline};
         use ed25519_dalek::{Signer, SigningKey};
         use sha2::{Digest, Sha256};
 

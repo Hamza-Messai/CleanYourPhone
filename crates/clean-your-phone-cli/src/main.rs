@@ -4,11 +4,10 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use clean_your_phone_adb::AdbClient;
 use clean_your_phone_apk::{
-    AaptClient, AaptComponent, AaptComponentClient, ApkComponentInventory, ApkFeature,
-    ApkInputAnalysis, ApkInputInventory, ApkMetadata, ApkSdkAnalysis, ApkSetAnalysis,
-    ApkSetInventory, ApkSignatureReport, ApkSignerClient, TrackerAnalysis, analyze_apk_input,
-    analyze_apk_set, analyze_sdk_compatibility, analyze_trackers, inspect_apk_input,
-    inspect_apk_set,
+    AaptClient, AaptComponentClient, ApkComponentInventory, ApkFeature, ApkInputAnalysis,
+    ApkInputInventory, ApkMetadata, ApkSdkAnalysis, ApkSetAnalysis, ApkSetInventory,
+    ApkSignatureReport, ApkSignerClient, TrackerAnalysis, analyze_apk_input, analyze_apk_set,
+    analyze_sdk_compatibility, analyze_trackers, inspect_apk_input, inspect_apk_set,
 };
 use clean_your_phone_app::{
     InspectionService,
@@ -1906,9 +1905,11 @@ mod tests {
 
     #[test]
     fn html_report_escapes_untrusted_apk_metadata_and_is_self_contained() {
-        let mut metadata = ApkMetadata::default();
-        metadata.package_name = Some("org.example.app".to_owned());
-        metadata.application_label = Some("<img src=x onerror=alert(1)>".to_owned());
+        let metadata = ApkMetadata {
+            package_name: Some("org.example.app".to_owned()),
+            application_label: Some("<img src=x onerror=alert(1)>".to_owned()),
+            ..ApkMetadata::default()
+        };
         let components = ApkComponentInventory::default();
         let report = ApkAuditReport {
             schema_version: "1.2.0",
@@ -1919,7 +1920,7 @@ mod tests {
             tracker_analysis: analyze_trackers(&metadata, &components),
             permission_findings: assess_apk_manifest_permissions(&metadata),
             metadata,
-            scope: vec!["Local-only report".to_owned()],
+            scope: vec!["Local-only report"],
         };
 
         let html = render_apk_audit_html(&report);
@@ -1933,6 +1934,7 @@ mod tests {
     }
 
     use super::*;
+    use clean_your_phone_apk::ApkComponent;
 
     #[test]
     fn truncate_is_unicode_safe() {
@@ -1984,6 +1986,7 @@ mod tests {
     #[test]
     fn component_exposure_review_preserves_unknown_and_permission_inheritance() {
         let inventory = ApkComponentInventory {
+            application: Default::default(),
             components: vec![
                 ApkComponent {
                     kind: "activity".to_owned(),

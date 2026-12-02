@@ -34,6 +34,17 @@ pub enum PreExecutionGuardError {
     AuditFailure(String),
 }
 
+/// Request context shared by the read-only capture and per-batch revalidation gates.
+///
+/// The selected device, timestamp, operator, and session travel together so callers cannot
+/// accidentally validate one identity while recording another context.
+pub struct PreExecutionContext<'a> {
+    pub selected_device: &'a DeviceId,
+    pub now_unix_ms: u64,
+    pub operator: &'a LocalOperator,
+    pub session_id: &'a SessionId,
+}
+
 /// Opaque process-local evidence. It is not serializable and is not a mutation capability.
 #[derive(Clone, Debug)]
 pub struct PreExecutionEvidence {
@@ -133,16 +144,19 @@ impl PreExecutionGuard {
         backend: &B,
         grant: &TrustedApprovalGrant,
         plan: &CleanupPlan,
-        selected_device: &DeviceId,
-        now_unix_ms: u64,
-        operator: &LocalOperator,
-        session_id: &SessionId,
+        context: PreExecutionContext<'_>,
     ) -> Result<PreExecutionEvidence, PreExecutionGuardError>
     where
         A: crate::trust::OperatorAuthenticator,
         C: crate::trust::HumanConfirmationProvider,
         B: DeviceBackend,
     {
+        let PreExecutionContext {
+            selected_device,
+            now_unix_ms,
+            operator,
+            session_id,
+        } = context;
         let result = async {
             let approval = coordinator.validate(
                 grant,
@@ -190,16 +204,19 @@ impl PreExecutionGuard {
         backend: &B,
         evidence: &PreExecutionEvidence,
         plan: &CleanupPlan,
-        selected_device: &DeviceId,
-        now_unix_ms: u64,
-        operator: &LocalOperator,
-        session_id: &SessionId,
+        context: PreExecutionContext<'_>,
     ) -> Result<PreExecutionCheck, PreExecutionGuardError>
     where
         A: crate::trust::OperatorAuthenticator,
         C: crate::trust::HumanConfirmationProvider,
         B: DeviceBackend,
     {
+        let PreExecutionContext {
+            selected_device,
+            now_unix_ms,
+            operator,
+            session_id,
+        } = context;
         let result = async {
             let approval: PlanApprovalRecord = coordinator.validate(
                 &evidence.grant,

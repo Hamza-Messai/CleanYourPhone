@@ -1,9 +1,9 @@
 //! HTTPS-only, bounded transport for signed knowledge repository metadata and payloads.
 //! Network bytes remain untrusted until the caller verifies signatures and policy.
-use crate::signed_knowledge::SignedKnowledgeService;
 use crate::signed_knowledge::repository_cache::{
     MAX_KNOWLEDGE_PAYLOAD_BYTES, RepositoryCacheError, StagedKnowledgePayload, stage_payload,
 };
+use crate::signed_knowledge::{SignedKnowledgeService, VerifiedRepositoryResponse};
 use clean_your_phone_knowledge::{
     RepositoryIndexEntry, RootRotationStatement, SignedKnowledgePack,
     SignedKnowledgeRepositoryIndex, SignedSourceRevocationSnapshot,
@@ -216,16 +216,16 @@ impl KnowledgeRepositoryClient {
                     let binding = index
                         .signing_bytes()
                         .map_err(|_| RepositoryClientError::InvalidManifest)?;
-                    service.store_verified_repository_response(
-                        &origin,
-                        relative_path,
-                        validator,
-                        &bytes,
-                        &sha256_hex(&binding),
-                        index.sequence,
-                        index.expires_at_unix,
+                    service.store_verified_repository_response(VerifiedRepositoryResponse {
+                        origin: &origin,
+                        path: relative_path,
+                        etag: validator,
+                        body: &bytes,
+                        binding_sha256: &sha256_hex(&binding),
+                        sequence: index.sequence,
+                        expires_at_unix: index.expires_at_unix,
                         now_unix,
-                    )?;
+                    })?;
                 } else {
                     service.clear_repository_response_cache(&origin, relative_path)?;
                 }
@@ -317,16 +317,16 @@ impl KnowledgeRepositoryClient {
                     return Err(RepositoryClientError::InvalidManifest);
                 }
                 if let Some(ref validator) = etag {
-                    service.store_verified_repository_response(
-                        &origin,
-                        &entry.manifest_path,
-                        validator,
-                        &bytes,
-                        &entry.manifest_sha256,
-                        entry.pack_sequence,
-                        manifest.manifest.expires_at_unix,
+                    service.store_verified_repository_response(VerifiedRepositoryResponse {
+                        origin: &origin,
+                        path: &entry.manifest_path,
+                        etag: validator,
+                        body: &bytes,
+                        binding_sha256: &entry.manifest_sha256,
+                        sequence: entry.pack_sequence,
+                        expires_at_unix: manifest.manifest.expires_at_unix,
                         now_unix,
-                    )?;
+                    })?;
                 } else {
                     service.clear_repository_response_cache(&origin, &entry.manifest_path)?;
                 }
