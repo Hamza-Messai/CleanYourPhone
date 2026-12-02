@@ -264,5 +264,4 @@ mod tests {
         assert!(!plan.revocation_snapshot_due);
         assert!(!plan.repository_index_due);
     }
-
 }
