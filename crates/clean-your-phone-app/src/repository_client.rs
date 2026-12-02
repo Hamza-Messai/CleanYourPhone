@@ -1,9 +1,9 @@
 //! HTTPS-only, bounded transport for signed knowledge repository metadata and payloads.
 //! Network bytes remain untrusted until the caller verifies signatures and policy.
-use crate::signed_knowledge::{SignedKnowledgeService, VerifiedRepositoryResponse};
 use crate::signed_knowledge::repository_cache::{
     MAX_KNOWLEDGE_PAYLOAD_BYTES, RepositoryCacheError, StagedKnowledgePayload, stage_payload,
 };
+use crate::signed_knowledge::{SignedKnowledgeService, VerifiedRepositoryResponse};
 use clean_your_phone_knowledge::{
     RepositoryIndexEntry, RootRotationStatement, SignedKnowledgePack,
     SignedKnowledgeRepositoryIndex, SignedSourceRevocationSnapshot,
