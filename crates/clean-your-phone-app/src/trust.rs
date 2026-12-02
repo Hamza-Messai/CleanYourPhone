@@ -78,6 +78,8 @@ pub struct AuthenticatedPrincipal {
 }
 
 impl AuthenticatedPrincipal {
+    // Reserved for a future in-crate native authenticator; no production provider exists yet.
+    #[allow(dead_code)]
     pub(crate) fn verified(
         id: String,
         challenge: &AuthenticationChallenge,
@@ -224,6 +226,8 @@ pub struct HumanConfirmationReceipt {
 }
 
 impl HumanConfirmationReceipt {
+    // Reserved for a future in-crate trusted confirmation provider.
+    #[allow(dead_code)]
     pub(crate) fn verified(
         challenge: &HumanConfirmationChallenge,
         principal: &AuthenticatedPrincipal,
