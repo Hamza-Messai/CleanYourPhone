@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use clean_your_phone_adb::AdbClient;
 use clean_your_phone_apk::{
-    AaptClient, AaptComponentClient, ApkComponent, ApkComponentInventory, ApkFeature,
+    AaptClient, AaptComponentClient, ApkComponentInventory, ApkFeature,
     ApkInputAnalysis, ApkInputInventory, ApkMetadata, ApkSdkAnalysis, ApkSetAnalysis,
     ApkSetInventory, ApkSignatureReport, ApkSignerClient, TrackerAnalysis, analyze_apk_input,
     analyze_apk_set, analyze_sdk_compatibility, analyze_trackers, inspect_apk_input,
@@ -1906,9 +1906,11 @@ mod tests {
 
     #[test]
     fn html_report_escapes_untrusted_apk_metadata_and_is_self_contained() {
-        let mut metadata = ApkMetadata::default();
-        metadata.package_name = Some("org.example.app".to_owned());
-        metadata.application_label = Some("<img src=x onerror=alert(1)>".to_owned());
+        let metadata = ApkMetadata {
+            package_name: Some("org.example.app".to_owned()),
+            application_label: Some("<img src=x onerror=alert(1)>".to_owned()),
+            ..ApkMetadata::default()
+        };
         let components = ApkComponentInventory::default();
         let report = ApkAuditReport {
             schema_version: "1.2.0",
@@ -1933,6 +1935,7 @@ mod tests {
     }
 
     use super::*;
+    use clean_your_phone_apk::ApkComponent;
 
     #[test]
     fn truncate_is_unicode_safe() {
