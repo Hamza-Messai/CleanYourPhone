@@ -108,6 +108,17 @@ pub enum ApprovalError {
     Trust(#[from] TrustBoundaryError),
 }
 
+/// Opaque trusted evidence required to record or revalidate an approval.
+///
+/// Grouping these references keeps the trust boundary explicit without weakening any checks.
+pub struct ApprovalTrustContext<'a> {
+    pub operator: &'a LocalOperator,
+    pub session_id: &'a SessionId,
+    pub principal: &'a AuthenticatedPrincipal,
+    pub challenge: &'a HumanConfirmationChallenge,
+    pub receipt: &'a HumanConfirmationReceipt,
+}
+
 /// In-memory approval registry. Records are lost when the process exits.
 ///
 /// Persistence and authenticated user identity are deliberately separate future concerns.
@@ -269,12 +280,9 @@ impl PlanApprovalService {
         approval_id: impl Into<String>,
         approved_at_unix_ms: u64,
         expires_at_unix_ms: u64,
-        operator: &LocalOperator,
-        session_id: &SessionId,
-        principal: &AuthenticatedPrincipal,
-        challenge: &HumanConfirmationChallenge,
-        receipt: &HumanConfirmationReceipt,
+        trust: ApprovalTrustContext<'_>,
     ) -> Result<PlanApprovalRecord, ApprovalError> {
+        let ApprovalTrustContext { operator, session_id, principal, challenge, receipt } = trust;
         if principal.local_operator_id() != operator.id() {
             return Err(ApprovalError::PrincipalMismatch);
         }
@@ -338,12 +346,9 @@ impl PlanApprovalService {
         plan: &CleanupPlan,
         selected_device: &DeviceId,
         now_unix_ms: u64,
-        operator: &LocalOperator,
-        session_id: &SessionId,
-        principal: &AuthenticatedPrincipal,
-        challenge: &HumanConfirmationChallenge,
-        receipt: &HumanConfirmationReceipt,
+        trust: ApprovalTrustContext<'_>,
     ) -> Result<PlanApprovalRecord, ApprovalError> {
+        let ApprovalTrustContext { operator, session_id, principal, challenge, receipt } = trust;
         if principal.local_operator_id() != operator.id() {
             return Err(ApprovalError::PrincipalMismatch);
         }
