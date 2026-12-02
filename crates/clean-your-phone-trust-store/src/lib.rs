@@ -881,14 +881,8 @@ impl SqliteTrustStore {
         if !valid_sha256(expected_binding_sha256) || expected_sequence == 0 {
             return Err(TrustStoreError::InvalidRepositoryCache);
         }
-        let cached = self.load_cached_repository_response(
-            origin,
-            path,
-            expected_etag,
-            now_unix,
-        )?;
-        if cached.binding_sha256 != expected_binding_sha256
-            || cached.sequence != expected_sequence
+        let cached = self.load_cached_repository_response(origin, path, expected_etag, now_unix)?;
+        if cached.binding_sha256 != expected_binding_sha256 || cached.sequence != expected_sequence
         {
             return Err(TrustStoreError::InvalidCachedRepositoryResponse);
         }
