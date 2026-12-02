@@ -44,8 +44,12 @@ jobs:
           workspaces: "."
 
       # Run static analysis before the more expensive workspace test suite.
+      # Keep independent validation stages running so one failure does not hide others.
+      # The job remains failed if any validation step fails.
       - name: Run strict Clippy
+        if: always()
         run: cargo +1.100.0 clippy --workspace --all-targets -- -D warnings
 
       - name: Run workspace tests
+        if: always()
         run: cargo +1.100.0 test --workspace --all-targets
