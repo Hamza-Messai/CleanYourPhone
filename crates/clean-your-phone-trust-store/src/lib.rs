@@ -10,6 +10,7 @@ use clean_your_phone_knowledge::{
     verify_signed_pack,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use serde::Serialize;
 use std::{path::Path, sync::Mutex};
 use thiserror::Error;
 
@@ -82,14 +83,14 @@ pub enum TrustStoreError {
     KnowledgeStoreCapacity,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct RevocationSnapshotStatus {
     pub sequence: u64,
     pub issued_at_unix: u64,
     pub expires_at_unix: u64,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct RepositoryIndexStatus {
     pub sequence: u64,
     pub issued_at_unix: u64,
