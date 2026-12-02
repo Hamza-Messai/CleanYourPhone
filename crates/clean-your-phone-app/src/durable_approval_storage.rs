@@ -583,7 +583,6 @@ mod tests {
     fn revoking_session_blocks_future_challenge_consumption() {
         let (store, operator, session) = fixture();
         store.store_approval_record(&approval(&session, &operator)).unwrap();
-        store.store_approval_record(&approval(&session, &operator)).unwrap();
         store.revoke_session(session.id(), operator.id(), 250).unwrap();
         assert_eq!(
             store.load_approval_snapshot("approval-1").unwrap().state,
