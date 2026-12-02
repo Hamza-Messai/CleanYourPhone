@@ -456,12 +456,33 @@ pub fn plan_digest(plan: &CleanupPlan) -> Result<String, ApprovalError> {
 mod tests {
     use super::*;
     use crate::analysis::{CleanupPlanItem, PlanPrecondition, ProposedAction};
-    use crate::session::LocalSessionService;
     use clean_your_phone_core::{
         LocalOperator, LocalOperatorId, LocalOperatorSession, PolicyDecision, PolicyReason,
         RiskTier, SessionId,
     };
     use clean_your_phone_knowledge::{PackageClassification, PackageRisk};
+    use crate::trust::{AuthenticationChallenge, AuthenticationMethod};
+
+    fn authenticated_principal(
+        principal_id: &str,
+        operator_id: LocalOperatorId,
+    ) -> AuthenticatedPrincipal {
+        let challenge = AuthenticationChallenge::new(
+            format!("auth-{principal_id}"),
+            operator_id,
+            100,
+            1_000,
+        )
+        .expect("test authentication challenge is valid");
+        AuthenticatedPrincipal::verified(
+            principal_id.to_owned(),
+            &challenge,
+            AuthenticationMethod::Passkey,
+            150,
+            900,
+        )
+        .expect("test principal is bound to its challenge")
+    }
 
     fn session_context() -> (LocalOperator, SessionId, LocalOperatorSession) {
         let operator =
@@ -879,21 +900,11 @@ mod tests {
     }
     #[test]
     fn trusted_confirmation_is_required_and_single_use_for_approval() {
-        use crate::trust::{
-            AuthenticatedPrincipal, AuthenticationMethod, HumanConfirmationChallenge,
-            HumanConfirmationReceipt,
-        };
+        use crate::trust::{HumanConfirmationChallenge, HumanConfirmationReceipt};
         let service = PlanApprovalService::default();
         let plan = plan();
         let (operator, session_id) = ensure_session(&service, 200);
-        let principal = AuthenticatedPrincipal::verified(
-            "principal-1".to_owned(),
-            operator.id().clone(),
-            AuthenticationMethod::Passkey,
-            150,
-            900,
-        )
-        .unwrap();
+        let principal = authenticated_principal("principal-1", operator.id().clone());
         let digest = plan_digest(&plan).unwrap();
         let challenge = HumanConfirmationChallenge::new(
             "confirmation-1",
@@ -963,22 +974,12 @@ mod tests {
 
     #[test]
     fn trusted_confirmation_rejects_principal_operator_mismatch() {
-        use crate::trust::{
-            AuthenticatedPrincipal, AuthenticationMethod, HumanConfirmationChallenge,
-            HumanConfirmationReceipt,
-        };
+        use crate::trust::{HumanConfirmationChallenge, HumanConfirmationReceipt};
         let service = PlanApprovalService::default();
         let plan = plan();
         let (operator, session_id) = ensure_session(&service, 200);
         let other_id = LocalOperatorId::new("operator-other").unwrap();
-        let principal = AuthenticatedPrincipal::verified(
-            "principal-other".to_owned(),
-            other_id,
-            AuthenticationMethod::Passkey,
-            150,
-            900,
-        )
-        .unwrap();
+        let principal = authenticated_principal("principal-other", other_id);
         let challenge = HumanConfirmationChallenge::new(
             "confirmation-other",
             &principal,
@@ -1007,21 +1008,11 @@ mod tests {
 
     #[test]
     fn confirmation_expiry_caps_approval_expiry_without_consuming_failed_challenge() {
-        use crate::trust::{
-            AuthenticatedPrincipal, AuthenticationMethod, HumanConfirmationChallenge,
-            HumanConfirmationReceipt,
-        };
+        use crate::trust::{HumanConfirmationChallenge, HumanConfirmationReceipt};
         let service = PlanApprovalService::default();
         let plan = plan();
         let (operator, session_id) = ensure_session(&service, 200);
-        let principal = AuthenticatedPrincipal::verified(
-            "principal-expiry".to_owned(),
-            operator.id().clone(),
-            AuthenticationMethod::Passkey,
-            150,
-            900,
-        )
-        .unwrap();
+        let principal = authenticated_principal("principal-expiry", operator.id().clone());
         let challenge = HumanConfirmationChallenge::new(
             "confirmation-expiry",
             &principal,
@@ -1067,22 +1058,12 @@ mod tests {
 
     #[test]
     fn confirmation_single_use_is_shared_across_cloned_services() {
-        use crate::trust::{
-            AuthenticatedPrincipal, AuthenticationMethod, HumanConfirmationChallenge,
-            HumanConfirmationReceipt,
-        };
+        use crate::trust::{HumanConfirmationChallenge, HumanConfirmationReceipt};
         let service = PlanApprovalService::default();
         let clone = service.clone();
         let plan = plan();
         let (operator, session_id) = ensure_session(&service, 200);
-        let principal = AuthenticatedPrincipal::verified(
-            "principal-clone".to_owned(),
-            operator.id().clone(),
-            AuthenticationMethod::Passkey,
-            150,
-            900,
-        )
-        .unwrap();
+        let principal = authenticated_principal("principal-clone", operator.id().clone());
         let challenge = HumanConfirmationChallenge::new(
             "confirmation-clone",
             &principal,
