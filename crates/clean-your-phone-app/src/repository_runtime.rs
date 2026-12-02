@@ -53,7 +53,10 @@ pub async fn refresh_production_repository(
     let client = KnowledgeRepositoryClient::new(&config.repository_base_url)?;
     let store = Arc::new(SqliteTrustStore::open_production(&trust_database_path)?);
     // SQLite creates the file during open; apply owner-only mode before any network work.
-    prepare_trust_database_path(&trust_database_path)?;
+    prepare_trust_database_path(
+        &trust_database_path,
+        config.restrict_parent_permissions,
+    )?;
     let service = SignedKnowledgeService::new(store);
     let report = refresh_due(
         &client,
