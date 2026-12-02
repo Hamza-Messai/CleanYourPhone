@@ -132,9 +132,9 @@ pub fn parse_badging(input: &str) -> Result<ApkMetadata, ApkParseError> {
                         line.split_once(':').and_then(|(_, value)| {
                             let value = value.trim_start();
                             value
-                        .starts_with('\'')
-                        .then(|| parse_single_quoted(value))
-                        .flatten()
+                                .starts_with('\'')
+                                .then(|| parse_single_quoted(value))
+                                .flatten()
                         })
                     } else {
                         None
