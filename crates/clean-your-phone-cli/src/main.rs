@@ -4,11 +4,10 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use clean_your_phone_adb::AdbClient;
 use clean_your_phone_apk::{
-    AaptClient, AaptComponentClient, ApkComponentInventory, ApkFeature,
-    ApkInputAnalysis, ApkInputInventory, ApkMetadata, ApkSdkAnalysis, ApkSetAnalysis,
-    ApkSetInventory, ApkSignatureReport, ApkSignerClient, TrackerAnalysis, analyze_apk_input,
-    analyze_apk_set, analyze_sdk_compatibility, analyze_trackers, inspect_apk_input,
-    inspect_apk_set,
+    AaptClient, AaptComponentClient, ApkComponentInventory, ApkFeature, ApkInputAnalysis,
+    ApkInputInventory, ApkMetadata, ApkSdkAnalysis, ApkSetAnalysis, ApkSetInventory,
+    ApkSignatureReport, ApkSignerClient, TrackerAnalysis, analyze_apk_input, analyze_apk_set,
+    analyze_sdk_compatibility, analyze_trackers, inspect_apk_input, inspect_apk_set,
 };
 use clean_your_phone_app::{
     InspectionService,
