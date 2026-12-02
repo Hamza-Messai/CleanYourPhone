@@ -95,7 +95,10 @@ pub fn parse_badging(input: &str) -> Result<ApkMetadata, ApkParseError> {
             let name = parse_quoted_fields(line).get("name").cloned().or_else(|| {
                 line.split_once(':').and_then(|(_, value)| {
                     let value = value.trim_start();
-                    value.starts_with('\'').then(|| parse_single_quoted(value)).flatten()
+                    value
+                        .starts_with('\'')
+                        .then(|| parse_single_quoted(value))
+                        .flatten()
                 })
             });
             if let Some(name) = name
@@ -128,7 +131,10 @@ pub fn parse_badging(input: &str) -> Result<ApkMetadata, ApkParseError> {
                     {
                         line.split_once(':').and_then(|(_, value)| {
                             let value = value.trim_start();
-                            value.starts_with('\'').then(|| parse_single_quoted(value)).flatten()
+                            value
+                        .starts_with('\'')
+                        .then(|| parse_single_quoted(value))
+                        .flatten()
                         })
                     } else {
                         None
