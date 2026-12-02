@@ -460,8 +460,8 @@ mod tests {
         LocalOperator, LocalOperatorId, LocalOperatorSession, PolicyDecision, PolicyReason,
         RiskTier, SessionId,
     };
-    use clean_your_phone_knowledge::{PackageClassification, PackageRisk};
     use crate::trust::{AuthenticationChallenge, AuthenticationMethod};
+    use clean_your_phone_knowledge::{PackageClassification, PackageRisk};
 
     fn authenticated_principal(
         principal_id: &str,
