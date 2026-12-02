@@ -514,12 +514,12 @@ mod tests {
 pub mod analysis;
 pub mod approval;
 pub mod approval_flow;
+pub mod durable_approval_storage;
 pub mod host_trust;
 pub mod pre_execution_guard;
 pub mod preflight;
 pub mod privacy;
 pub mod repository_client;
-pub mod durable_approval_storage;
 pub mod session;
 pub mod signed_knowledge;
 pub mod trust;
