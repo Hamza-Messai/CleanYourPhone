@@ -31,6 +31,8 @@ pub enum DurableApprovalStoreError {
     Unavailable,
     #[error("database schema is newer than this application supports")]
     UnsupportedSchema,
+    #[error("storage limits must be greater than zero")]
+    InvalidCapacity,
     #[error("session is invalid, expired, revoked, or does not match its operator")]
     InvalidSession,
     #[error("session identifier already exists")]
@@ -94,7 +96,7 @@ impl SqliteDurableApprovalStore {
         max_approvals: usize,
     ) -> Result<Self, DurableApprovalStoreError> {
         if max_sessions == 0 || max_approvals == 0 {
-            return Err(DurableApprovalStoreError::UnsupportedSchema);
+            return Err(DurableApprovalStoreError::InvalidCapacity);
         }
         Self::from_connection(Connection::open(path)?, max_sessions, max_approvals)
     }
@@ -208,9 +210,11 @@ impl SqliteDurableApprovalStore {
         record: &PlanApprovalRecord,
     ) -> Result<(), DurableApprovalStoreError> {
         if record.status != ApprovalStatus::Approved
-            || record.approval_id.is_empty()
+            || !valid_identifier(&record.approval_id)
             || record.plan_digest_sha256.len() != 64
             || !record.plan_digest_sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+            || record.approved_item_count == 0
+            || record.confirmation_challenge_id.as_deref().is_none_or(|id| !valid_identifier(id))
             || record.expires_at_unix_ms <= record.approved_at_unix_ms
         {
             return Err(DurableApprovalStoreError::InvalidApproval);
@@ -414,6 +418,12 @@ fn initialize_schema(connection: &Connection) -> Result<(), DurableApprovalStore
         tx.commit()?;
     }
     Ok(())
+}
+
+fn valid_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
 fn to_i64(value: u64) -> Result<i64, DurableApprovalStoreError> {
