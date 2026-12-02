@@ -13,6 +13,19 @@ Rust 1.100.0 is pinned so rustfmt behavior is reproducible across local and host
 `.gitattributes` enforces LF line endings for Rust source and project text files, including
 on Windows checkouts.
 
+## Local Git hooks
+
+Install [Lefthook](https://github.com/evilmartians/lefthook) using your preferred package manager,
+then enable the repository hooks once:
+
+```powershell
+lefthook install
+```
+
+The committed `lefthook.yml` runs formatting and staged-diff checks before commits, then runs
+workspace tests and strict Clippy before pushes. To invoke either hook manually, use
+`lefthook run pre-commit` or `lefthook run pre-push`.
+
 The local validation sequence remains broader and should additionally include:
 
 ```powershell
