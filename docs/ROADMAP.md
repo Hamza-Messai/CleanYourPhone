@@ -69,6 +69,10 @@ Each phase must produce testable deliverables. No phase silently expands the app
 
 Gate B remains incomplete. The CLI/MCP paths remain unable to mint identity or confirmation evidence. See [Host Trust Integration](HOST_TRUST_INTEGRATION.md).
 
+### Owner-approved sequencing adjustment (2026-12-02)
+
+The owner approved deferring PR #82 (native host authentication) until the independent foundations are completed. PR #83 depends on #82 and is deferred with it. While Gate B remains incomplete, PRs #84–#86 may proceed only as isolated foundations: durable storage must not accept caller-minted trust, OS-key protection must not activate approvals, and package revalidation must remain observational. PR #89 knowledge authoring and read-only portions of #90 are independent and may proceed. No trusted approval or mutation path may be wired or enabled. Complete #82 and #83 before any executor work (#87/#88) and before release readiness (#91).
+
 ## Phase 4 — Safe Execution and Recovery (active)
 - [x] Process-local approval records bound to immutable plan digests and device identity, with expiry, invalidation, validation, and bounded capacity.
 - [x] Validated local operator/session context and bounded process-local session lifecycle.

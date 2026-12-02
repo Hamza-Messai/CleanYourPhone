@@ -377,3 +377,9 @@ Do not merge a later-stage PR merely because it compiles. Each gate requires its
 - [x] Define and implement continuity-preserving root rotation with an ordered signed statement log and production-open lineage replay.
 - [x] Distribute continuity-preserving signed root-rotation statements through the bounded HTTPS repository client.
 - [x] Adopt a manual lost-root policy: preserve old trust state and recover only through a separately reviewed application release with a newly pinned root; no unsigned reset or remote replacement. Automated recovery and a separately authenticated root-bundle channel remain unimplemented.
+
+## Offline knowledge authoring tool boundary (PR #89 slice)
+
+The local `knowledge-pack validate` and `knowledge-pack digest` commands are data-processing utilities only. They read a user-selected UTF-8 JSON file with a 16 MiB bound, validate against the existing schema, and compute SHA-256 over exact bytes. Validation output is explicitly `schema_valid_untrusted`.
+
+These commands do not verify signatures, refresh revocation state, register sources, create reviewer decisions, activate packs, or grant any cleanup eligibility. They do not invoke ADB or execute content. The broader authoring batch remains incomplete until deterministic build/export, protected offline signing, source/review integration, and evidence/contributor workflows are implemented and independently reviewed.
