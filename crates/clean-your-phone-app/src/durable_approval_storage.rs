@@ -55,6 +55,18 @@ pub enum DurableApprovalStoreError {
     InvalidChallengeId,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StoredSessionSnapshot {
+    pub session_id: String,
+    pub operator_id: String,
+    pub issued_at_unix_ms: u64,
+    pub expires_at_unix_ms: u64,
+    pub revoked_at_unix_ms: Option<u64>,
+    /// Opaque serialized context; it does not contain authentication credentials.
+    pub operator_json: String,
+    pub session_json: String,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StoredApprovalState {
@@ -168,6 +180,30 @@ impl SqliteDurableApprovalStore {
             }
             Err(error) => Err(error.into()),
         }
+    }
+
+    /// Reads persisted session context without treating it as authenticated identity.
+    pub fn load_session_snapshot(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<StoredSessionSnapshot, DurableApprovalStoreError> {
+        let connection = self.connection.lock().map_err(|_| DurableApprovalStoreError::Unavailable)?;
+        connection.query_row(
+            "SELECT session_id, operator_id, issued_at_ms, expires_at_ms, revoked_at_ms, operator_json, session_json
+             FROM sessions WHERE session_id = ?1",
+            [session_id.as_str()],
+            |row| {
+                Ok(StoredSessionSnapshot {
+                    session_id: row.get(0)?,
+                    operator_id: row.get(1)?,
+                    issued_at_unix_ms: from_i64(row.get(2)?),
+                    expires_at_unix_ms: from_i64(row.get(3)?),
+                    revoked_at_unix_ms: row.get::<_, Option<i64>>(4)?.map(from_i64),
+                    operator_json: row.get(5)?,
+                    session_json: row.get(6)?,
+                })
+            },
+        ).map_err(Into::into)
     }
 
     /// Revokes a stored session transactionally. Revoked rows are retained permanently in this
@@ -466,6 +502,29 @@ mod tests {
             confirmed_at_unix_ms: Some(200),
             status: ApprovalStatus::Approved,
         }
+    }
+
+    #[test]
+    fn session_context_can_be_loaded_after_reopening_the_database() {
+        let path = std::env::temp_dir().join(format!(
+            "clean-your-phone-approval-store-{}.sqlite",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        {
+            let store = SqliteDurableApprovalStore::open(&path).unwrap();
+            let operator = LocalOperator::new(LocalOperatorId::new("operator-1").unwrap(), "Local operator").unwrap();
+            let session = LocalOperatorSession::new(SessionId::new("session-persist").unwrap(), operator.id().clone(), 100, 1_000).unwrap();
+            store.store_session(&operator, &session, 200).unwrap();
+        }
+        {
+            let store = SqliteDurableApprovalStore::open(&path).unwrap();
+            let snapshot = store.load_session_snapshot(&SessionId::new("session-persist").unwrap()).unwrap();
+            assert_eq!(snapshot.operator_id, "operator-1");
+            assert_eq!(snapshot.issued_at_unix_ms, 100);
+            assert!(snapshot.session_json.contains("session-persist"));
+        }
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]
