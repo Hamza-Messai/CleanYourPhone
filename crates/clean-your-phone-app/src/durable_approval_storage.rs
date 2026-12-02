@@ -554,10 +554,41 @@ mod tests {
     }
 
     #[test]
+    fn consumed_challenge_survives_database_reopen() {
+        let path = std::env::temp_dir().join(format!(
+            "clean-your-phone-challenge-store-{}.sqlite",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        {
+            let store = SqliteDurableApprovalStore::open(&path).unwrap();
+            let operator = LocalOperator::new(LocalOperatorId::new("operator-1").unwrap(), "Local operator").unwrap();
+            let session = LocalOperatorSession::new(SessionId::new("session-durable").unwrap(), operator.id().clone(), 100, 1_000).unwrap();
+            store.store_session(&operator, &session, 200).unwrap();
+            store.store_approval_record(&approval(&session, &operator)).unwrap();
+            store.consume_confirmation_challenge("challenge-1", "approval-1", 300).unwrap();
+        }
+        {
+            let store = SqliteDurableApprovalStore::open(&path).unwrap();
+            assert_eq!(store.consumed_challenge_count().unwrap(), 1);
+            assert!(matches!(
+                store.consume_confirmation_challenge("challenge-1", "approval-1", 301),
+                Err(DurableApprovalStoreError::ChallengeAlreadyConsumed)
+            ));
+        }
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
     fn revoking_session_blocks_future_challenge_consumption() {
         let (store, operator, session) = fixture();
         store.store_approval_record(&approval(&session, &operator)).unwrap();
+        store.store_approval_record(&approval(&session, &operator)).unwrap();
         store.revoke_session(session.id(), operator.id(), 250).unwrap();
+        assert_eq!(
+            store.load_approval_snapshot("approval-1").unwrap().state,
+            StoredApprovalState::Invalidated
+        );
         assert!(matches!(
             store.consume_confirmation_challenge("challenge-2", "approval-1", 300),
             Err(DurableApprovalStoreError::ApprovalUnavailable)
