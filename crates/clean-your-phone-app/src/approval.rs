@@ -456,24 +456,20 @@ pub fn plan_digest(plan: &CleanupPlan) -> Result<String, ApprovalError> {
 mod tests {
     use super::*;
     use crate::analysis::{CleanupPlanItem, PlanPrecondition, ProposedAction};
+    use crate::trust::{AuthenticationChallenge, AuthenticationMethod};
     use clean_your_phone_core::{
         LocalOperator, LocalOperatorId, LocalOperatorSession, PolicyDecision, PolicyReason,
         RiskTier, SessionId,
     };
-    use crate::trust::{AuthenticationChallenge, AuthenticationMethod};
     use clean_your_phone_knowledge::{PackageClassification, PackageRisk};
 
     fn authenticated_principal(
         principal_id: &str,
         operator_id: LocalOperatorId,
     ) -> AuthenticatedPrincipal {
-        let challenge = AuthenticationChallenge::new(
-            format!("auth-{principal_id}"),
-            operator_id,
-            100,
-            1_000,
-        )
-        .expect("test authentication challenge is valid");
+        let challenge =
+            AuthenticationChallenge::new(format!("auth-{principal_id}"), operator_id, 100, 1_000)
+                .expect("test authentication challenge is valid");
         AuthenticatedPrincipal::verified(
             principal_id.to_owned(),
             &challenge,
