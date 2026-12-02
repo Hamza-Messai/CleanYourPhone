@@ -2615,7 +2615,7 @@ mod tests {
 
     #[test]
     fn verifies_and_persists_source_sequence_atomically() {
-        use clean_your_phone_knowledge::{bundled_baseline, SignedPackManifest};
+        use clean_your_phone_knowledge::{SignedPackManifest, bundled_baseline};
         use ed25519_dalek::{Signer, SigningKey};
         use sha2::{Digest, Sha256};
 
