@@ -35,7 +35,7 @@ pub struct RefreshPlan {
     pub repository_index_due: bool,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct RefreshRunReport {
     /// Number of newly accepted root-key transitions; exact replays count as zero.
     pub root_rotations_applied: usize,
