@@ -924,11 +924,13 @@ mod tests {
                 "trusted-approval-1",
                 250,
                 500,
-                &operator,
-                &session_id,
-                &principal,
-                &challenge,
-                &receipt,
+                ApprovalTrustContext {
+                    operator: &operator,
+                    session_id: &session_id,
+                    principal: &principal,
+                    challenge: &challenge,
+                    receipt: &receipt,
+                },
             )
             .unwrap();
         assert_eq!(
@@ -963,11 +965,13 @@ mod tests {
                 "trusted-approval-2",
                 260,
                 500,
-                &operator,
-                &session_id,
-                &principal,
-                &challenge,
-                &receipt,
+                ApprovalTrustContext {
+                    operator: &operator,
+                    session_id: &session_id,
+                    principal: &principal,
+                    challenge: &challenge,
+                    receipt: &receipt,
+                },
             ),
             Err(ApprovalError::ConfirmationAlreadyUsed)
         );
@@ -997,11 +1001,13 @@ mod tests {
                 "trusted-approval-mismatch",
                 250,
                 500,
-                &operator,
-                &session_id,
-                &principal,
-                &challenge,
-                &receipt,
+                ApprovalTrustContext {
+                    operator: &operator,
+                    session_id: &session_id,
+                    principal: &principal,
+                    challenge: &challenge,
+                    receipt: &receipt,
+                },
             ),
             Err(ApprovalError::PrincipalMismatch)
         );
@@ -1031,11 +1037,13 @@ mod tests {
                 "approval-too-long",
                 250,
                 700,
-                &operator,
-                &session_id,
-                &principal,
-                &challenge,
-                &receipt,
+                ApprovalTrustContext {
+                    operator: &operator,
+                    session_id: &session_id,
+                    principal: &principal,
+                    challenge: &challenge,
+                    receipt: &receipt,
+                },
             ),
             Err(ApprovalError::InvalidExpiry)
         );
@@ -1082,11 +1090,13 @@ mod tests {
                 "approval-clone-first",
                 250,
                 500,
-                &operator,
-                &session_id,
-                &principal,
-                &challenge,
-                &receipt,
+                ApprovalTrustContext {
+                    operator: &operator,
+                    session_id: &session_id,
+                    principal: &principal,
+                    challenge: &challenge,
+                    receipt: &receipt,
+                },
             )
             .unwrap();
         assert_eq!(
@@ -1095,11 +1105,13 @@ mod tests {
                 "approval-clone-second",
                 260,
                 500,
-                &operator,
-                &session_id,
-                &principal,
-                &challenge,
-                &receipt,
+                ApprovalTrustContext {
+                    operator: &operator,
+                    session_id: &session_id,
+                    principal: &principal,
+                    challenge: &challenge,
+                    receipt: &receipt,
+                },
             ),
             Err(ApprovalError::ConfirmationAlreadyUsed)
         );
