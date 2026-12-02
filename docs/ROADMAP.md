@@ -61,9 +61,11 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Add the cross-platform GPUI Kit desktop shell and read-only exact-plan review surface (PR #76 merged; cross-platform visual, accessibility, and RTL validation remain outstanding).
 - [x] Commit the workspace `Cargo.lock` and apply workspace formatting (PR #77 merged; the post-format check still needs a fresh confirmation).
 - [x] Address the first reported trust-store/ADB build and Clippy findings (PR #78 merged).
-- [ ] Resolve the additional app, trust-store test, APK test, and strict-Clippy findings from the second Windows validation run (PR #79; local revalidation required).
-- [ ] Implement and test native host authentication adapters (planned PR #80).
-- [ ] Wire the trusted confirmation surface to the nonce-bound coordinator and complete Gate B acceptance evidence (planned PR #81).
+- [x] Merge PR #79 validation follow-up; subsequent local validation still exposed remaining blockers.
+- [x] Add Windows GitHub Actions for formatting, workspace tests, and strict Clippy (PR #80 merged; initial run exposed newline/rustfmt drift before compilation).
+- [ ] Repair Windows newline handling, pin Rust 1.100.0, fix remaining compile/test/Clippy findings, and pass CI/local validation (PR #81).
+- [ ] Implement and test native host authentication adapters (planned PR #82).
+- [ ] Wire the trusted confirmation surface to the nonce-bound coordinator and complete Gate B acceptance evidence (planned PR #83).
 
 Gate B remains incomplete. The CLI/MCP paths remain unable to mint identity or confirmation evidence. See [Host Trust Integration](HOST_TRUST_INTEGRATION.md).
 
@@ -114,7 +116,7 @@ Gate B remains incomplete. The CLI/MCP paths remain unable to mint identity or c
 
 - Unit, integration, property, and contract tests.
 - Android emulator and real-device coverage.
-- Windows, Linux, and macOS CI.
+- Windows CI is enabled for the workspace; Linux and macOS CI expansion remains planned.
 - Clippy, formatting, dependency checks, secret scanning, static analysis, and release integrity.
 - Signed releases and verifiable checksums.
 - English, Arabic RTL, and French localization tests.
