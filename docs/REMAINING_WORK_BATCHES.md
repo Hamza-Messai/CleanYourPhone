@@ -31,6 +31,24 @@ The project is **not authorized or ready to mutate Android devices**. Production
 
 Batch scopes may be split if implementation size or security review warrants it. They may be combined only when dependency boundaries and acceptance criteria remain independently reviewable.
 
+## Owner-approved execution order adjustment (2026-12-02)
+
+The owner approved deferring native host authentication (#82) until independent foundations are completed. Trusted confirmation (#83) depends on #82 and is deferred with it. The safe interim order is:
+
+1. #84 durable session/approval/challenge storage as an isolated storage foundation; no production approval wiring or caller-minted trust.
+2. #85 OS key protection, database integrity, audit and backup foundation after #84; key-store failure remains fail-closed.
+3. #86 live package identity observation/revalidation, using fake backend and fixtures only.
+4. #89 knowledge authoring/community tooling, independent of Gate B.
+5. Read-only portions of #90 GUI workflows; trusted confirmation and operation history that depend on Gate B remain deferred.
+6. Return to #82, then #83, and complete Gate B acceptance.
+7. Only then proceed with #87/#88 execution and recovery; #91 remains last.
+
+This reordering does not waive any gate. #84–#86 must not mint identity or human consent, #89 data cannot execute or override policy, and no mutation path may be enabled before Gates A–D pass review.
+
+### #89 split
+
+The initial #89 PR implements the offline schema validator and exact-byte digest CLI plus the contributor authoring boundary. It is a reviewable first slice, not completion of #89. Protected signing, deterministic build/export, source/review workflow integration, OEM/ROM evidence expansion and contributor automation remain follow-up work.
+
 **Batch 1 split note:** PRs #59–#68 implement pinned production root provisioning, durable repository metadata/cache binding, root rotation and lineage, bounded HTTPS refresh, retry/backoff, ordered metadata refresh, and explicit CLI/MCP refresh entrypoints. PR #69 completes this batch with a per-user default trust database location, restrictive Unix directory/file permissions and symlink rejection, an explicit root-loss recovery policy, and opt-in fail-closed MCP startup refresh. The HTTPS rotation endpoint remains continuity-preserving only; lost-root recovery requires a separately reviewed application release with a newly pinned root. Windows uses the user's APPDATA directory and inherited ACLs; this code does not verify or rewrite Windows ACLs. OS key-store integration, authenticated backup, tamper-evident audit, and approval/session storage remain later Batch 7 work. PR #69 is merged. PR #70 is merged and implements Batch 2 lifecycle APIs; the CLI/MCP user workflow remains intentionally unavailable until a trusted review surface is designed. Batch 3 is split: PR #71 (merged) hardens nonce-bound evidence; PR #73 (merged) adds the exact-plan confirmation view and explicit cancellation contract. PR #74 (merged) introduces compile-time host identification and safe default providers that reject trust operations until native implementations exist. PR #75 documents the Windows/macOS/Linux integration requirements. PR #76 (merged) adds the GPUI desktop shell and read-only exact-plan review UI. PR #77 adds workspace formatting and the committed Cargo.lock; PR #78 addresses compile and Clippy findings from the first local validation run. PR #79 is merged but did not result in a passing local validation run. PR #80 adds the Windows CI workflow; PR #81 repairs its findings and the latest local report. The remaining security work is PR #82 native authentication and PR #83 trusted confirmation integration/Gate B wiring. None of these planning steps marks Gate B complete until host-specific acceptance evidence passes. PR #72 was closed without merge and did not change main; it was a duplicate knowledge-lifecycle attempt, already implemented by merged PR #70. Gate B remains incomplete.
 
 ## Validation prerequisite after PR #80
