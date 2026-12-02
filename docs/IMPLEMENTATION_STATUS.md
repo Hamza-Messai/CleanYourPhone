@@ -1,6 +1,13 @@
 # Implementation Status
 
-Updated: 2026-12-02 (PRs #70, #71, #73–#80 merged; PR #81 is the current workspace-validation repair)
+Updated: 2026-12-02 (PRs #70, #71, #73–#81 merged; PR #89 authoring CLI slice is under review)
+
+### Offline knowledge pack authoring (PR #89 slice)
+- Added the `knowledge-pack` host-only CLI with `validate` and `digest` commands.
+- Validation uses the existing schema parser, rejects inputs above 16 MiB, and reports `schema_valid_untrusted`; it does not verify signatures, query revocations, register sources, record review, or activate packs.
+- Digest reports SHA-256 over exact input bytes without rewriting the file.
+- Added tests for the bundled baseline, size rejection, and deterministic digest. These tests have not been run in this environment; the PR CI result is the validation gate.
+- Remaining #89 work: deterministic build/export, protected offline signing, source/review workflow integration, OEM/ROM evidence expansion, and contributor automation.
 
 ### Repository refresh host integration (Gate A partial)
 - The shared application crate exposes a production refresh entrypoint using the pinned root and SQLite trust state. The default database path is per-user and platform-specific; the app-managed Unix trust directory/file are restricted to 0700/0600 and symlink database targets/direct parent directories are rejected. Custom Unix database files are mode 0600 without changing their parent directory. Windows uses APPDATA and inherited ACLs without verification.
