@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use clean_your_phone_adb::AdbClient;
 use clean_your_phone_apk::{
-    AaptClient, ApkComponent, AaptComponentClient, ApkComponentInventory, ApkFeature,
+    AaptClient, AaptComponentClient, ApkComponent, ApkComponentInventory, ApkFeature,
     ApkInputAnalysis, ApkInputInventory, ApkMetadata, ApkSdkAnalysis, ApkSetAnalysis,
     ApkSetInventory, ApkSignatureReport, ApkSignerClient, TrackerAnalysis, analyze_apk_input,
     analyze_apk_set, analyze_sdk_compatibility, analyze_trackers, inspect_apk_input,
