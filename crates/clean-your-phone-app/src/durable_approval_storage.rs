@@ -481,6 +481,10 @@ mod tests {
     fn challenge_consumption_is_atomic_and_replay_is_rejected() {
         let (store, operator, session) = fixture();
         store.store_approval_record(&approval(&session, &operator)).unwrap();
+        assert!(matches!(
+            store.consume_confirmation_challenge("wrong-challenge", "approval-1", 299),
+            Err(DurableApprovalStoreError::ApprovalUnavailable)
+        ));
         store.consume_confirmation_challenge("challenge-1", "approval-1", 300).unwrap();
         assert_eq!(store.consumed_challenge_count().unwrap(), 1);
         assert!(matches!(
@@ -521,6 +525,28 @@ mod tests {
             store.store_approval_record(&approval(&session, &operator)),
             Err(DurableApprovalStoreError::DuplicateApproval)
         ));
+    }
+
+    #[test]
+    fn configured_capacity_rejects_new_rows_without_eviction() {
+        let store = SqliteDurableApprovalStore::open_with_limits(":memory:", 1, 1).unwrap();
+        let operator = LocalOperator::new(LocalOperatorId::new("operator-1").unwrap(), "Local operator").unwrap();
+        let session = LocalOperatorSession::new(SessionId::new("session-1").unwrap(), operator.id().clone(), 100, 1_000).unwrap();
+        store.store_session(&operator, &session, 200).unwrap();
+        let second_session = LocalOperatorSession::new(SessionId::new("session-2").unwrap(), operator.id().clone(), 100, 1_000).unwrap();
+        assert!(matches!(
+            store.store_session(&operator, &second_session, 200),
+            Err(DurableApprovalStoreError::SessionStoreFull)
+        ));
+        store.store_approval_record(&approval(&session, &operator)).unwrap();
+        let mut second_approval = approval(&session, &operator);
+        second_approval.approval_id = "approval-2".into();
+        second_approval.confirmation_challenge_id = Some("challenge-2".into());
+        assert!(matches!(
+            store.store_approval_record(&second_approval),
+            Err(DurableApprovalStoreError::ApprovalStoreFull)
+        ));
+        assert_eq!(store.load_approval_snapshot("approval-1").unwrap().state, StoredApprovalState::Unverified);
     }
 
     #[test]
