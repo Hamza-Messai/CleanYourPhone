@@ -282,7 +282,13 @@ impl PlanApprovalService {
         expires_at_unix_ms: u64,
         trust: ApprovalTrustContext<'_>,
     ) -> Result<PlanApprovalRecord, ApprovalError> {
-        let ApprovalTrustContext { operator, session_id, principal, challenge, receipt } = trust;
+        let ApprovalTrustContext {
+            operator,
+            session_id,
+            principal,
+            challenge,
+            receipt,
+        } = trust;
         if principal.local_operator_id() != operator.id() {
             return Err(ApprovalError::PrincipalMismatch);
         }
@@ -348,7 +354,13 @@ impl PlanApprovalService {
         now_unix_ms: u64,
         trust: ApprovalTrustContext<'_>,
     ) -> Result<PlanApprovalRecord, ApprovalError> {
-        let ApprovalTrustContext { operator, session_id, principal, challenge, receipt } = trust;
+        let ApprovalTrustContext {
+            operator,
+            session_id,
+            principal,
+            challenge,
+            receipt,
+        } = trust;
         if principal.local_operator_id() != operator.id() {
             return Err(ApprovalError::PrincipalMismatch);
         }
