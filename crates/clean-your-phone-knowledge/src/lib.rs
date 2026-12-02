@@ -89,9 +89,7 @@ impl KnowledgeSource {
         if let Some(homepage) = &self.homepage {
             let authority = homepage
                 .strip_prefix("https://")
-                .and_then(|rest| {
-                    rest.split(['/', '?', '#']).next()
-                })
+                .and_then(|rest| rest.split(['/', '?', '#']).next())
                 .unwrap_or_default();
             if homepage.len() > 2048
                 || authority.is_empty()
