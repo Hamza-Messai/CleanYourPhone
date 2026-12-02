@@ -9,7 +9,9 @@ use thiserror::Error;
 
 use crate::{
     analysis::CleanupPlan,
-    approval::{ApprovalError, ApprovalTrustContext, PlanApprovalRecord, PlanApprovalService, plan_digest},
+    approval::{
+        ApprovalError, ApprovalTrustContext, PlanApprovalRecord, PlanApprovalService, plan_digest,
+    },
     trust::{
         AuthenticatedPrincipal, AuthenticationChallenge, HumanConfirmationChallenge,
         HumanConfirmationDecision, HumanConfirmationProvider, HumanConfirmationReceipt,
