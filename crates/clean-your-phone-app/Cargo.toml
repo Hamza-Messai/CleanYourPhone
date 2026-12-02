@@ -13,7 +13,8 @@ clean-your-phone-knowledge = { path = "../clean-your-phone-knowledge" }
 clean-your-phone-trust-store = { path = "../clean-your-phone-trust-store" }
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "0.10"\nrusqlite = { version = "0.32", features = ["bundled"] }
+sha2 = "0.10"
+rusqlite = { version = "0.32", features = ["bundled"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 tokio.workspace = true
 thiserror.workspace = true
