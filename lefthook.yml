@@ -8,7 +8,6 @@ pre-commit:
       run: git diff --cached --check
 
 pre-push:
-  parallel: true
   commands:
     workspace-tests:
       run: cargo test --workspace --all-targets
