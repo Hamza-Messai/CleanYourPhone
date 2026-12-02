@@ -95,13 +95,14 @@ pub fn prepare_trust_database_path(
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error.into()),
         }
-        if let Ok(file_metadata) = fs::symlink_metadata(path)
-            && (file_metadata.file_type().is_symlink() || !file_metadata.is_file())
-        {
-            return Err(TrustStorageError::UnsafeDirectory(path.to_path_buf()));
-        }
-        if fs::symlink_metadata(path).is_ok() {
-            fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+        match fs::symlink_metadata(path) {
+            Ok(file_metadata)
+                if file_metadata.file_type().is_symlink() || !file_metadata.is_file() =>
+            {
+                return Err(TrustStorageError::UnsafeDirectory(path.to_path_buf()));
+            }
+            Ok(_) => fs::set_permissions(path, fs::Permissions::from_mode(0o600))?,
+            Err(_) => {}
         }
     }
 
