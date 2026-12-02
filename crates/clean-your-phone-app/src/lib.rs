@@ -519,7 +519,7 @@ pub mod pre_execution_guard;
 pub mod preflight;
 pub mod privacy;
 pub mod repository_client;
-pub mod session;
+pub mod durable_approval_storage;\npub mod session;
 pub mod signed_knowledge;
 pub mod trust;
 
