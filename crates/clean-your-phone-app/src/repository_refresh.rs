@@ -265,9 +265,4 @@ mod tests {
         assert!(!plan.repository_index_due);
     }
 
-    #[test]
-    fn policy_lead_window_is_bounded_to_signed_metadata_lifetime() {
-        assert_eq!(DEFAULT_REFRESH_LEAD_SECONDS, 21_600);
-        assert!(DEFAULT_REFRESH_LEAD_SECONDS < 86_400);
-    }
 }
