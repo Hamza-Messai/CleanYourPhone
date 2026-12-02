@@ -98,7 +98,7 @@ fn read_bounded(path: &Path) -> io::Result<Vec<u8>> {
     read_bounded_reader(file)
 }
 
-fn read_bounded_reader(mut reader: impl Read) -> io::Result<Vec<u8>> {
+fn read_bounded_reader(reader: impl Read) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     reader.take(MAX_PACK_BYTES + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_PACK_BYTES {
