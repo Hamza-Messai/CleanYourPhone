@@ -330,6 +330,7 @@ mod tests {
             out.extend_from_slice(&[0; 4]);
             out.extend_from_slice(&0_u32.to_le_bytes());
             out.extend_from_slice(&0_u32.to_le_bytes());
+            out.extend_from_slice(&0_u32.to_le_bytes());
             out.extend_from_slice(&(n.len() as u16).to_le_bytes());
             out.extend_from_slice(&0_u16.to_le_bytes());
             out.extend_from_slice(n);
