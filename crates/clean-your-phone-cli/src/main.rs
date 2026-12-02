@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use clean_your_phone_adb::AdbClient;
 use clean_your_phone_apk::{
-    AaptClient, AaptComponent, AaptComponentClient, ApkComponentInventory, ApkFeature,
+    AaptClient, ApkComponent, AaptComponentClient, ApkComponentInventory, ApkFeature,
     ApkInputAnalysis, ApkInputInventory, ApkMetadata, ApkSdkAnalysis, ApkSetAnalysis,
     ApkSetInventory, ApkSignatureReport, ApkSignerClient, TrackerAnalysis, analyze_apk_input,
     analyze_apk_set, analyze_sdk_compatibility, analyze_trackers, inspect_apk_input,
@@ -1919,7 +1919,7 @@ mod tests {
             tracker_analysis: analyze_trackers(&metadata, &components),
             permission_findings: assess_apk_manifest_permissions(&metadata),
             metadata,
-            scope: vec!["Local-only report".to_owned()],
+            scope: vec!["Local-only report"],
         };
 
         let html = render_apk_audit_html(&report);
@@ -1984,6 +1984,7 @@ mod tests {
     #[test]
     fn component_exposure_review_preserves_unknown_and_permission_inheritance() {
         let inventory = ApkComponentInventory {
+            application: Default::default(),
             components: vec![
                 ApkComponent {
                     kind: "activity".to_owned(),
