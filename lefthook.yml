@@ -1,0 +1,16 @@
+# Local validation hooks; GitHub Actions remains the authoritative merge gate.
+pre-commit:
+  parallel: true
+  commands:
+    rustfmt:
+      run: cargo fmt --all -- --check
+    staged-diff:
+      run: git diff --cached --check
+
+pre-push:
+  parallel: true
+  commands:
+    workspace-tests:
+      run: cargo test --workspace --all-targets
+    strict-clippy:
+      run: cargo clippy --workspace --all-targets -- -D warnings
