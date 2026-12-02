@@ -1,15 +1,19 @@
-# Local validation hooks; GitHub Actions remains the authoritative merge gate.
+# Local checks intentionally mirror the GitHub Actions validation order.
+# Install once with: lefthook install
+# Install Rust 1.100.0 with rustfmt and clippy before committing/pushing.
+
 pre-commit:
-  parallel: true
   commands:
     rustfmt:
-      run: cargo fmt --all -- --check
+      run: cargo +1.100.0 fmt --all -- --check
     staged-diff:
       run: git diff --cached --check
 
 pre-push:
   commands:
+    rustfmt:
+      run: cargo +1.100.0 fmt --all -- --check
     workspace-tests:
-      run: cargo test --workspace --all-targets
+      run: cargo +1.100.0 test --workspace --all-targets
     strict-clippy:
-      run: cargo clippy --workspace --all-targets -- -D warnings
+      run: cargo +1.100.0 clippy --workspace --all-targets -- -D warnings
