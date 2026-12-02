@@ -1107,9 +1107,9 @@ name = "clean-your-phone-trust-store"
 version = "0.1.0"
 dependencies = [
  "clean-your-phone-knowledge",
- "serde",
  "ed25519-dalek",
  "rusqlite",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
