@@ -130,3 +130,14 @@ The owner approved deferring PR #82 (native host authentication) until the indep
 The ordered remaining work is tracked in [REMAINING_WORK_BATCHES.md](REMAINING_WORK_BATCHES.md). That document is the detailed batch plan and dependency map. Do not begin a mutation-capable batch before its security prerequisites are accepted.
 
 Batch 0 documentation baseline and PRs #59–#68 establish the pinned production root, durable signed repository metadata/cache binding, root rotation and lineage, bounded HTTPS retrieval, retry/backoff, ordered refresh, and explicit CLI/MCP refresh entrypoints. PR #69 completes the remaining Batch 1 lifecycle scope with per-user default trust storage, restrictive Unix permissions, symlink checks, a documented root-loss recovery policy, and opt-in fail-closed MCP startup refresh. Startup refresh is disabled unless the operator sets CLEANYOURPHONE_REFRESH_ON_STARTUP=1; CLI refresh remains explicit. Windows storage relies on inherited APPDATA ACLs, which are not verified by this code. OS key-store integration, authenticated backup, tamper-evident audit, and durable approval/session storage remain in Batch 5. The HTTPS rotation endpoint does not recover a lost or compromised sole root; recovery requires a separately reviewed release with a newly pinned root. There is no background daemon or OS resume scheduler. PR #69 is merged. PR #70 is merged and implements the community knowledge review/activation lifecycle; host review UI remains a later trusted-surface integration. PR #71 (merged) hardens authentication/confirmation evidence with cryptographic nonces. PR #73 (merged) adds the immutable exact-plan confirmation presentation and explicit cancellation contract. PR #74 proposes host capability reporting and a fail-closed default provider, but neither PR #73 nor #74 implements production authentication or a trusted UI. Gate B still requires actual native host authentication plus a real trusted app-owned confirmation surface, window-close/cancellation handling, and unsupported-host fail-closed behavior. PR #72 was closed without merge and did not change main.
+
+
+### Durable approval storage foundation — PR #84
+
+- [x] Add an isolated SQLite schema for session context, opaque approval records, invalidation state, and unique challenge consumption.
+- [x] Enforce configurable positive record limits and reject inserts without eviction.
+- [x] Revoke a session and invalidate its stored unverified approvals in one transaction.
+- [x] Keep stored approval snapshots explicitly unverified; do not wire the storage to production approval services.
+- [ ] Complete Gate C integrity/key protection, trusted service wiring, backup/restore, and crash-recovery acceptance in follow-up work.
+
+This is a reviewable storage slice, not Gate C completion and not permission to execute device operations.
