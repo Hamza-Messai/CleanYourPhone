@@ -72,3 +72,13 @@ Documentation is part of every implementation change. Before completing a PR, re
 Never mark an interface or design foundation as a completed production capability. State exactly which checks were run and which were not. Every PR must include a **Documentation sync** section listing updated Markdown files or explaining why no update is needed. See [docs/REMAINING_WORK_BATCHES.md](docs/REMAINING_WORK_BATCHES.md) for the ordered post-PR #57 batch plan.
 
 No CI/GitHub Actions and no real-device ADB operations are to be introduced without explicit owner approval.
+
+
+## Rust formatting discipline (mandatory for every Rust change)
+
+- Use the repository-pinned Rust toolchain **1.100.0** with the installed `rustfmt` component; formatting is defined by the root `rustfmt.toml`.
+- Before staging or pushing any Rust edit, run `cargo +1.100.0 fmt --all` to apply formatting to the workspace.
+- Then run `cargo +1.100.0 fmt --all -- --check` and require exit code 0. Never rely on visual/manual line wrapping or a previous PR's formatting result.
+- After any later Rust edit, repeat both commands. Formatting is not considered complete until the final diff has passed the check.
+- If the local formatter is unavailable, stop before pushing; install the pinned toolchain/component or use an approved formatter environment. Do not submit unformatted Rust and defer this predictable failure to CI.
+- Review the formatted diff for unintended changes, then run strict Clippy and workspace tests. Report each check separately and accurately.
