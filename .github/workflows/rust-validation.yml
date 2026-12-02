@@ -34,15 +34,18 @@ jobs:
           toolchain: 1.100.0
           components: rustfmt, clippy
 
-      - name: Cache Cargo dependencies
-        uses: Swatinem/rust-cache@v2
-
-      # Keep this order aligned with lefthook.yml: format -> tests -> Clippy.
+      # Fail fast on formatting before restoring or saving the Cargo cache.
       - name: Check formatting
         run: cargo +1.100.0 fmt --all -- --check
 
-      - name: Run workspace tests
-        run: cargo +1.100.0 test --workspace --all-targets
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "."
 
+      # Run static analysis before the more expensive workspace test suite.
       - name: Run strict Clippy
         run: cargo +1.100.0 clippy --workspace --all-targets -- -D warnings
+
+      - name: Run workspace tests
+        run: cargo +1.100.0 test --workspace --all-targets
