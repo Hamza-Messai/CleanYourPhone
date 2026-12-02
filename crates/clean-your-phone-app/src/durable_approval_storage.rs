@@ -35,12 +35,16 @@ pub enum DurableApprovalStoreError {
     InvalidSession,
     #[error("session identifier already exists")]
     DuplicateSession,
+    #[error("session store reached its configured capacity")]
+    SessionStoreFull,
     #[error("session was not found or belongs to another operator")]
     SessionNotFoundOrMismatch,
     #[error("approval record is invalid or does not match a persisted active session")]
     InvalidApproval,
     #[error("approval identifier already exists")]
     DuplicateApproval,
+    #[error("approval store reached its configured capacity")]
+    ApprovalStoreFull,
     #[error("approval was not found, is invalidated, or is expired")]
     ApprovalUnavailable,
     #[error("challenge identifier has already been consumed")]
@@ -133,11 +137,12 @@ impl SqliteDurableApprovalStore {
         let operator_json = serde_json::to_string(operator)?;
         let session_json = serde_json::to_string(session)?;
         let connection = self.connection.lock().map_err(|_| DurableApprovalStoreError::Unavailable)?;
-        let count: i64 = connection.query_row("SELECT COUNT(*) FROM sessions", [], |row| row.get(0))?;
+        let tx = connection.unchecked_transaction()?;
+        let count: i64 = tx.query_row("SELECT COUNT(*) FROM sessions", [], |row| row.get(0))?;
         if usize::try_from(count).unwrap_or(usize::MAX) >= self.max_sessions {
-            return Err(DurableApprovalStoreError::DuplicateSession);
+            return Err(DurableApprovalStoreError::SessionStoreFull);
         }
-        let result = connection.execute(
+        let result = tx.execute(
             "INSERT INTO sessions (session_id, operator_id, issued_at_ms, expires_at_ms, revoked_at_ms, operator_json, session_json)
              VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6)",
             params![
@@ -150,7 +155,10 @@ impl SqliteDurableApprovalStore {
             ],
         );
         match result {
-            Ok(_) => Ok(()),
+            Ok(_) => {
+                tx.commit()?;
+                Ok(())
+            }
             Err(rusqlite::Error::SqliteFailure(error, _))
                 if error.code == rusqlite::ErrorCode::ConstraintViolation =>
             {
@@ -212,7 +220,7 @@ impl SqliteDurableApprovalStore {
         let tx = connection.unchecked_transaction()?;
         let count: i64 = tx.query_row("SELECT COUNT(*) FROM approvals", [], |row| row.get(0))?;
         if usize::try_from(count).unwrap_or(usize::MAX) >= self.max_approvals {
-            return Err(DurableApprovalStoreError::DuplicateApproval);
+            return Err(DurableApprovalStoreError::ApprovalStoreFull);
         }
         let session = tx.query_row(
             "SELECT issued_at_ms, expires_at_ms, revoked_at_ms
