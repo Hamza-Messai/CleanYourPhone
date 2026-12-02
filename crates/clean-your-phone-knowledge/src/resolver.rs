@@ -218,7 +218,7 @@ mod tests {
     #[test]
     fn resolves_bundled_known_package_and_unknown_conservatively() {
         let pack = bundled_baseline().unwrap();
-        let result = resolve_package("com.android.settings", &[pack.clone()], &facts()).unwrap();
+        let result = resolve_package("com.android.settings", std::slice::from_ref(&pack), &facts()).unwrap();
         assert!(matches!(result.state, PackageResolutionState::Resolved(_)));
         let unknown = resolve_package("com.unknown.app", &[pack], &facts()).unwrap();
         assert_eq!(unknown.state, PackageResolutionState::Unknown);
