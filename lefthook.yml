@@ -13,7 +13,7 @@ pre-push:
   commands:
     rustfmt:
       run: cargo +1.100.0 fmt --all -- --check
-    workspace-tests:
-      run: cargo +1.100.0 test --workspace --all-targets
     strict-clippy:
       run: cargo +1.100.0 clippy --workspace --all-targets -- -D warnings
+    workspace-tests:
+      run: cargo +1.100.0 test --workspace --all-targets
