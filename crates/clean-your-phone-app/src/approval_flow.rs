@@ -9,7 +9,7 @@ use thiserror::Error;
 
 use crate::{
     analysis::CleanupPlan,
-    approval::{ApprovalError, PlanApprovalRecord, PlanApprovalService, plan_digest},
+    approval::{ApprovalError, ApprovalTrustContext, PlanApprovalRecord, PlanApprovalService, plan_digest},
     trust::{
         AuthenticatedPrincipal, AuthenticationChallenge, HumanConfirmationChallenge,
         HumanConfirmationDecision, HumanConfirmationProvider, HumanConfirmationReceipt,
@@ -147,11 +147,13 @@ where
             approval_id,
             confirmed_at_unix_ms,
             approval_expires_at_unix_ms,
-            operator,
-            session_id,
-            &principal,
-            &challenge,
-            &receipt,
+            ApprovalTrustContext {
+                operator,
+                session_id,
+                principal: &principal,
+                challenge: &challenge,
+                receipt: &receipt,
+            },
         )?;
 
         Ok(TrustedApprovalGrant {
@@ -177,11 +179,13 @@ where
             plan,
             selected_device,
             now_unix_ms,
-            operator,
-            session_id,
-            &grant.principal,
-            &grant.challenge,
-            &grant.receipt,
+            ApprovalTrustContext {
+                operator,
+                session_id,
+                principal: &grant.principal,
+                challenge: &grant.challenge,
+                receipt: &grant.receipt,
+            },
         )?)
     }
 }
