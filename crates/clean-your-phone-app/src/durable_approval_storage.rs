@@ -20,6 +20,8 @@ use crate::approval::{ApprovalStatus, PlanApprovalRecord};
 const SCHEMA_VERSION: i64 = 1;
 const DEFAULT_MAX_SESSIONS: usize = 1_024;
 const DEFAULT_MAX_APPROVALS: usize = 1_024;
+const MAX_SESSION_JSON_BYTES: usize = 8 * 1024;
+const MAX_APPROVAL_JSON_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Error)]
 pub enum DurableApprovalStoreError {
@@ -33,6 +35,8 @@ pub enum DurableApprovalStoreError {
     UnsupportedSchema,
     #[error("storage limits must be greater than zero")]
     InvalidCapacity,
+    #[error("serialized record exceeds its configured size bound")]
+    RecordTooLarge,
     #[error("session is invalid, expired, revoked, or does not match its operator")]
     InvalidSession,
     #[error("session identifier already exists")]
@@ -150,6 +154,9 @@ impl SqliteDurableApprovalStore {
             .map_err(|_| DurableApprovalStoreError::InvalidSession)?;
         let operator_json = serde_json::to_string(operator)?;
         let session_json = serde_json::to_string(session)?;
+        if operator_json.len() > MAX_SESSION_JSON_BYTES || session_json.len() > MAX_SESSION_JSON_BYTES {
+            return Err(DurableApprovalStoreError::RecordTooLarge);
+        }
         let connection = self.connection.lock().map_err(|_| DurableApprovalStoreError::Unavailable)?;
         let tx = connection.unchecked_transaction()?;
         let count: i64 = tx.query_row("SELECT COUNT(*) FROM sessions", [], |row| row.get(0))?;
@@ -256,6 +263,9 @@ impl SqliteDurableApprovalStore {
             return Err(DurableApprovalStoreError::InvalidApproval);
         }
         let record_json = serde_json::to_string(record)?;
+        if record_json.len() > MAX_APPROVAL_JSON_BYTES {
+            return Err(DurableApprovalStoreError::RecordTooLarge);
+        }
         let connection = self.connection.lock().map_err(|_| DurableApprovalStoreError::Unavailable)?;
         let tx = connection.unchecked_transaction()?;
         let count: i64 = tx.query_row("SELECT COUNT(*) FROM approvals", [], |row| row.get(0))?;
@@ -334,7 +344,7 @@ impl SqliteDurableApprovalStore {
             return Err(DurableApprovalStoreError::ApprovalUnavailable);
         };
         let session_active = tx.query_row(
-            "SELECT revoked_at_ms IS NULL AND expires_at_ms > ?1 FROM sessions WHERE session_id = ?2",
+            "SELECT revoked_at_ms IS NULL AND issued_at_ms <= ?1 AND expires_at_ms > ?1 FROM sessions WHERE session_id = ?2",
             params![to_i64(consumed_at_unix_ms)?, session_id],
             |row| row.get::<_, bool>(0),
         ).optional()?.unwrap_or(false);
@@ -371,7 +381,7 @@ impl SqliteDurableApprovalStore {
         let connection = self.connection.lock().map_err(|_| DurableApprovalStoreError::Unavailable)?;
         let changed = connection.execute(
             "UPDATE approvals SET state = 'invalidated', invalidated_at_ms = ?1
-             WHERE approval_id = ?2 AND state = 'unverified'",
+             WHERE approval_id = ?2 AND state = 'unverified' AND ?1 >= approved_at_ms",
             params![to_i64(invalidated_at_unix_ms)?, approval_id],
         )?;
         if changed == 1 {
