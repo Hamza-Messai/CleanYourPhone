@@ -83,6 +83,16 @@ pub(crate) fn load_existing_key(account: &str) -> Result<IntegrityKey, String> {
     key_from_secret(secret)
 }
 
+#[cfg(test)]
+pub(crate) fn delete_key_for_test(account: &str) -> Result<(), String> {
+    let _guard = access_guard()?;
+    let entry = Entry::new(KEYRING_SERVICE, account).map_err(|error| error.to_string())?;
+    match entry.delete_credential() {
+        Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 /// Create a key only when the credential is absent. The caller must hold an IMMEDIATE
 /// transaction on the matching SQLite database for cross-process provisioning serialization.
 pub(crate) fn load_or_create_key(account: &str) -> Result<(IntegrityKey, bool), String> {
