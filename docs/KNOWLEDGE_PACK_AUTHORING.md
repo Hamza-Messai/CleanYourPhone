@@ -81,4 +81,4 @@ Example empty trust bundle when no rotations or key revocations have occurred:
 }
 ```
 
-The caller must obtain the trust bundle and the latest source-revocation snapshot from the reviewed distribution process. A successful offline check does not prove the snapshot is the latest available one and does not replace the application's durable repository-refresh and anti-rollback service.
+The caller must obtain the trust bundle and the latest source-revocation snapshot from the reviewed distribution process. A successful offline check does not prove the snapshot is the latest available one and does not replace the application's durable repository-refresh and anti-rollback service. The tool uses the host wall clock for expiry checks and does not maintain a monotonic clock checkpoint.

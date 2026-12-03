@@ -72,6 +72,11 @@ This branch is not merged or validated. Regression tests were added but not run;
 
 The current stacked branch adds `knowledge-pack build INPUT --output OUTPUT`. It validates through the existing parser, sorts order-insensitive records/collections, normalizes trust and evidence provenance to untrusted schema-valid values, emits stable pretty JSON with a final LF, and creates a new output file without overwriting an existing path. The result is unsigned and cannot be registered, reviewed, activated, or authorize actions. Tests are present but unrun. Protected offline signing and end-to-end source/review workflow remain future work.
 
+
+### Batch #89 offline verification slice (review branch)
+
+The same Batch #89 branch now adds `knowledge-pack verify-signed`. It starts from the compiled production root, applies explicitly supplied signed root/release key rotations and key revocations, requires a fresh root-signed source-revocation snapshot, and verifies the exact payload digest and signed manifest binding. It intentionally has no trusted sequence high-water mark or monotonic clock checkpoint, so the result is labelled `rollback_unchecked`, `editorial_trust=unverified`, and `activated=false`. The verifier cannot register or activate packs. Tests are present but unrun.
+
 ## Security gates and hard dependencies
 
 - **Gate A — Signed knowledge:** cryptographic verification, pinned root trust, key rotation/revocation, freshness and anti-rollback, repository retrieval integrity, and explicit reviewed activation.
