@@ -463,7 +463,7 @@ mod tests {
     #[test]
     fn offline_trust_bundle_rejects_unknown_fields() {
         let error = serde_json::from_str::<OfflineTrustBundle>(
-            r#"{\"root_rotations\": [], \"unexpected\": true}"#,
+            r#"{"root_rotations": [], "unexpected": true}"#,
         )
         .unwrap_err();
         assert!(error.to_string().contains("unknown field"));
