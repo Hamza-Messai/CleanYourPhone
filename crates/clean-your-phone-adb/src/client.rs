@@ -628,13 +628,13 @@ impl AdbClient {
         .await;
 
         let cleanup = fs::remove_dir_all(&temporary_root).await;
-        match observation {
-            Err(error) => {
-                let _ = cleanup;
-                Err(error)
-            }
-            Ok(_) if cleanup.is_err() => Err(CleanYourPhoneError::Io(cleanup.unwrap_err())),
-            Ok(identity) => Ok(identity),
+        match (observation, cleanup) {
+            (Err(error), Ok(())) => Err(error),
+            (Err(error), Err(cleanup_error)) => Err(CleanYourPhoneError::InvalidAdbOutput(
+                format!("{error}; temporary APK cleanup also failed: {cleanup_error}"),
+            )),
+            (Ok(_), Err(cleanup_error)) => Err(CleanYourPhoneError::Io(cleanup_error)),
+            (Ok(identity), Ok(())) => Ok(identity),
         }
     }
 }

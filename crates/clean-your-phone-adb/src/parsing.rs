@@ -653,7 +653,7 @@ mod tests {
     #[test]
     fn accepts_android_randomized_install_paths_with_base64_padding() {
         let parsed = parse_package_apk_paths(
-            "package:/data/app/~~L_no4vk9HaTF2FdNk0W9TA==/com.example.app-U-qJtSkwMYR1ilsn6EHImQ==/base.apk\\n"
+            "package:/data/app/~~L_no4vk9HaTF2FdNk0W9TA==/com.example.app-U-qJtSkwMYR1ilsn6EHImQ==/base.apk\n"
         ).unwrap();
         assert_eq!(parsed.len(), 1);
     }
