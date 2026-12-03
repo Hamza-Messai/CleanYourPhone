@@ -1,6 +1,6 @@
 # Remaining Work and Execution Batches
 
-**Baseline:** `main` after merged PR #80 (Windows CI enabled); PR #81 repairs the latest Windows CI/local validation findings. Native authentication and trusted confirmation remain gated behind a clean validation result.  
+**Baseline:** `main` after actual PR #83. Actual PR #82 implements the first Batch #89 authoring slice; actual PR #83 implements the first Batch #84 durable SQLite storage slice. Roadmap batch numbers below are sequence labels, not promised GitHub PR numbers.  
 **Status:** Approved execution plan; batches are planned, not implemented until their PRs are merged.  
 **Planning rule:** PR numbers below are indicative sequence labels, not pre-created pull requests.
 
@@ -14,18 +14,18 @@ The project is **not authorized or ready to mutate Android devices**. Production
 
 ## Execution batches
 
-| Batch | Planned PR | Scope | Completion gate |
+| Batch | Roadmap label | Scope | Completion gate |
 |---|---:|---|---|
 | 0. Documentation baseline | #58 | Reconcile roadmap/status/security docs; publish this plan; enforce Markdown synchronization | All status claims agree with merged code and docs policy is present |
 | 1. Trust bootstrap and repository lifecycle | #59–#69 | Safe public-root provisioning, pinned fingerprints, key lifecycle, repository freshness policy, durable ETag/cache binding, ordered trust refresh, explicit CLI/MCP refresh hosts, protected default storage, root-loss policy, opt-in MCP startup refresh | Production refresh remains explicit/opt-in; unsafe or stale trust fails closed; no activation |
 | 2. Knowledge review and activation | #70 | Explicit review workflow, source/pack lifecycle, activation/deactivation, rollback to prior reviewed version, community-source boundaries | Only independently verified and explicitly reviewed packs can become active |
-| 3. Production authentication and trusted confirmation | #71, #73–#83 | #71: nonce binding (merged). #73: exact-plan presentation/cancellation (merged). #74: host capability report and fail-closed defaults (merged). #75: platform integration specification (merged). #76: GPUI desktop shell and read-only review surface (merged). #77: workspace formatting and committed lockfile. #78: first build and Clippy corrections (merged). #79: validation repair follow-up (merged, but the subsequent local run still failed). #80: Windows GitHub Actions validation workflow (merged). #81: repair CI formatting, compile, test, and Clippy blockers. #82: native host authentication. #83: trusted confirmation integration and Gate B wiring | Gate B acceptance criteria pass on supported hosts; unsupported hosts fail closed |
-| 4. Durable approvals and sessions | #84 | SQLite sessions/approvals/challenge consumption, transactional invalidation, crash-safe state transitions | Restart/replay/concurrency tests pass; agent input cannot mint trust |
-| 5. OS key store, database integrity and backup | #85 | Windows DPAPI/Credential Manager, macOS Keychain, Linux Secret Service; protected paths/ACLs; keyed audit chain; authenticated backup/restore and retention | Gate C acceptance criteria pass on each supported host; fail closed if key store unavailable |
+| 3. Production authentication and trusted confirmation | Batch #82–#83 | Actual PRs #71 and #73–#81 provide nonce binding, exact-plan presentation, fail-closed host capability, platform specification, desktop shell, workspace/validation maintenance. Actual PR #82 is the Batch #89 offline authoring CLI slice; actual PR #83 is the Batch #84 durable storage slice. Remaining roadmap Batch #82 = native host authentication; Batch #83 = trusted confirmation integration and Gate B wiring. | Gate B acceptance criteria pass on supported hosts; unsupported hosts fail closed |
+| 4. Durable approvals and sessions | Batch #84 | First isolated SQLite session/approval/challenge storage slice merged in actual PR #83; approval snapshots remain unverified and production services remain unwired | Restart/replay/concurrency tests pass; agent input cannot mint trust |
+| 5. OS key store, database integrity and backup | Batch #85 | OS keyring-backed integrity key and HMAC audit-chain foundation on review branch; still requires approval-row authentication, external audit-head checkpoint, ACL/path protection, authenticated backup/restore and recovery | Gate C acceptance criteria pass on each supported host; fail closed if key store unavailable |
 | 6. Live package identity and revalidation | #86 | Installed version/version code, APK paths, signer digest, enabled state, user identity; fresh per-batch revalidation | Gate D acceptance criteria pass using fake backend and emulator fixtures |
 | 7. Typed bounded mutation adapter | #87 | Separate mutation adapter; narrowly allow-listed disable/enable for one eligible user package; strict target, timeout, cancellation and batch bounds | Gate E preconditions pass; no arbitrary shell or unattended execution |
 | 8. Execution journal, verification and recovery | #88 | Durable intent/outcome journal, before/after observations, post-action verification, supported inverse operations, crash recovery | Failure-injection and recovery acceptance tests pass; ambiguous state stops for review |
-| 9. Knowledge authoring and community tooling | #89 | Local pack validation/build/sign tools, source registry, review metadata, OEM/ROM evidence expansion and contributor workflow | Data-only community packs remain unable to execute commands or override policy |
+| 9. Knowledge authoring and community tooling | Batch #89 | Actual PR #82 adds `knowledge-pack validate` and `digest`; remaining deterministic build/export, protected offline signing, source/review workflow integration, OEM/ROM evidence expansion and contributor automation | Data-only community packs remain unable to execute commands or override policy |
 | 10. GUI foundation and shared workflows | #90 | Cross-platform GUI shell, device dashboard, scan/report/plan views, trusted confirmation integration, operation history | GUI uses the same Rust application/security services; no parallel policy implementation |
 | 11. Release readiness | #91 | Cross-platform tests, fuzz/property tests, emulator matrix, packaging, signing, checksums, changelog, user/developer docs and threat-model review | Release checklist complete; owner explicitly authorizes release |
 
@@ -33,7 +33,7 @@ Batch scopes may be split if implementation size or security review warrants it.
 
 ## Owner-approved execution order adjustment (2026-12-02)
 
-The owner approved deferring native host authentication (#82) until independent foundations are completed. Trusted confirmation (#83) depends on #82 and is deferred with it. The safe interim order is:
+The owner approved deferring native host authentication (roadmap Batch #82) until independent foundations are completed. Trusted confirmation (roadmap Batch #83) depends on Batch #82 and is deferred with it. These batch labels are not the actual GitHub PR numbers: actual PR #82 merged Batch #89's first slice and actual PR #83 merged Batch #84's first slice. The safe interim order is:
 
 1. #84 durable session/approval/challenge storage as an isolated storage foundation; no production approval wiring or caller-minted trust.
 2. #85 OS key protection, database integrity, audit and backup foundation after #84; key-store failure remains fail-closed.
@@ -45,15 +45,20 @@ The owner approved deferring native host authentication (#82) until independent 
 
 This reordering does not waive any gate. #84–#86 must not mint identity or human consent, #89 data cannot execute or override policy, and no mutation path may be enabled before Gates A–D pass review.
 
-### #89 split
+### Batch #89 split
 
-The initial #89 PR implements the offline schema validator and exact-byte digest CLI plus the contributor authoring boundary. It is a reviewable first slice, not completion of #89. Protected signing, deterministic build/export, source/review workflow integration, OEM/ROM evidence expansion and contributor automation remain follow-up work.
+Actual GitHub PR #82 implements the offline schema validator and exact-byte digest CLI plus the contributor authoring boundary. It is a reviewable first slice, not completion of #89. Protected signing, deterministic build/export, source/review workflow integration, OEM/ROM evidence expansion and contributor automation remain follow-up work.
 
 **Batch 1 split note:** PRs #59–#68 implement pinned production root provisioning, durable repository metadata/cache binding, root rotation and lineage, bounded HTTPS refresh, retry/backoff, ordered metadata refresh, and explicit CLI/MCP refresh entrypoints. PR #69 completes this batch with a per-user default trust database location, restrictive Unix directory/file permissions and symlink rejection, an explicit root-loss recovery policy, and opt-in fail-closed MCP startup refresh. The HTTPS rotation endpoint remains continuity-preserving only; lost-root recovery requires a separately reviewed application release with a newly pinned root. Windows uses the user's APPDATA directory and inherited ACLs; this code does not verify or rewrite Windows ACLs. OS key-store integration, authenticated backup, tamper-evident audit, and approval/session storage remain later Batch 7 work. PR #69 is merged. PR #70 is merged and implements Batch 2 lifecycle APIs; the CLI/MCP user workflow remains intentionally unavailable until a trusted review surface is designed. Batch 3 is split: PR #71 (merged) hardens nonce-bound evidence; PR #73 (merged) adds the exact-plan confirmation view and explicit cancellation contract. PR #74 (merged) introduces compile-time host identification and safe default providers that reject trust operations until native implementations exist. PR #75 documents the Windows/macOS/Linux integration requirements. PR #76 (merged) adds the GPUI desktop shell and read-only exact-plan review UI. PR #77 adds workspace formatting and the committed Cargo.lock; PR #78 addresses compile and Clippy findings from the first local validation run. PR #79 is merged but did not result in a passing local validation run. PR #80 adds the Windows CI workflow; PR #81 repairs its findings and the latest local report. The remaining security work is PR #82 native authentication and PR #83 trusted confirmation integration/Gate B wiring. None of these planning steps marks Gate B complete until host-specific acceptance evidence passes. PR #72 was closed without merge and did not change main; it was a duplicate knowledge-lifecycle attempt, already implemented by merged PR #70. Gate B remains incomplete.
 
-## Validation prerequisite after PR #80
+## Validation history and current owner-directed exception
 
-PR #80 enables Windows CI for `cargo fmt --all -- --check`, `cargo test --workspace --all-targets`, and `cargo clippy --workspace --all-targets -- -D warnings`. Its initial run exposed Windows checkout newline conversion and rustfmt-version drift before reaching the build. PR #81 pins Rust 1.100.0, enforces LF for source/project text files, repairs the remaining compile/test/lint findings, and synchronizes the lockfile. Native host authentication must not begin until CI passes and the full local sequence (including desktop/workspace checks) passes on the same reviewed commit.
+PR #80 enables Windows CI for `cargo fmt --all -- --check`, `cargo test --workspace --all-targets`, and `cargo clippy --workspace --all-targets -- -D warnings`. Its initial run exposed Windows checkout newline conversion and rustfmt-version drift before reaching the build. PR #81 pins Rust 1.100.0, enforces LF for source/project text files, repairs the remaining compile/test/lint findings, and synchronizes the lockfile. The owner explicitly requested continuing GitHub-only authoring without local or CI validation, accepting that formatting/build/test/lint gaps will be handled later. Any unvalidated Rust changes must remain clearly labelled and must not be treated as release-ready. Native host authentication and trusted confirmation remain deferred until their security gates and host-specific acceptance evidence are reviewed.
+
+
+## Batch #85 review-branch implementation slice
+
+The branch `feat/85-os-key-protection-and-audit-integrity` adds a per-database random integrity key in the host credential store (Windows Credential Manager, macOS Keychain, Linux Secret Service), stores only a non-secret SHA-256 fingerprint in SQLite, serializes first-time provisioning under an IMMEDIATE transaction, and adds a bounded HMAC-SHA-256 chain for local audit records. Unsupported host OSes fail at compile time instead of silently using a mock key store. Existing approval/session payloads remain unverified; the audit chain has no external head anchor and therefore does not detect suffix truncation. No backup, encryption-at-rest, ACL validation, key recovery, production service wiring, or device mutation is included. No formatting, build, test, Clippy, or CI validation was run for this branch.
 
 ## Security gates and hard dependencies
 

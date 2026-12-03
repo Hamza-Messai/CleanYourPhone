@@ -2,7 +2,7 @@
 //!
 //! This module is deliberately storage-only. It does not authenticate operators, verify trusted
 //! evidence, or issue an approval grant. Persisted approval payloads are always returned as
-//! untrusted serialized data; a future Gate C integrity layer must authenticate them before use.
+//! untrusted serialized data; a separate record-authentication layer must authenticate them before use.
 //! The existing process-local approval services are not wired to this store in this phase.
 
 use std::{
@@ -837,7 +837,7 @@ fn integrity_audit_mac(
 ) -> Result<[u8; 32], DurableApprovalStoreError> {
     let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes())
         .map_err(|_| DurableApprovalStoreError::IntegrityAuditCorrupt)?;
-    mac.update(b"CleanYourPhone::integrity-audit::v1\\0");
+    mac.update(b"CleanYourPhone::integrity-audit::v1\0");
     mac.update(&sequence.to_be_bytes());
     mac.update(&occurred_at_unix_ms.to_be_bytes());
     mac.update(&(event_type.len() as u64).to_be_bytes());
@@ -862,7 +862,7 @@ fn verify_integrity_audit_mac(
 ) -> Result<(), DurableApprovalStoreError> {
     let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes())
         .map_err(|_| DurableApprovalStoreError::IntegrityAuditCorrupt)?;
-    mac.update(b"CleanYourPhone::integrity-audit::v1\\0");
+    mac.update(b"CleanYourPhone::integrity-audit::v1\0");
     mac.update(&sequence.to_be_bytes());
     mac.update(&occurred_at_unix_ms.to_be_bytes());
     mac.update(&(event_type.len() as u64).to_be_bytes());
