@@ -493,10 +493,17 @@ impl SqliteDurableApprovalStore {
     }
 
     /// Reads persisted session context without treating it as authenticated identity.
+    ///
+    /// Protected stores verify the retained HMAC chain before returning rows. The chain detects
+    /// retained-row tampering/reordering/gaps, but not suffix truncation without an external
+    /// checkpoint. Returned payload JSON remains unverified for authorization purposes.
     pub fn load_session_snapshot(
         &self,
         session_id: &SessionId,
     ) -> Result<StoredSessionSnapshot, DurableApprovalStoreError> {
+        if self.integrity_enabled() {
+            self.verify_integrity_audit()?;
+        }
         let connection = self
             .connection
             .lock()
@@ -755,10 +762,17 @@ impl SqliteDurableApprovalStore {
     }
 
     /// Reads an opaque snapshot. Consumers must not treat the serialized payload as trusted.
+    ///
+    /// Protected stores verify the retained HMAC chain before returning rows. The chain detects
+    /// retained-row tampering/reordering/gaps, but not suffix truncation without an external
+    /// checkpoint. `StoredApprovalState` and payload JSON remain unverified for authorization.
     pub fn load_approval_snapshot(
         &self,
         approval_id: &str,
     ) -> Result<StoredApprovalSnapshot, DurableApprovalStoreError> {
+        if self.integrity_enabled() {
+            self.verify_integrity_audit()?;
+        }
         let connection = self
             .connection
             .lock()
@@ -1344,6 +1358,89 @@ mod tests {
         assert!(matches!(
             store.store_approval_record(&record),
             Err(DurableApprovalStoreError::InvalidApproval)
+        ));
+    }
+
+    #[test]
+    fn protected_store_reads_fail_closed_on_retained_audit_tamper() {
+        let account = format!("test-protected-{}", std::process::id());
+        let path = std::env::temp_dir().join(format!(
+            "clean-your-phone-protected-{}.sqlite",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let operator = LocalOperator::new(
+            LocalOperatorId::new("operator-1").unwrap(),
+            "Local operator",
+        )
+        .unwrap();
+        let session = LocalOperatorSession::new(
+            SessionId::new("session-1").unwrap(),
+            operator.id().clone(),
+            100,
+            1_000,
+        )
+        .unwrap();
+
+        let store = SqliteDurableApprovalStore::from_connection(
+            Connection::open(&path).unwrap(),
+            DEFAULT_MAX_SESSIONS,
+            DEFAULT_MAX_APPROVALS,
+            Some(account.clone()),
+        )
+        .unwrap();
+        store.store_session(&operator, &session, 200).unwrap();
+        store
+            .store_approval_record(&approval(&session, &operator))
+            .unwrap();
+        drop(store);
+
+        let tamper = Connection::open(&path).unwrap();
+        tamper
+            .execute(
+                "UPDATE integrity_audit SET payload_json = ?1 WHERE sequence = 1",
+                [r#"{"tampered":true}"#],
+            )
+            .unwrap();
+        drop(tamper);
+
+        let reopened = SqliteDurableApprovalStore::from_connection(
+            Connection::open(&path).unwrap(),
+            DEFAULT_MAX_SESSIONS,
+            DEFAULT_MAX_APPROVALS,
+            Some(account.clone()),
+        );
+        assert!(matches!(
+            reopened,
+            Err(DurableApprovalStoreError::IntegrityAuditCorrupt)
+        ));
+
+        let raw = SqliteDurableApprovalStore::open(&path).unwrap();
+        assert_eq!(
+            raw.load_session_snapshot(session.id()).unwrap().operator_id,
+            "operator-1"
+        );
+
+        let protected = SqliteDurableApprovalStore::from_connection(
+            Connection::open(&path).unwrap(),
+            DEFAULT_MAX_SESSIONS,
+            DEFAULT_MAX_APPROVALS,
+            Some(account.clone()),
+        );
+        assert!(matches!(
+            protected,
+            Err(DurableApprovalStoreError::IntegrityAuditCorrupt)
+        ));
+
+        let _ = std::fs::remove_file(&path);
+        let _ = integrity_audit::delete_key_for_test(&account);
+    }
+
+    #[test]
+    fn protected_in_memory_store_is_rejected() {
+        assert!(matches!(
+            SqliteDurableApprovalStore::open_protected(":memory:"),
+            Err(DurableApprovalStoreError::IntegrityRequiresFileDatabase)
         ));
     }
 }
