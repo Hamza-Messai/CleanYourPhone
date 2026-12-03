@@ -85,7 +85,7 @@ cargo run -p clean-your-phone -- apk-device-analyze --serial <SERIAL> --package 
 
 ## CI
 
-يعمل GitHub Actions عبر .github/workflows/rust-validation.yml عند push وpull_request إلى main (Windows، Rust 1.100.0، فحص rustfmt، Clippy صارم -D warnings، واختبارات مساحة العمل).
+تم تعطيل مشغلات GitHub Actions التلقائية بتوجيه المالك؛ `.github/workflows/rust-validation.yml` متاح للتشغيل اليدوي `workflow_dispatch` فقط. قبل فتح أي PR، شغّل التحقق المحلي باستخدام Rust 1.100.0: `cargo +1.100.0 fmt --all -- --check` و`cargo +1.100.0 clippy --workspace --all-targets -- -D warnings` و`cargo +1.100.0 test --workspace --all-targets`.
 ## الأمان
 
 تحدد سياسة المشروع أن التعطيل القابل للعكس سيكون الخيار المفضل عند دعمه، وأن إزالة الحزمة للمستخدم أو تغيير الصلاحيات الحساسة ستتطلب موافقة منفصلة وصريحة. هذه سياسة تصميم مستقبلية وليست عمليات متاحة حاليًا؛ لا ينفذ البرنامج أي تغيير على الهاتف. لا تُعتبر الحزمة المجهولة آمنة تلقائيًا.

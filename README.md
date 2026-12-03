@@ -98,7 +98,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
 ```
 
-GitHub Actions runs .github/workflows/rust-validation.yml on push/pull_request to main (Windows, Rust 1.100.0, rustfmt check, strict Clippy -D warnings, workspace tests).
+Automatic GitHub Actions triggers are disabled by owner direction; .github/workflows/rust-validation.yml is available for manual workflow_dispatch only. Before opening a PR, run local validation with Rust 1.100.0: cargo +1.100.0 fmt --all -- --check, cargo +1.100.0 clippy --workspace --all-targets -- -D warnings, and cargo +1.100.0 test --workspace --all-targets.
 
 ## Safety boundary
 
