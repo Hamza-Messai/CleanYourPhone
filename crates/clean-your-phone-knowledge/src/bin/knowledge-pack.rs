@@ -3,14 +3,21 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
     process::ExitCode,
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use clap::{Parser, Subcommand};
-use clean_your_phone_knowledge::{KnowledgePack, parse_pack};
-use serde::Serialize;
+use clean_your_phone_knowledge::{
+    KeyRevocationStatement, KeyRotationStatement, Keyring, KnowledgePack,
+    RootRotationStatement, SignedKnowledgePack, SignedSourceRevocationSnapshot,
+    parse_pack, production_root_keys, verify_signed_pack,
+};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 const MAX_PACK_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_TRUST_INPUT_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_TRUST_STATEMENTS: usize = 1_024;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -42,6 +49,18 @@ enum Command {
         #[arg(short, long, value_name = "OUTPUT_JSON")]
         output: PathBuf,
     },
+    /// Verify a signed pack using the compiled root and explicit offline trust metadata.
+    /// This does not persist anti-rollback state, activate a pack, or establish editorial trust.
+    VerifySigned {
+        #[arg(long, value_name = "PACK_JSON")]
+        pack: PathBuf,
+        #[arg(long, value_name = "SIGNED_MANIFEST_JSON")]
+        manifest: PathBuf,
+        #[arg(long, value_name = "TRUST_BUNDLE_JSON")]
+        trust_bundle: PathBuf,
+        #[arg(long, value_name = "SIGNED_SOURCE_REVOCATIONS_JSON")]
+        source_revocations: PathBuf,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -69,6 +88,35 @@ struct BuildSummary {
     sha256: String,
     profile_count: usize,
     package_count: usize,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OfflineTrustBundle {
+    #[serde(default)]
+    root_rotations: Vec<RootRotationStatement>,
+    #[serde(default)]
+    release_key_rotations: Vec<KeyRotationStatement>,
+    #[serde(default)]
+    key_revocations: Vec<KeyRevocationStatement>,
+}
+
+#[derive(Debug, Serialize)]
+struct SignedVerificationSummary {
+    status: &'static str,
+    source_id: String,
+    pack_id: String,
+    pack_version: String,
+    sequence: u64,
+    signing_key_id: String,
+    payload_sha256: String,
+    profile_count: usize,
+    package_count: usize,
+    source_revocation_snapshot_sequence: u64,
+    source_revocation_snapshot_expires_at_unix: u64,
+    rollback_checkpoint_used: bool,
+    editorial_trust: &'static str,
+    activated: bool,
 }
 
 fn main() -> ExitCode {
@@ -114,8 +162,142 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             };
             println!("{}", serde_json::to_string_pretty(&summary)?);
         }
+        Command::VerifySigned {
+            pack,
+            manifest,
+            trust_bundle,
+            source_revocations,
+        } => {
+            let pack_bytes = read_bounded(&pack)?;
+            let manifest_bytes = read_bounded_with_limit(&manifest, MAX_TRUST_INPUT_BYTES, "manifest")?;
+            let trust_bytes = read_bounded_with_limit(&trust_bundle, MAX_TRUST_INPUT_BYTES, "trust bundle")?;
+            let revocation_bytes = read_bounded_with_limit(
+                &source_revocations,
+                MAX_TRUST_INPUT_BYTES,
+                "source revocation snapshot",
+            )?;
+            let signed: SignedKnowledgePack = serde_json::from_slice(&manifest_bytes)?;
+            let bundle: OfflineTrustBundle = serde_json::from_slice(&trust_bytes)?;
+            let revocations: SignedSourceRevocationSnapshot =
+                serde_json::from_slice(&revocation_bytes)?;
+            let now_unix = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+            let keyring = build_offline_keyring(bundle)?;
+            keyring.verify_source_revocation_snapshot(&revocations, now_unix)?;
+            let verified = verify_signed_pack(
+                &signed,
+                &pack_bytes,
+                &keyring,
+                now_unix,
+                env!("CARGO_PKG_VERSION"),
+                None,
+            )?;
+            if revocations.statements.iter().any(|statement| {
+                statement.source_id == verified.manifest.source_id
+                    && verified.manifest.sequence >= statement.effective_sequence
+            }) {
+                return Err("the signed knowledge source is revoked at this pack sequence".into());
+            }
+            let summary = SignedVerificationSummary {
+                status: "signature_verified_source_revocation_checked_rollback_unchecked",
+                source_id: verified.manifest.source_id,
+                pack_id: verified.manifest.pack_id,
+                pack_version: verified.manifest.pack_version,
+                sequence: verified.manifest.sequence,
+                signing_key_id: verified.manifest.key_id,
+                payload_sha256: verified.payload_sha256,
+                profile_count: verified.pack.profiles.len(),
+                package_count: verified.pack.packages.len(),
+                source_revocation_snapshot_sequence: revocations.sequence,
+                source_revocation_snapshot_expires_at_unix: revocations.expires_at_unix,
+                rollback_checkpoint_used: false,
+                editorial_trust: "unverified",
+                activated: false,
+            };
+            println!("{}", serde_json::to_string_pretty(&summary)?);
+        }
     }
     Ok(())
+}
+
+fn build_offline_keyring(
+    mut bundle: OfflineTrustBundle,
+) -> Result<Keyring, Box<dyn std::error::Error>> {
+    if bundle.root_rotations.len() > MAX_TRUST_STATEMENTS
+        || bundle.release_key_rotations.len() > MAX_TRUST_STATEMENTS
+        || bundle.key_revocations.len() > MAX_TRUST_STATEMENTS
+    {
+        return Err("offline trust bundle exceeds the statement-count limit".into());
+    }
+
+    bundle.root_rotations.sort_by(|left, right| {
+        (&left.sequence, &left.old_root_key_id, &left.new_root.key_id)
+            .cmp(&(&right.sequence, &right.old_root_key_id, &right.new_root.key_id))
+    });
+    bundle.release_key_rotations.sort_by(|left, right| {
+        (&left.sequence, &left.root_key_id, &left.new_key.key_id)
+            .cmp(&(&right.sequence, &right.root_key_id, &right.new_key.key_id))
+    });
+    bundle.key_revocations.sort_by(|left, right| {
+        (&left.effective_sequence, &left.root_key_id, &left.revoked_key_id)
+            .cmp(&(&right.effective_sequence, &right.root_key_id, &right.revoked_key_id))
+    });
+
+    let mut root_ids = std::collections::BTreeSet::new();
+    let mut new_root_ids = std::collections::BTreeSet::new();
+    for statement in &bundle.root_rotations {
+        if !root_ids.insert(statement.old_root_key_id.clone())
+            || !new_root_ids.insert(statement.new_root.key_id.clone())
+        {
+            return Err("offline trust bundle repeats a root rotation participant".into());
+        }
+    }
+    let mut release_ids = std::collections::BTreeSet::new();
+    for statement in &bundle.release_key_rotations {
+        if !release_ids.insert(statement.new_key.key_id.clone()) {
+            return Err("offline trust bundle repeats a release-key rotation target".into());
+        }
+    }
+    let mut revoked_ids = std::collections::BTreeSet::new();
+    for statement in &bundle.key_revocations {
+        if !revoked_ids.insert(statement.revoked_key_id.clone()) {
+            return Err("offline trust bundle repeats a key revocation target".into());
+        }
+    }
+
+    let mut keyring = Keyring::new(production_root_keys()?)?;
+    for statement in &bundle.root_rotations {
+        keyring = keyring.apply_root_rotation(statement)?;
+    }
+    for statement in &bundle.release_key_rotations {
+        keyring = keyring.apply_rotation(statement)?;
+    }
+    for statement in &bundle.key_revocations {
+        keyring = keyring.apply_revocation(statement)?;
+    }
+    Ok(keyring)
+}
+
+fn read_bounded_with_limit(
+    path: &Path,
+    limit: u64,
+    label: &str,
+) -> io::Result<Vec<u8>> {
+    let file = File::open(path)?;
+    if file.metadata()?.len() > limit {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{label} exceeds the {limit}-byte limit"),
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{label} exceeds the {limit}-byte limit"),
+        ));
+    }
+    Ok(bytes)
 }
 
 fn read_bounded(path: &Path) -> io::Result<Vec<u8>> {
@@ -276,6 +458,26 @@ mod tests {
         let json: serde_json::Value = serde_json::from_slice(&exported).unwrap();
         assert_eq!(json["source"]["trust"], "unverified");
         assert_eq!(json["source"]["validation"], "schema_valid");
+    }
+
+    #[test]
+    fn offline_trust_bundle_rejects_unknown_fields() {
+        let error = serde_json::from_str::<OfflineTrustBundle>(
+            r#"{\"root_rotations\": [], \"unexpected\": true}"#,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("unknown field"));
+    }
+
+    #[test]
+    fn compiled_root_builds_a_minimal_offline_keyring() {
+        let keyring = build_offline_keyring(OfflineTrustBundle {
+            root_rotations: vec![],
+            release_key_rotations: vec![],
+            key_revocations: vec![],
+        })
+        .unwrap();
+        assert_eq!(keyring.keys().count(), 1);
     }
 
     #[test]

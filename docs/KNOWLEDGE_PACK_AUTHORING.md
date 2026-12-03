@@ -59,3 +59,26 @@ Before proposing a pack:
 The existing signed repository pipeline remains authoritative for publisher identity, signed manifest binding, sequence anti-rollback, revocation freshness, and explicit reviewed activation. Never place private signing keys in the repository, pack files, issues, pull requests, or ChatGPT.
 
 The following parts of the broader #89 batch remain future work after this initial CLI slice: deterministic pack build/export, offline release signing with protected key handling, source-registry/review workflow integration, review metadata tooling, OEM/ROM evidence expansion, and end-to-end contributor automation. Until those are implemented and reviewed, maintainers must use the existing documented release process and trust-store APIs; this CLI is not a release signer.
+
+## Offline signed-pack verification
+
+The `verify-signed` command verifies exact pack bytes against a signed manifest using the compiled production root and an explicit offline trust bundle:
+
+- The trust bundle is JSON with optional `root_rotations`, `release_key_rotations`, and `key_revocations` arrays. Every statement must pass the existing root-authorized signature checks.
+- The source-revocation input must be a fresh root-signed snapshot (maximum 24-hour validity). Its signatures and statements are all verified before the pack can receive a successful report.
+- The command checks exact payload SHA-256, source/pack/version binding, release-key validity, signature, manifest expiry, and minimum client version.
+- A successful result reports `signature_verified_source_revocation_checked_rollback_unchecked`. It is **not** an anti-rollback decision because this host-only tool has no trusted persistent high-water mark. Do not use it as an activation gate.
+- The report explicitly keeps editorial trust `unverified` and `activated=false`. It does not register a source, store trust state, or authorize a cleanup operation.
+- Input files are read-only. Pack input is bounded to 16 MiB and each trust metadata input to 4 MiB.
+
+Example empty trust bundle when no rotations or key revocations have occurred:
+
+```json
+{
+  "root_rotations": [],
+  "release_key_rotations": [],
+  "key_revocations": []
+}
+```
+
+The caller must obtain the trust bundle and the latest source-revocation snapshot from the reviewed distribution process. A successful offline check does not prove the snapshot is the latest available one and does not replace the application's durable repository-refresh and anti-rollback service.
