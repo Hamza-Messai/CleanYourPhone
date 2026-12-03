@@ -32,3 +32,7 @@ This protects retained records against undetected content edits, reordering, and
 The branch includes host-only regression tests for a valid chain, payload tampering, and missing sequence detection; these tests have not been run. The new `keyring` and `zeroize` dependencies were not resolved into `Cargo.lock` in this GitHub-only session; the lockfile must be refreshed before merge.
 
 A successful integrity-audit verification is not a trusted approval and never authorizes an Android operation.
+
+## Validation state
+
+Per the owner’s direction for this implementation pass, no local Rust commands, formatting, Cargo dependency resolution, tests, Clippy, emulator checks, or GitHub Actions runs were performed. `Cargo.lock` has not been refreshed for the added `keyring` and `zeroize` dependency graph. This branch is an unvalidated implementation draft and must not be treated as merge-ready or release-ready until the lockfile and required validation are completed.
