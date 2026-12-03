@@ -13,8 +13,8 @@ use std::{
 use clean_your_phone_core::{LocalOperator, LocalOperatorId, LocalOperatorSession, SessionId};
 use hmac::{Hmac, Mac};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use sha2::{Digest, Sha256};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use crate::approval::{ApprovalStatus, PlanApprovalRecord};
@@ -118,7 +118,7 @@ pub struct StoredApprovalSnapshot {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub(crate) struct IntegrityAuditRecord {
+pub struct IntegrityAuditRecord {
     pub sequence: u64,
     pub occurred_at_unix_ms: u64,
     pub event_type: String,
@@ -127,7 +127,7 @@ pub(crate) struct IntegrityAuditRecord {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub(crate) struct IntegrityAuditVerification {
+pub struct IntegrityAuditVerification {
     pub record_count: u64,
     pub head_mac_sha256: String,
     /// False until a separately protected external checkpoint is implemented.
@@ -143,11 +143,11 @@ pub struct SqliteDurableApprovalStore {
 }
 
 impl SqliteDurableApprovalStore {
-    /// Opens or creates a database at an explicit path.
+    /// Opens or creates a database at an explicit path without OS-key integrity protection.
     ///
-    /// A file-backed store can provision its integrity key through the host credential manager.
-    /// Database filesystem ACLs, authenticated approval/session payloads, and backups remain
-    /// separate Gate C requirements.
+    /// This preserves the storage-only Batch #84 behavior. Use
+    /// [`Self::open_protected`] when the host credential manager should provision and verify
+    /// the Batch #85 integrity key on open.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, DurableApprovalStoreError> {
         Self::open_with_limits(path, DEFAULT_MAX_SESSIONS, DEFAULT_MAX_APPROVALS)
     }
@@ -157,6 +157,33 @@ impl SqliteDurableApprovalStore {
         path: impl AsRef<Path>,
         max_sessions: usize,
         max_approvals: usize,
+    ) -> Result<Self, DurableApprovalStoreError> {
+        Self::open_internal(path, max_sessions, max_approvals, false)
+    }
+
+    /// Opens or creates a file-backed database with OS-protected integrity key provisioning.
+    ///
+    /// On first open, a random 256-bit key is created in the host credential manager and the
+    /// database records only its SHA-256 fingerprint. Later opens fail closed when the key is
+    /// missing or does not match metadata. In-memory databases cannot be protected.
+    pub fn open_protected(path: impl AsRef<Path>) -> Result<Self, DurableApprovalStoreError> {
+        Self::open_protected_with_limits(path, DEFAULT_MAX_SESSIONS, DEFAULT_MAX_APPROVALS)
+    }
+
+    /// Opens a protected database with explicit positive row limits.
+    pub fn open_protected_with_limits(
+        path: impl AsRef<Path>,
+        max_sessions: usize,
+        max_approvals: usize,
+    ) -> Result<Self, DurableApprovalStoreError> {
+        Self::open_internal(path, max_sessions, max_approvals, true)
+    }
+
+    fn open_internal(
+        path: impl AsRef<Path>,
+        max_sessions: usize,
+        max_approvals: usize,
+        protected: bool,
     ) -> Result<Self, DurableApprovalStoreError> {
         if max_sessions == 0 || max_approvals == 0 {
             return Err(DurableApprovalStoreError::InvalidCapacity);
@@ -168,14 +195,17 @@ impl SqliteDurableApprovalStore {
             ));
         }
         let connection = Connection::open(path)?;
-        let keyring_account = if path == Path::new(":memory:") {
-            None
-        } else {
+        let keyring_account = if protected {
+            if path == Path::new(":memory:") {
+                return Err(DurableApprovalStoreError::IntegrityRequiresFileDatabase);
+            }
             let canonical_path = std::fs::canonicalize(path).map_err(|error| {
                 DurableApprovalStoreError::DatabasePathIdentity(error.to_string())
             })?;
             let path_digest = Sha256::digest(canonical_path.to_string_lossy().as_bytes());
             Some(format!("database-{path_digest:x}"))
+        } else {
+            None
         };
         Self::from_connection(connection, max_sessions, max_approvals, keyring_account)
     }
@@ -199,12 +229,34 @@ impl SqliteDurableApprovalStore {
         connection.busy_timeout(std::time::Duration::from_secs(5))?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
         initialize_schema(&connection)?;
-        Ok(Self {
+        let store = Self {
             connection: Arc::new(Mutex::new(connection)),
             max_sessions,
             max_approvals,
             keyring_account,
-        })
+        };
+        if store.integrity_enabled() {
+            store.initialize_integrity_protection()?;
+            store.verify_integrity_audit()?;
+        }
+        Ok(store)
+    }
+
+    fn integrity_enabled(&self) -> bool {
+        self.keyring_account.is_some()
+    }
+
+    fn append_audit_event<T: Serialize>(
+        &self,
+        event_type: &str,
+        payload: &T,
+    ) -> Result<(), DurableApprovalStoreError> {
+        if !self.integrity_enabled() {
+            return Ok(());
+        }
+        let occurred_at_unix_ms = current_unix_ms();
+        self.append_integrity_audit(occurred_at_unix_ms, event_type, payload)?;
+        Ok(())
     }
 
     /// Provisions or validates the OS-protected integrity key for this database.
@@ -212,9 +264,7 @@ impl SqliteDurableApprovalStore {
     /// First-time creation occurs while an IMMEDIATE SQLite transaction is held, which
     /// serializes processes that open the same database. A credential without matching
     /// database metadata, or metadata without its credential, is rejected rather than reset.
-    pub(crate) fn initialize_integrity_protection(
-        &self,
-    ) -> Result<String, DurableApprovalStoreError> {
+    pub fn initialize_integrity_protection(&self) -> Result<String, DurableApprovalStoreError> {
         let account = self
             .keyring_account
             .as_deref()
@@ -293,7 +343,7 @@ impl SqliteDurableApprovalStore {
     ///
     /// Event payloads should contain non-sensitive operational metadata only. The chain is
     /// verified before every append; capacity exhaustion and integrity errors fail closed.
-    pub(crate) fn append_integrity_audit<T: Serialize>(
+    pub fn append_integrity_audit<T: Serialize>(
         &self,
         occurred_at_unix_ms: u64,
         event_type: &str,
@@ -302,9 +352,9 @@ impl SqliteDurableApprovalStore {
         if occurred_at_unix_ms == 0
             || event_type.is_empty()
             || event_type.len() > 64
-            || !event_type.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
-            })
+            || !event_type
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
         {
             return Err(DurableApprovalStoreError::InvalidIntegrityAuditEvent);
         }
@@ -363,7 +413,7 @@ impl SqliteDurableApprovalStore {
     ///
     /// This detects edits, reordering, and gaps in retained records. It cannot detect suffix
     /// truncation without an independently protected external checkpoint.
-    pub(crate) fn verify_integrity_audit(
+    pub fn verify_integrity_audit(
         &self,
     ) -> Result<IntegrityAuditVerification, DurableApprovalStoreError> {
         let key = self.load_integrity_key()?;
@@ -423,6 +473,14 @@ impl SqliteDurableApprovalStore {
         match result {
             Ok(_) => {
                 tx.commit()?;
+                drop(connection);
+                self.append_audit_event(
+                    "session.stored",
+                    &serde_json::json!({
+                        "operator_id": operator.id().as_str(),
+                        "expires_at_unix_ms": session.expires_at_unix_ms()
+                    }),
+                )?;
                 Ok(())
             }
             Err(rusqlite::Error::SqliteFailure(error, _))
@@ -491,6 +549,14 @@ impl SqliteDurableApprovalStore {
                 params![to_i64(revoked_at_unix_ms)?, session_id.as_str()],
             )?;
             tx.commit()?;
+            drop(connection);
+            self.append_audit_event(
+                "session.revoked",
+                &serde_json::json!({
+                    "operator_id": operator_id.as_str(),
+                    "revoked_at_unix_ms": revoked_at_unix_ms
+                }),
+            )?;
             Ok(())
         } else {
             Err(DurableApprovalStoreError::SessionNotFoundOrMismatch)
@@ -576,6 +642,16 @@ impl SqliteDurableApprovalStore {
         match result {
             Ok(_) => {
                 tx.commit()?;
+                drop(connection);
+                self.append_audit_event(
+                    "approval.stored_unverified",
+                    &serde_json::json!({
+                        "session_id": record.session_id.as_str(),
+                        "operator_id": record.operator_id.as_str(),
+                        "approved_item_count": record.approved_item_count,
+                        "expires_at_unix_ms": record.expires_at_unix_ms
+                    }),
+                )?;
                 Ok(())
             }
             Err(rusqlite::Error::SqliteFailure(error, _))
@@ -635,6 +711,11 @@ impl SqliteDurableApprovalStore {
         ) {
             Ok(_) => {
                 tx.commit()?;
+                drop(connection);
+                self.append_audit_event(
+                    "approval.challenge_consumed",
+                    &serde_json::json!({ "consumed_at_unix_ms": consumed_at_unix_ms }),
+                )?;
                 Ok(())
             }
             Err(rusqlite::Error::SqliteFailure(error, _))
@@ -662,6 +743,11 @@ impl SqliteDurableApprovalStore {
             params![to_i64(invalidated_at_unix_ms)?, approval_id],
         )?;
         if changed == 1 {
+            drop(connection);
+            self.append_audit_event(
+                "approval.invalidated",
+                &serde_json::json!({ "invalidated_at_unix_ms": invalidated_at_unix_ms }),
+            )?;
             Ok(())
         } else {
             Err(DurableApprovalStoreError::ApprovalUnavailable)
@@ -898,6 +984,13 @@ fn to_i64(value: u64) -> Result<i64, DurableApprovalStoreError> {
 
 fn from_i64(value: i64) -> u64 {
     u64::try_from(value).unwrap_or_default()
+}
+
+fn current_unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -1202,31 +1295,23 @@ mod tests {
         initialize_schema(&connection).unwrap();
         let key = integrity_audit::test_key([0x33; 32]);
         let first_previous = [0_u8; 32];
-        let first_mac = integrity_audit_mac(
-            &key,
-            1,
-            10,
-            "event.one",
-            "{}",
-            &first_previous,
-        )
-        .unwrap();
-        let second_mac = integrity_audit_mac(
-            &key,
-            2,
-            20,
-            "event.two",
-            "{}",
-            &first_mac,
-        )
-        .unwrap();
+        let first_mac =
+            integrity_audit_mac(&key, 1, 10, "event.one", "{}", &first_previous).unwrap();
+        let second_mac = integrity_audit_mac(&key, 2, 20, "event.two", "{}", &first_mac).unwrap();
 
         connection
             .execute(
                 "INSERT INTO integrity_audit
                  (sequence, occurred_at_ms, event_type, payload_json, previous_mac, record_mac)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![1_i64, 10_i64, "event.one", "{}", first_previous.as_slice(), first_mac.as_slice()],
+                params![
+                    1_i64,
+                    10_i64,
+                    "event.one",
+                    "{}",
+                    first_previous.as_slice(),
+                    first_mac.as_slice()
+                ],
             )
             .unwrap();
         connection
@@ -1234,7 +1319,14 @@ mod tests {
                 "INSERT INTO integrity_audit
                  (sequence, occurred_at_ms, event_type, payload_json, previous_mac, record_mac)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![3_i64, 20_i64, "event.two", "{}", first_mac.as_slice(), second_mac.as_slice()],
+                params![
+                    3_i64,
+                    20_i64,
+                    "event.two",
+                    "{}",
+                    first_mac.as_slice(),
+                    second_mac.as_slice()
+                ],
             )
             .unwrap();
 

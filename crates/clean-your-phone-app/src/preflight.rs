@@ -4,8 +4,8 @@
 //! authorization token; callers must validate the trusted approval immediately before use.
 
 use clean_your_phone_core::{
-    AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPackageIdentity, CleanYourPhoneError, DeviceBackend,
-    DeviceConnectionState, DeviceId, PackageName,
+    AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPackageIdentity, CleanYourPhoneError,
+    DeviceBackend, DeviceConnectionState, DeviceId, PackageName,
 };
 use sha2::Digest;
 use thiserror::Error;
@@ -237,7 +237,15 @@ fn validate_approval_binding(
 async fn read_current_state<B: DeviceBackend>(
     backend: &B,
     plan: &CleanupPlan,
-) -> Result<(AndroidDevice, AndroidDeviceInfo, Vec<AndroidPackage>, Vec<AndroidPackageIdentity>), DevicePreflightError> {
+) -> Result<
+    (
+        AndroidDevice,
+        AndroidDeviceInfo,
+        Vec<AndroidPackage>,
+        Vec<AndroidPackageIdentity>,
+    ),
+    DevicePreflightError,
+> {
     let devices = backend.list_devices().await.map_err(backend_error)?;
     let matching: Vec<_> = devices
         .into_iter()
@@ -297,13 +305,21 @@ async fn read_current_state<B: DeviceBackend>(
             .inspect_package_identity(&plan.device_id, &package_name)
             .await
             .map_err(backend_error)?
-            .ok_or_else(|| DevicePreflightError::PackageIdentityUnavailable(item.package_name.clone()))?;
+            .ok_or_else(|| {
+                DevicePreflightError::PackageIdentityUnavailable(item.package_name.clone())
+            })?;
         if identity.package_name != package_name
             || identity.apk_paths.is_empty()
             || identity.signer_sha256.is_empty()
             || !identity.installed_for_user
-            || !identity.signer_sha256.iter().all(|digest| is_sha256_digest(digest))
-            || !identity.signer_sha256.windows(2).all(|pair| pair[0] < pair[1])
+            || !identity
+                .signer_sha256
+                .iter()
+                .all(|digest| is_sha256_digest(digest))
+            || !identity
+                .signer_sha256
+                .windows(2)
+                .all(|pair| pair[0] < pair[1])
             || !is_safe_android_path(&identity.code_path)
             || !identity.apk_paths.windows(2).all(|pair| pair[0] < pair[1])
             || identity.apk_paths.iter().any(|path| {
@@ -311,7 +327,9 @@ async fn read_current_state<B: DeviceBackend>(
                     || !path.starts_with(&format!("{}/", identity.code_path.trim_end_matches('/')))
             })
         {
-            return Err(DevicePreflightError::PackageIdentityUnavailable(item.package_name.clone()));
+            return Err(DevicePreflightError::PackageIdentityUnavailable(
+                item.package_name.clone(),
+            ));
         }
         identities.push(identity);
     }
@@ -328,7 +346,8 @@ fn is_safe_android_path(value: &str) -> bool {
         && !value.contains("//")
         && value.split('/').all(|segment| {
             segment.is_empty()
-                || (segment != "." && segment != ".."
+                || (segment != "."
+                    && segment != ".."
                     && segment.bytes().all(|byte| {
                         byte.is_ascii_alphanumeric()
                             || matches!(byte, b'.' | b'_' | b'-' | b'~' | b'+' | b'@' | b'=')
@@ -338,7 +357,9 @@ fn is_safe_android_path(value: &str) -> bool {
 
 fn is_sha256_digest(value: &str) -> bool {
     value.len() == 64
-        && value.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
 }
 
 fn first_changed_identity(
@@ -346,12 +367,17 @@ fn first_changed_identity(
     after: &[AndroidPackageIdentity],
 ) -> String {
     for previous in before {
-        match after.iter().find(|current| current.package_name == previous.package_name) {
+        match after
+            .iter()
+            .find(|current| current.package_name == previous.package_name)
+        {
             Some(current) if current == previous => {}
             _ => return previous.package_name.as_str().to_owned(),
         }
     }
-    after.last().map(|item| item.package_name.as_str().to_owned())
+    after
+        .last()
+        .map(|item| item.package_name.as_str().to_owned())
         .unwrap_or_else(|| "unknown package".to_owned())
 }
 
@@ -554,14 +580,21 @@ mod tests {
     #[tokio::test]
     async fn rejects_package_version_and_signer_identity_drift() {
         let (plan, approval, backend) = fixtures();
-        let evidence = DevicePreflightService.capture(&backend, &plan, &approval, 250).await.unwrap();
+        let evidence = DevicePreflightService
+            .capture(&backend, &plan, &approval, 250)
+            .await
+            .unwrap();
         let mut changed = backend;
         let identity = changed.identity.as_mut().unwrap();
         identity.version_code += 1;
         identity.signer_sha256 = vec!["b".repeat(64)];
         assert_eq!(
-            DevicePreflightService.revalidate(&changed, &evidence, &plan, &approval, 300).await,
-            Err(DevicePreflightError::PackageIdentityChanged("com.example.app".to_owned()))
+            DevicePreflightService
+                .revalidate(&changed, &evidence, &plan, &approval, 300)
+                .await,
+            Err(DevicePreflightError::PackageIdentityChanged(
+                "com.example.app".to_owned()
+            ))
         );
     }
 
@@ -570,7 +603,10 @@ mod tests {
         let (plan, approval, mut backend) = fixtures();
         backend.identity = None;
         assert_eq!(
-            DevicePreflightService.capture(&backend, &plan, &approval, 250).await.unwrap_err(),
+            DevicePreflightService
+                .capture(&backend, &plan, &approval, 250)
+                .await
+                .unwrap_err(),
             DevicePreflightError::PackageIdentityUnavailable("com.example.app".to_owned())
         );
     }

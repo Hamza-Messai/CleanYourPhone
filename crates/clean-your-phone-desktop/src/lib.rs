@@ -72,7 +72,10 @@ impl Render for DeviceDashboard {
         let manufacturer = self.info.manufacturer.as_deref().unwrap_or("Unknown");
         let model = self.info.model.as_deref().unwrap_or("Unknown");
         let android_release = self.info.android_release.as_deref().unwrap_or("Unknown");
-        let api = self.info.api_level.map_or_else(|| "Unknown".to_owned(), |v| v.to_string());
+        let api = self
+            .info
+            .api_level
+            .map_or_else(|| "Unknown".to_owned(), |v| v.to_string());
         let build = self.info.build_id.as_deref().unwrap_or("Unknown");
         let fingerprint = self.info.build_fingerprint.as_deref().unwrap_or("Unknown");
         let security_patch = self.info.security_patch.as_deref().unwrap_or("Unknown");
@@ -138,7 +141,9 @@ fn render_package_finding(
         .child(Label::new(format!("Package: {}", package.package_name)))
         .child(Label::new(format!("Origin: {:?}", package.origin)))
         .child(Label::new(format!("Finding status: {status}")))
-        .child(Label::new(format!("Classification / risk: {classification} / {risk}")))
+        .child(Label::new(format!(
+            "Classification / risk: {classification} / {risk}"
+        )))
         .child(Label::new(format!("Confidence: {confidence}")))
         .child(Label::new(format!("Read-only plan candidate: {candidate}")))
         .child(Label::new(format!("Rationale: {rationale}")))
@@ -157,9 +162,18 @@ fn render_package_identity(identity: &AndroidPackageIdentity) -> impl IntoElemen
         .flex_col()
         .p_3()
         .gap_2()
-        .child(Label::new(format!("Verified package identity: {}", identity.package_name)))
-        .child(Label::new(format!("Version: {} ({version_name})", identity.version_code)))
-        .child(Label::new(format!("Android user: {}", identity.android_user_id)))
+        .child(Label::new(format!(
+            "Verified package identity: {}",
+            identity.package_name
+        )))
+        .child(Label::new(format!(
+            "Version: {} ({version_name})",
+            identity.version_code
+        )))
+        .child(Label::new(format!(
+            "Android user: {}",
+            identity.android_user_id
+        )))
         .child(Label::new(format!("Package app ID: {}", identity.app_uid)))
         .child(Label::new(format!(
             "Installed / enabled / hidden / suspended: {} / {} / {} / {}",
@@ -169,7 +183,10 @@ fn render_package_identity(identity: &AndroidPackageIdentity) -> impl IntoElemen
             identity.suspended_for_user
         )))
         .child(Label::new(format!("Code path: {}", identity.code_path)))
-        .child(Label::new(format!("APK paths: {}", identity.apk_paths.join(", "))))
+        .child(Label::new(format!(
+            "APK paths: {}",
+            identity.apk_paths.join(", ")
+        )))
         .child(Label::new(format!("Signer SHA-256: {signers}")))
 }
 

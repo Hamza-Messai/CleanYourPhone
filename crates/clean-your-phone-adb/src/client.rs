@@ -481,7 +481,10 @@ impl AdbClient {
             ));
         }
         let code_path_prefix = format!("{}/", identity.code_path.trim_end_matches('/'));
-        if apk_paths.iter().any(|path| !path.starts_with(&code_path_prefix)) {
+        if apk_paths
+            .iter()
+            .any(|path| !path.starts_with(&code_path_prefix))
+        {
             return Err(CleanYourPhoneError::InvalidAdbOutput(
                 "installed APK paths do not belong to the package code path".to_owned(),
             ));
@@ -648,6 +651,7 @@ fn create_private_identity_temp_dir() -> Result<PathBuf, CleanYourPhoneError> {
             "cleanyourphone-identity-{}-{sequence}",
             std::process::id()
         ));
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         {
@@ -661,7 +665,8 @@ fn create_private_identity_temp_dir() -> Result<PathBuf, CleanYourPhoneError> {
         }
     }
     Err(CleanYourPhoneError::InvalidAdbOutput(
-        "could not allocate a unique temporary directory for package identity inspection".to_owned(),
+        "could not allocate a unique temporary directory for package identity inspection"
+            .to_owned(),
     ))
 }
 
