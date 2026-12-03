@@ -1,6 +1,6 @@
 use std::{
     fs::File,
-    io::{self, Read},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -35,6 +35,13 @@ enum Command {
         #[arg(value_name = "PACK_JSON")]
         input: PathBuf,
     },
+    /// Build a deterministic, schema-normalized JSON export without overwriting output.
+    Build {
+        #[arg(value_name = "PACK_JSON")]
+        input: PathBuf,
+        #[arg(short, long, value_name = "OUTPUT_JSON")]
+        output: PathBuf,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -53,6 +60,15 @@ struct ValidationSummary {
 struct DigestSummary {
     byte_count: usize,
     sha256: String,
+}
+
+#[derive(Debug, Serialize)]
+struct BuildSummary {
+    status: &'static str,
+    byte_count: usize,
+    sha256: String,
+    profile_count: usize,
+    package_count: usize,
 }
 
 fn main() -> ExitCode {
@@ -80,6 +96,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let summary = DigestSummary {
                 byte_count: bytes.len(),
                 sha256: sha256_hex(&bytes),
+            };
+            println!("{}", serde_json::to_string_pretty(&summary)?);
+        }
+        Command::Build { input, output } => {
+            let bytes = read_bounded(&input)?;
+            let text = std::str::from_utf8(&bytes)?;
+            let pack = parse_pack(text)?;
+            let output_bytes = deterministic_export(pack)?;
+            write_new_file(&output, &output_bytes)?;
+            let summary = BuildSummary {
+                status: "canonical_export_untrusted",
+                byte_count: output_bytes.len(),
+                sha256: sha256_hex(&output_bytes),
+                profile_count: serde_json::from_slice::<KnowledgePack>(&output_bytes)?.profiles.len(),
+                package_count: serde_json::from_slice::<KnowledgePack>(&output_bytes)?.packages.len(),
             };
             println!("{}", serde_json::to_string_pretty(&summary)?);
         }
@@ -124,6 +155,54 @@ fn summarize(pack: &KnowledgePack, exact_bytes: &[u8]) -> ValidationSummary {
     }
 }
 
+fn deterministic_export(mut pack: KnowledgePack) -> Result<Vec<u8>, serde_json::Error> {
+    pack.profiles.sort_by(|left, right| left.profile_id.cmp(&right.profile_id));
+    for profile in &mut pack.profiles {
+        profile.model_aliases.sort();
+        profile.product_names.sort();
+        profile.device_codenames.sort();
+        profile.fingerprint_prefixes.sort();
+    }
+
+    pack.packages.sort_by(|left, right| left.package_name.cmp(&right.package_name));
+    for package in &mut pack.packages {
+        package.dependencies.sort();
+        package.provided_services.sort();
+        package.required_services.sort();
+        package.compatibility.manufacturers.sort();
+        package.compatibility.device_codenames.sort();
+        package.compatibility.fingerprint_prefixes.sort();
+        package.evidence.sort_by(|left, right| {
+            (&left.source_id, &left.record_id, &left.source_version)
+                .cmp(&(&right.source_id, &right.record_id, &right.source_version))
+        });
+    }
+
+    let mut output = serde_json::to_vec_pretty(&pack)?;
+    output.push(b'\\n');
+    Ok(output)
+}
+
+/// Creates a new export only. Existing files and symlink targets are never overwritten.
+fn write_new_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if bytes.len() as u64 > MAX_PACK_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "canonical export exceeds the 16 MiB authoring-tool limit",
+        ));
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    if let Err(error) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return Err(error);
+    }
+    Ok(())
+}
+
 fn sha256_hex(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let digest = Sha256::digest(bytes);
@@ -156,6 +235,47 @@ mod tests {
         let input = Cursor::new(vec![b'x'; (MAX_PACK_BYTES + 1) as usize]);
         let error = read_bounded_reader(input).expect_err("oversized input must be rejected");
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn deterministic_export_is_independent_of_set_order() {
+        let original = parse_pack(include_str!("../../data/baseline.v1.json")).unwrap();
+        let mut reordered = original.clone();
+        reordered.profiles.reverse();
+        reordered.packages.reverse();
+        for profile in &mut reordered.profiles {
+            profile.model_aliases.reverse();
+            profile.product_names.reverse();
+            profile.device_codenames.reverse();
+            profile.fingerprint_prefixes.reverse();
+        }
+        for package in &mut reordered.packages {
+            package.dependencies.reverse();
+            package.provided_services.reverse();
+            package.required_services.reverse();
+            package.compatibility.manufacturers.reverse();
+            package.compatibility.device_codenames.reverse();
+            package.compatibility.fingerprint_prefixes.reverse();
+            package.evidence.reverse();
+        }
+
+        assert_eq!(
+            deterministic_export(original).unwrap(),
+            deterministic_export(reordered).unwrap()
+        );
+    }
+
+    #[test]
+    fn deterministic_export_downgrades_self_asserted_trust() {
+        let mut value: serde_json::Value =
+            serde_json::from_str(include_str!("../../data/baseline.v1.json")).unwrap();
+        value["source"]["trust"] = serde_json::Value::String("official_reviewed".into());
+        value["source"]["validation"] = serde_json::Value::String("signature_valid".into());
+        let imported = parse_pack(&value.to_string()).unwrap();
+        let exported = deterministic_export(imported).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&exported).unwrap();
+        assert_eq!(json["source"]["trust"], "unverified");
+        assert_eq!(json["source"]["validation"], "schema_valid");
     }
 
     #[test]

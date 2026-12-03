@@ -6,7 +6,7 @@ Status: authoring workflow and first offline validation utilities. This document
 
 Knowledge packs are data-only inputs to the resolver. They must never contain executable scripts, shell commands, hooks, policy overrides, credentials, private keys, or instructions for the application to execute. A schema-valid pack is still untrusted and may be inaccurate or unsafe.
 
-The current authoring CLI validates the existing schema and computes a digest of the exact bytes. It does not verify a release signature, check current revocations, register a source, record reviewer approval, activate a pack, or authorize a cleanup operation.
+The current authoring CLI validates the existing schema, computes a digest of the exact bytes, and provides a deterministic schema-normalized JSON export. It does not verify a release signature, check current revocations, register a source, record reviewer approval, activate a pack, or authorize a cleanup operation.
 
 ## Pack format
 
@@ -35,6 +35,8 @@ The commands are host-only and do not invoke ADB or access Android devices.
 - `validate` parses and validates the pack against the current schema, then prints a JSON summary with counts and the exact payload SHA-256. The status is `schema_valid_untrusted`.
 - `digest` prints the byte count and SHA-256 of the exact file bytes. Formatting or line-ending changes produce a different digest.
 - Inputs larger than 16 MiB are rejected.
+- `build` sorts set-like records and their set-like fields deterministically, normalizes imported trust/provenance to untrusted schema-valid values, writes a trailing LF, and creates a new output file without overwriting an existing file. Its status is `canonical_export_untrusted`.
+- `build` output remains data-only and unsigned. It is not registered, reviewed, activated, or executable.
 - The commands do not rewrite input files.
 
 A successful schema validation is not signature verification or editorial approval.
