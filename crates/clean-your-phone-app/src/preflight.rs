@@ -304,9 +304,11 @@ async fn read_current_state<B: DeviceBackend>(
             || !identity.installed_for_user
             || !identity.signer_sha256.iter().all(|digest| is_sha256_digest(digest))
             || !identity.signer_sha256.windows(2).all(|pair| pair[0] < pair[1])
+            || !is_safe_android_path(&identity.code_path)
             || !identity.apk_paths.windows(2).all(|pair| pair[0] < pair[1])
             || identity.apk_paths.iter().any(|path| {
-                !path.starts_with(&format!("{}/", identity.code_path.trim_end_matches('/')))
+                !is_safe_android_path(path)
+                    || !path.starts_with(&format!("{}/", identity.code_path.trim_end_matches('/')))
             })
         {
             return Err(DevicePreflightError::PackageIdentityUnavailable(item.package_name.clone()));
@@ -316,6 +318,22 @@ async fn read_current_state<B: DeviceBackend>(
     observations.sort_by(|left, right| left.package_name.cmp(&right.package_name));
     identities.sort_by(|left, right| left.package_name.cmp(&right.package_name));
     Ok((device, info, observations, identities))
+}
+
+fn is_safe_android_path(value: &str) -> bool {
+    !value.is_empty()
+        && value.starts_with('/')
+        && value.len() <= 4096
+        && value.is_ascii()
+        && !value.contains("//")
+        && value.split('/').all(|segment| {
+            segment.is_empty()
+                || (segment != "." && segment != ".."
+                    && segment.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric()
+                            || matches!(byte, b'.' | b'_' | b'-' | b'~' | b'+' | b'@' | b'=')
+                    }))
+        })
 }
 
 fn is_sha256_digest(value: &str) -> bool {

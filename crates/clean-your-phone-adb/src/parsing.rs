@@ -494,7 +494,7 @@ fn is_safe_remote_code_path(path: &str) -> bool {
                 || (segment != "." && segment != ".."
                     && segment.bytes().all(|byte| {
                         byte.is_ascii_alphanumeric()
-                            || matches!(byte, b'.' | b'_' | b'-' | b'~' | b'+' | b'@')
+                            || matches!(byte, b'.' | b'_' | b'-' | b'~' | b'+' | b'@' | b'=')
                     }))
         })
 }
@@ -646,6 +646,14 @@ mod tests {
         assert_eq!(parse_current_android_user_id("10\n").unwrap(), 10);
         assert!(parse_current_android_user_id("10\n11\n").is_err());
         assert!(parse_current_android_user_id("user 10\n").is_err());
+    }
+
+    #[test]
+    fn accepts_android_randomized_install_paths_with_base64_padding() {
+        let parsed = parse_package_apk_paths(
+            "package:/data/app/~~L_no4vk9HaTF2FdNk0W9TA==/com.example.app-U-qJtSkwMYR1ilsn6EHImQ==/base.apk\\n"
+        ).unwrap();
+        assert_eq!(parsed.len(), 1);
     }
 
     #[test]
