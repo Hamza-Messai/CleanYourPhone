@@ -1147,6 +1147,104 @@ mod tests {
     }
 
     #[test]
+    fn hmac_audit_chain_accepts_valid_rows_and_rejects_payload_tampering() {
+        let connection = Connection::open_in_memory().unwrap();
+        initialize_schema(&connection).unwrap();
+        let key = integrity_audit::test_key([0x5a; 32]);
+        let previous_mac = [0_u8; 32];
+        let payload = r#"{\"action\":\"scan-completed\"}"#;
+        let record_mac = integrity_audit_mac(
+            &key,
+            1,
+            1_700_000_000_000,
+            "scan.completed",
+            payload,
+            &previous_mac,
+        )
+        .unwrap();
+
+        connection
+            .execute(
+                "INSERT INTO integrity_audit
+                 (sequence, occurred_at_ms, event_type, payload_json, previous_mac, record_mac)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    1_i64,
+                    1_700_000_000_000_i64,
+                    "scan.completed",
+                    payload,
+                    previous_mac.as_slice(),
+                    record_mac.as_slice()
+                ],
+            )
+            .unwrap();
+
+        let (count, head) = verify_integrity_chain(&connection, &key).unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(head, record_mac);
+
+        connection
+            .execute(
+                "UPDATE integrity_audit SET payload_json = ?1 WHERE sequence = 1",
+                [r#"{\"action\":\"device-mutated\"}"#],
+            )
+            .unwrap();
+
+        assert!(matches!(
+            verify_integrity_chain(&connection, &key),
+            Err(DurableApprovalStoreError::IntegrityAuditCorrupt)
+        ));
+    }
+
+    #[test]
+    fn audit_chain_verification_rejects_missing_middle_sequences() {
+        let connection = Connection::open_in_memory().unwrap();
+        initialize_schema(&connection).unwrap();
+        let key = integrity_audit::test_key([0x33; 32]);
+        let first_previous = [0_u8; 32];
+        let first_mac = integrity_audit_mac(
+            &key,
+            1,
+            10,
+            "event.one",
+            "{}",
+            &first_previous,
+        )
+        .unwrap();
+        let second_mac = integrity_audit_mac(
+            &key,
+            2,
+            20,
+            "event.two",
+            "{}",
+            &first_mac,
+        )
+        .unwrap();
+
+        connection
+            .execute(
+                "INSERT INTO integrity_audit
+                 (sequence, occurred_at_ms, event_type, payload_json, previous_mac, record_mac)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![1_i64, 10_i64, "event.one", "{}", first_previous.as_slice(), first_mac.as_slice()],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO integrity_audit
+                 (sequence, occurred_at_ms, event_type, payload_json, previous_mac, record_mac)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![3_i64, 20_i64, "event.two", "{}", first_mac.as_slice(), second_mac.as_slice()],
+            )
+            .unwrap();
+
+        assert!(matches!(
+            verify_integrity_chain(&connection, &key),
+            Err(DurableApprovalStoreError::IntegrityAuditCorrupt)
+        ));
+    }
+
+    #[test]
     fn invalid_approval_binding_is_rejected() {
         let (store, operator, session) = fixture();
         let mut record = approval(&session, &operator);

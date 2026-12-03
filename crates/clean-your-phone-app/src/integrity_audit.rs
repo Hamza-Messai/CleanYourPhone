@@ -45,6 +45,11 @@ impl fmt::Debug for IntegrityKey {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn test_key(bytes: [u8; 32]) -> IntegrityKey {
+    IntegrityKey(bytes)
+}
+
 /// Serialize access to the same host credential. SQLite's IMMEDIATE transaction in the
 /// caller additionally serializes provisioning across processes using the same database.
 static KEYRING_ACCESS: OnceLock<Mutex<()>> = OnceLock::new();

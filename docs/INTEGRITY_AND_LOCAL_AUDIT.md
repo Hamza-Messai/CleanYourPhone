@@ -29,4 +29,6 @@ This protects retained records against undetected content edits, reordering, and
 - No CLI/MCP entrypoint exposes key provisioning or audit operations.
 - No native operator authentication, trusted human confirmation, package revalidation, or device mutation is enabled.
 
+The branch includes host-only regression tests for a valid chain, payload tampering, and missing sequence detection; these tests have not been run. The new `keyring` and `zeroize` dependencies were not resolved into `Cargo.lock` in this GitHub-only session; the lockfile must be refreshed before merge.
+
 A successful integrity-audit verification is not a trusted approval and never authorizes an Android operation.
