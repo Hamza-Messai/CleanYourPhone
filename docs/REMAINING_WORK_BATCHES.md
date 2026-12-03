@@ -25,7 +25,7 @@ The project is **not authorized or ready to mutate Android devices**. Production
 | 6. Live package identity and revalidation | Batch #86 | Initial read-only version/app ID/user state/APK path/signer observation and preflight drift rejection added on a stacked review branch; tests are unrun | Gate D acceptance matrix passes on fake fixtures and supported emulators; per-batch executor integration remains deferred until Gate B/C acceptance |
 | 7. Typed bounded mutation adapter | #87 | Separate mutation adapter; narrowly allow-listed disable/enable for one eligible user package; strict target, timeout, cancellation and batch bounds | Gate E preconditions pass; no arbitrary shell or unattended execution |
 | 8. Execution journal, verification and recovery | #88 | Durable intent/outcome journal, before/after observations, post-action verification, supported inverse operations, crash recovery | Failure-injection and recovery acceptance tests pass; ambiguous state stops for review |
-| 9. Knowledge authoring and community tooling | Batch #89 | Actual PR #82 adds `knowledge-pack validate` and `digest`; remaining deterministic build/export, protected offline signing, source/review workflow integration, OEM/ROM evidence expansion and contributor automation | Data-only community packs remain unable to execute commands or override policy |
+| 9. Knowledge authoring and community tooling | Batch #89 | Actual PR #82 adds `knowledge-pack validate` and `digest`; a stacked review branch adds deterministic schema-normalized export; protected offline signing, source/review workflow integration, OEM/ROM evidence expansion and contributor automation | Data-only community packs remain unable to execute commands or override policy |
 | 10. GUI foundation and shared workflows | #90 | Cross-platform GUI shell, device dashboard, scan/report/plan views, trusted confirmation integration, operation history | GUI uses the same Rust application/security services; no parallel policy implementation |
 | 11. Release readiness | #91 | Cross-platform tests, fuzz/property tests, emulator matrix, packaging, signing, checksums, changelog, user/developer docs and threat-model review | Release checklist complete; owner explicitly authorizes release |
 
@@ -66,6 +66,11 @@ The branch `feat/86-live-package-identity-revalidation` adds a live package iden
 
 This branch is not merged or validated. Regression tests were added but not run; no emulator or real device was used. Gate D remains incomplete until the supported Android fixture/emulator matrix and later per-batch execution integration are reviewed. No mutation method or command is introduced.
 
+
+
+### Batch #89 deterministic export slice (review branch)
+
+The current stacked branch adds `knowledge-pack build INPUT --output OUTPUT`. It validates through the existing parser, sorts order-insensitive records/collections, normalizes trust and evidence provenance to untrusted schema-valid values, emits stable pretty JSON with a final LF, and creates a new output file without overwriting an existing path. The result is unsigned and cannot be registered, reviewed, activated, or authorize actions. Tests are present but unrun. Protected offline signing and end-to-end source/review workflow remain future work.
 
 ## Security gates and hard dependencies
 
