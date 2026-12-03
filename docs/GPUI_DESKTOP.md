@@ -84,7 +84,7 @@ The `ConfirmationReview` component renders:
 - Plan executable flag.
 - Every proposed package operation, including action, classification, risk, confidence, rationale, preconditions, policy decision, and evidence references.
 
-All three presentation components have no Confirm/Execute button, no event handlers, and cannot mint a receipt. Data must be produced by the shared application layer and passed in by a future owner-reviewed workflow. The components do not open ADB sessions or refresh data themselves. Closing the shell simply exits this prototype; it is not yet routed into a pending confirmation challenge. PR #80 must add the trusted provider/coordinator integration and prove that close, Escape, shutdown, timeout, focus/session loss, and plan drift cancel rather than approve.
+All three presentation components have no Confirm/Execute button, no event handlers, and cannot mint a receipt. Data must be produced by the shared application layer and passed in by a future owner-reviewed workflow. The components do not open ADB sessions or refresh data themselves. Closing the shell simply exits this prototype; it is not yet routed into a pending confirmation challenge. Roadmap Batch #83 must add the trusted provider/coordinator integration and prove that close, Escape, shutdown, timeout, focus/session loss, and plan drift cancel rather than approve. Actual GitHub PR #80 is the Windows validation workflow; it does not implement Gate B.
 
 ## Localization and accessibility validation
 
