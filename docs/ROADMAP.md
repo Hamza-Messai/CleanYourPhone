@@ -103,10 +103,10 @@ The owner approved deferring roadmap Batch #82 (native host authentication) unti
 ## Phase 5 — Community Ecosystem
 - Official signed data repository and update metadata.
 - Cryptographic signature verification, pinned maintainer keys, key rotation, and signed revocation state.
-- Community data-pack schema and validation CLI.
+- [x] Community data-pack schema and validation CLI (actual PR #82).\n- [x] Deterministic schema-normalized pack export (review branch; unsigned and not activated).
 - Trusted source registry with explicit activation, revocation, and key-rotation policy.
 - Device test submissions and compatibility evidence.
-- Review workflow and contributor documentation.
+- Contributor documentation is present.\n- [ ] Trusted source/review workflow and protected offline signing remain incomplete and depend on reviewer authentication and secure key handling.
 - Later: reviewed plugin SDK, permission declaration, and isolation.
 **Exit:** community contributions cannot bypass core policy.
 
@@ -145,3 +145,10 @@ This is a reviewable storage slice, not Gate C completion and not permission to 
 ### OS-protected integrity and audit foundation — Batch #85
 
 The review branch adds a per-database key stored in the native OS credential manager and an HMAC-linked, size-bounded SQLite audit chain. It does not authenticate the existing approval/session snapshots, encrypt the database, detect audit suffix truncation, or implement authenticated backup/restore. The branch remains unmerged and unvalidated.
+### Initial Batch #89 review-branch export
+
+A deterministic, schema-normalized, unsigned pack build/export command is present on a stacked review branch. It sorts order-insensitive content and normalizes imported trust/provenance to untrusted values. It does not sign, register, review, or activate a pack.
+
+### Initial Batch #90 review-branch UI
+
+The GPUI crate now contains caller-fed read-only components for device/build details, package findings and identity, and non-executable cleanup proposals. No ADB, trust provider, confirmation, or execution action is wired. Localization/accessibility and platform validation remain outstanding.

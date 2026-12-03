@@ -7,13 +7,19 @@ Updated: 2026-12-03 (PRs #70, #71, #73–#83 merged; actual PR #82 is the first 
 - Validation uses the existing schema parser, rejects inputs above 16 MiB, and reports `schema_valid_untrusted`; it does not verify signatures, query revocations, register sources, record review, or activate packs.
 - Digest reports SHA-256 over exact input bytes without rewriting the file.
 - Added tests for the bundled baseline, size rejection, and deterministic digest. No additional tests or CI were run during the current follow-up.
-- Remaining #89 work: deterministic build/export, protected offline signing, source/review workflow integration, OEM/ROM evidence expansion, and contributor automation.
+- Remaining Batch #89 work: protected offline signing, trusted source/review workflow integration, OEM/ROM evidence expansion, and contributor automation. A deterministic export slice is on a separate review branch.
 
 ### Offline knowledge pack deterministic export (roadmap Batch #89; review branch)
 - Added `knowledge-pack build INPUT --output OUTPUT` to parse/validate the existing schema and emit a deterministic JSON export.
 - Export sorts profiles, packages, compatibility sets, dependency/service sets, and evidence references; it normalizes imported trust/provenance to untrusted schema-valid values and emits a final LF.
 - Output is bounded to 16 MiB and is created with `create_new`; existing files are not overwritten. The export remains unsigned, unregistered, unreviewed, and inactive.
-- Regression tests cover stable export under set ordering and removal of self-asserted trust. They have not been run. No signing or source/review integration is present.
+- Regression tests cover stable export under set ordering and removal of self-asserted trust. They have not been run. No signing or source/review integration is present. The change is on a separate stacked branch and is not merged or validated.
+
+### Desktop read-only workspace foundation (roadmap Batch #90; review branch)
+- Added caller-fed GPUI components for device overview, package findings, live package identity details, and cleanup proposal presentation.
+- Components display only supplied data; they do not open ADB sessions, refresh observations, create approvals, or execute operations.
+- No confirm/cancel/execute buttons or interaction handlers were added. Trusted confirmation and operation history remain deferred until Gate B and Gate C are accepted.
+- The UI is a presentation foundation only. No localization, accessibility, or cross-platform rendering checks were run.
 
 ### Repository refresh host integration (Gate A partial)
 - The shared application crate exposes a production refresh entrypoint using the pinned root and SQLite trust state. The default database path is per-user and platform-specific; the app-managed Unix trust directory/file are restricted to 0700/0600 and symlink database targets/direct parent directories are rejected. Custom Unix database files are mode 0600 without changing their parent directory. Windows uses APPDATA and inherited ACLs without verification.

@@ -22,7 +22,7 @@ The v0.12.0 release is a minor release with breaking changes from v0.11.0. The e
 - `clean-your-phone-desktop` owns the GPUI application entry point and presentation components.
 - The desktop crate consumes the public immutable `TrustedConfirmationView`; it does not construct challenges, principals, receipts, approval records, or providers.
 - The `DesktopShell` remains a non-connected startup shell. `DeviceDashboard` displays only caller-supplied device, package, finding, and package-identity observations; it owns no ADB service. `CleanupProposalReview` displays a non-executable proposal without confirmation controls. `ConfirmationReview` renders the exact immutable trusted view when supplied by future trusted application wiring.
-- No Confirm action, provider wiring, ADB call, device mutation, credential prompt, or JavaScript extension is present.
+- No confirmation action, provider wiring, ADB call, device mutation, credential prompt, or JavaScript extension is present. The initial DeviceDashboard and CleanupProposalReview components accept caller-supplied data only and have no interaction handlers.
 - Workspace `unsafe_code = "forbid"` remains in force. Native HWND/LocalAuthentication/Polkit integration is deferred; no FFI or raw native handle is used in this PR.
 
 ## Toolchain and platform prerequisites
