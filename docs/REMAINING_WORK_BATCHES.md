@@ -1,6 +1,6 @@
 # Remaining Work and Execution Batches
 
-**Baseline:** `main` after actual PR #88 (2026-12-03). PR #82 is the first Batch #89 CLI slice; PR #83 is Batch #84 SQLite storage; PR #84 is Batch #85 OS-key/audit; PR #85 is Batch #86 live identity; PR #86 is Batch #89 deterministic export/offline verification; PR #87 is Batch #90 read-only GPUI; PR #88 documents Gate B platform constraints. Roadmap batch numbers are sequence labels, not GitHub PR numbers.  
+**Baseline:** `main` after PR #90 merge commit `24c98dc` (2026-12-03). PR #82 is Batch #89 CLI slice; PR #83 is Batch #84 SQLite storage; PR #84 is Batch #85 OS-key/audit; PR #85 is Batch #86 live identity; PR #86 is Batch #89 deterministic export/offline verification; PR #87 is Batch #90 read-only GPUI; PR #88 documents Gate B platform constraints; PR #89 reconciled docs; PR #90 recovered CI and wired protected durable-store integrity lifecycle audit events. Roadmap batch numbers are sequence labels, not GitHub PR numbers.  
 **Status:** Approved execution plan; batches are planned, not implemented until their PRs are merged.  
 **Planning rule:** PR numbers below are indicative sequence labels, not pre-created pull requests.
 
@@ -139,9 +139,9 @@ A new branch proposes the first isolated SQLite persistence layer for session co
 
 This slice does not provide OS-key protection, authenticated database integrity, backup/restore, secure cross-platform path/ACL handling, production trusted approval wiring, or mutation authorization. Those remain Gate C requirements. Validation tests were added but have not been run locally; the Windows PR workflow is required before review/merge.
 
-## Current verified baseline after PR #89 — 2026-12-03
+## Current verified baseline after PR #90 — 2026-12-03
 
-- `main` is the only branch currently present; no PRs were open at verification time.
-- PRs #84–#88 are merged: Batch #85 key/audit foundation; Batch #86 live package identity; Batch #89 deterministic export/offline verification; Batch #90 read-only desktop views; Gate B architecture documentation.
-- The latest observed Actions run for main commit `33c36ff6be901cb6dfe5ca8cbfed54247f9f0c5a` is reported `in_progress`, with formatting and strict Clippy failed and workspace tests still running. Do not treat it as green until a completed successful conclusion is visible.
-- Immediate safe work: reconcile and maintain documentation; finish persisted-row integrity and backup/recovery foundations; add fake-backend/parser/emulator acceptance for Gate D; expand knowledge authoring safely; complete read-only desktop orchestration. Native authentication and trusted confirmation require a reviewed safe Windows HWND wrapper and remain fail-closed. Do not start device mutation before Gates A–D are complete and reviewed.
+- `main` is at merge commit `24c98dc14481169c206d2db101eac120adb066a7` (PR #90). No open PRs were observed at verification time.
+- PRs #84–#90 are merged: Batch #85 key/audit foundation; Batch #86 live package identity; Batch #89 deterministic export/offline signed inspection; Batch #90 read-only desktop views; Gate B architecture documentation; docs reconciliation; CI recovery with pinned Rust 1.100.0 toolchain/formatter and protected durable-store integrity lifecycle audit wiring.
+- GitHub Actions run [47169699118](https://github.com/Hamza-Messai/CleanYourPhone/actions/runs/47169699118) for PR #90 head `5f69229` completed **success** on Windows: formatting pass, strict Clippy pass (`-D warnings`), workspace tests pass.
+- Immediate safe work: finish Gate C persisted-row authentication/integrity/backup/recovery; add fake-backend/parser/emulator acceptance for Gate D; complete Gate A review/activation/anti-rollback evidence; continue Batch #89 knowledge authoring and Batch #90 read-only desktop orchestration. Native authentication and trusted confirmation require a reviewed safe Windows HWND/wrapper path and remain fail-closed. Do not start device mutation before Gates A–D are complete and independently reviewed.

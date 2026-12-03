@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated: 2026-12-03 after PRs #84–#88 merged. Actual PR #82 is the first Batch #89 CLI slice; #83 is the Batch #84 SQLite storage slice; #84 is Batch #85 OS-key/audit foundation; #85 is Batch #86 live package identity; #86 is Batch #89 deterministic export and offline signed inspection; #87 is Batch #90 read-only desktop views; #88 documents the Gate B native-authentication boundary.
+Updated: 2026-12-03 after PR #90 merged (24c98dc, CI run 47169699118 green: formatting/clippy/workspace tests). Actual PR #82 is the first Batch #89 CLI slice; #83 is Batch #84 SQLite storage; #84 is Batch #85 OS-key/audit foundation; #85 is Batch #86 live package identity; #86 is Batch #89 deterministic export and offline signed inspection; #87 is Batch #90 read-only desktop views; #88 documents Gate B native-authentication boundary; #89 reconciled docs; #90 pinned Rust 1.100.0 formatting/toolchain and wired protected durable-store integrity lifecycle audits.
 
 ### Offline knowledge pack authoring (actual PR #82; first Batch #89 slice)
 - Added the `knowledge-pack` host-only CLI with `validate` and `digest` commands.

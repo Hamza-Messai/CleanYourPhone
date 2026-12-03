@@ -2,6 +2,8 @@
 
 Each phase must produce testable deliverables. No phase silently expands the approved scope.
 
+**Status update (2026-12-03):** main is at 24c98dc after PR #90 merge. Rust workspace validation run 47169699118 passed on Windows (formatting, strict clippy -D warnings, workspace tests). Gate A-D remain incomplete/unaccepted; no device mutation is enabled.
+
 ## Phase 0 — Specification and technical validation
 - Finalize product, architecture, safety, CLI/MCP contracts, schemas, and contribution workflow.
 - Verify ADB behavior on Android 11+ and supported host OSes.
