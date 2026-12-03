@@ -21,7 +21,7 @@ The v0.12.0 release is a minor release with breaking changes from v0.11.0. The e
 - `clean-your-phone-app` remains a UI-independent shared application-services crate.
 - `clean-your-phone-desktop` owns the GPUI application entry point and presentation components.
 - The desktop crate consumes the public immutable `TrustedConfirmationView`; it does not construct challenges, principals, receipts, approval records, or providers.
-- The current `DesktopShell` is an empty startup shell. `ConfirmationReview` renders the exact view when supplied by future trusted application wiring.
+- The `DesktopShell` remains a non-connected startup shell. `DeviceDashboard` displays only caller-supplied device, package, finding, and package-identity observations; it owns no ADB service. `CleanupProposalReview` displays a non-executable proposal without confirmation controls. `ConfirmationReview` renders the exact immutable trusted view when supplied by future trusted application wiring.
 - No Confirm action, provider wiring, ADB call, device mutation, credential prompt, or JavaScript extension is present.
 - Workspace `unsafe_code = "forbid"` remains in force. Native HWND/LocalAuthentication/Polkit integration is deferred; no FFI or raw native handle is used in this PR.
 
@@ -72,6 +72,11 @@ The first build compiles the GPUI dependency graph and can take a while. The des
 
 ## Review UI contract
 
+The read-only workspace components render:
+
+- `DeviceDashboard`: connection state, device/build properties, security patch level, package inventory, classifications, confidence, rationale, and any available package-identity observations.
+- `CleanupProposalReview`: plan ID, selected device, creation time, proposed operation list, and the non-executable state.
+
 The `ConfirmationReview` component renders:
 
 - Selected device identifier.
@@ -79,7 +84,7 @@ The `ConfirmationReview` component renders:
 - Plan executable flag.
 - Every proposed package operation, including action, classification, risk, confidence, rationale, preconditions, policy decision, and evidence references.
 
-The component deliberately has no Confirm button and cannot mint a receipt. Closing the shell simply exits this prototype; it is not yet routed into a pending confirmation challenge. PR #80 must add the trusted provider/coordinator integration and prove that close, Escape, shutdown, timeout, focus/session loss, and plan drift cancel rather than approve.
+All three presentation components have no Confirm/Execute button, no event handlers, and cannot mint a receipt. Data must be produced by the shared application layer and passed in by a future owner-reviewed workflow. The components do not open ADB sessions or refresh data themselves. Closing the shell simply exits this prototype; it is not yet routed into a pending confirmation challenge. PR #80 must add the trusted provider/coordinator integration and prove that close, Escape, shutdown, timeout, focus/session loss, and plan drift cancel rather than approve.
 
 ## Localization and accessibility validation
 
