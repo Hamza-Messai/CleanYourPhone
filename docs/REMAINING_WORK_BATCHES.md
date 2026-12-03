@@ -26,7 +26,7 @@ The project is **not authorized or ready to mutate Android devices**. Production
 | 7. Typed bounded mutation adapter | #87 | Separate mutation adapter; narrowly allow-listed disable/enable for one eligible user package; strict target, timeout, cancellation and batch bounds | Gate E preconditions pass; no arbitrary shell or unattended execution |
 | 8. Execution journal, verification and recovery | #88 | Durable intent/outcome journal, before/after observations, post-action verification, supported inverse operations, crash recovery | Failure-injection and recovery acceptance tests pass; ambiguous state stops for review |
 | 9. Knowledge authoring and community tooling | Batch #89 | Actual PR #82 adds `knowledge-pack validate` and `digest`; a stacked review branch adds deterministic schema-normalized export; protected offline signing, source/review workflow integration, OEM/ROM evidence expansion and contributor automation | Data-only community packs remain unable to execute commands or override policy |
-| 10. GUI foundation and shared workflows | #90 | Cross-platform GUI shell, device dashboard, scan/report/plan views, trusted confirmation integration, operation history | GUI uses the same Rust application/security services; no parallel policy implementation |
+| 10. GUI foundation and shared workflows | #90 | Initial caller-fed read-only GPUI device dashboard, package findings/identity, and cleanup proposal renderers on a stacked review branch; orchestration, localization/accessibility, trusted confirmation and history remain incomplete | GUI uses shared Rust application/security services; no parallel policy implementation |
 | 11. Release readiness | #91 | Cross-platform tests, fuzz/property tests, emulator matrix, packaging, signing, checksums, changelog, user/developer docs and threat-model review | Release checklist complete; owner explicitly authorizes release |
 
 Batch scopes may be split if implementation size or security review warrants it. They may be combined only when dependency boundaries and acceptance criteria remain independently reviewable.
@@ -76,6 +76,11 @@ The current stacked branch adds `knowledge-pack build INPUT --output OUTPUT`. It
 ### Batch #89 offline verification slice (review branch)
 
 The same Batch #89 branch now adds `knowledge-pack verify-signed`. It starts from the compiled production root, applies explicitly supplied signed root/release key rotations and key revocations, requires a fresh root-signed source-revocation snapshot, and verifies the exact payload digest and signed manifest binding. It intentionally has no trusted sequence high-water mark or monotonic clock checkpoint, so the result is labelled `rollback_unchecked`, `editorial_trust=unverified`, and `activated=false`. The verifier cannot register or activate packs. Tests are present but unrun.
+
+
+## Batch #90 read-only desktop review-branch slice
+
+The branch `feat/90-read-only-desktop-workflows` adds caller-fed GPUI components for device/build overview, package inventory/findings, live package identity, and non-executable cleanup proposal display. It adds no ADB client or UI action, cannot refresh state or mint trust evidence, and has no confirm/execute controls. Localization/accessibility/platform validation and trusted workflows remain incomplete.
 
 ## Security gates and hard dependencies
 

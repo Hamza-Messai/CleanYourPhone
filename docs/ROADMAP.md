@@ -145,3 +145,6 @@ This is a reviewable storage slice, not Gate C completion and not permission to 
 ### OS-protected integrity and audit foundation — Batch #85
 
 The review branch adds a per-database key stored in the native OS credential manager and an HMAC-linked, size-bounded SQLite audit chain. It does not authenticate the existing approval/session snapshots, encrypt the database, detect audit suffix truncation, or implement authenticated backup/restore. The branch remains unmerged and unvalidated.
+### Initial Batch #90 read-only desktop review branch
+
+The GPUI desktop crate includes caller-fed read-only components for device/build overview, package inventory and findings, complete package-identity observations, and non-executable cleanup proposal presentation. The components do not open ADB sessions, refresh observations, confirm or execute plans, or mint trust evidence. Shared workflow orchestration, trusted confirmation, operation history, Arabic RTL, localization, accessibility, and cross-platform rendering acceptance remain incomplete.
