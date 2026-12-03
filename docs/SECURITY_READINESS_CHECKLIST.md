@@ -242,25 +242,15 @@ Acceptance:
 
 ### Gate D — Live package identity and pre-execution revalidation
 
-Implementation work:
+Batch #86 review-branch implementation now has a first read-only observation slice:
+- [ ] Validate parser fixtures for both current `appId` and legacy `userId` forms, foreground-user selection, package-block ambiguity, and OEM output variants.
+- [ ] Validate ADB collection with a fake executable/backend and verify timeout, output bound, path mismatch, split mismatch, and cleanup failure cases.
+- [ ] Validate extracted APK package/version with `aapt` and every split signer with `apksigner`; test missing/duplicate/changed signer fingerprints.
+- [ ] Run emulator acceptance across the minimum supported API 30 baseline and supported newer Android releases.
+- [ ] Integrate fresh Gate D identity collection into a future executor immediately before every bounded batch, only after Gates A–C and Gate B are accepted.
 
-1. Extend read-only ADB inspection to obtain the target package's installed version/version code, APK paths, and signing-certificate digest using bounded, structured commands.
-2. Record the exact observations used when approval is presented.
-3. Immediately before each batch, revalidate:
-   - authenticated principal and session;
-   - approval status, expiry, and revocation;
-   - plan digest, device identity, build fingerprint, and selected user;
-   - package installed state, version, signing-certificate digest, and relevant enabled state;
-   - source signature/revocation status and policy compatibility;
-   - operation-specific preconditions.
-4. Use a short, configurable evidence lifetime and require fresh inspection after any delay, reconnect, process restart, or unexpected output.
-5. Treat unavailable/ambiguous version or signer evidence as a rejection for operations that require it.
+The current branch does not provide atomic package-manager snapshots. It re-reads current user, package metadata, and APK paths after extraction to bound the observation interval. It is not merged or validated; no real device/emulator was accessed. Gate D is still incomplete and no device mutation is authorized.
 
-Acceptance:
-
-- Package replacement, version change, signer change, device reconnect to a different identity, build change, approval expiry, source revocation, or plan mutation blocks execution.
-- Revalidation happens immediately before **each** small batch, not just once before the whole plan.
-- No preflight result is accepted as a reusable bearer token.
 
 ### Gate E — Bounded executor, verification, and recovery
 

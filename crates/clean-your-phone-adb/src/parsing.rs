@@ -607,6 +607,8 @@ mod tests {
             "    versionCode=42 minSdk=23 targetSdk=35\n",
             "    versionName=2.4.1\n",
             "    User 0: ceDataInode=123 installed=true hidden=false suspended=false stopped=false enabled=0\n",
+            "  Queries:\n",
+            "    User 0:\n",
         );
         let parsed = parse_package_identity(&input, &package, 0).unwrap();
         assert_eq!(parsed.package_name, package);

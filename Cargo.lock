@@ -1025,6 +1025,7 @@ name = "clean-your-phone-adb"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "clean-your-phone-apk",
  "clean-your-phone-core",
  "serde",
  "serde_json",
