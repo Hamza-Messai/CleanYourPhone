@@ -547,7 +547,7 @@ fn is_safe_remote_apk_path(path: &str) -> bool {
                     && segment != ".."
                     && segment.bytes().all(|byte| {
                         byte.is_ascii_alphanumeric()
-                            || matches!(byte, b'.' | b'_' | b'-' | b'~' | b'+' | b'@')
+                            || matches!(byte, b'.' | b'_' | b'-' | b'~' | b'+' | b'@' | b'=')
                     }))
         })
         && !path.contains("//")
@@ -602,7 +602,7 @@ mod tests {
         let input = concat!(
             "Packages:\n",
             "  Package [com.example.app] (abc123):\n",
-            "    userId=10123\n",
+            "    appId=10123\n",
             "    codePath=/data/app/com.example.app-1\n",
             "    versionCode=42 minSdk=23 targetSdk=35\n",
             "    versionName=2.4.1\n",
