@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated: 2026-12-03 (PRs #70, #71, #73–#83 merged; actual PR #82 is the first Batch #89 authoring slice, actual PR #83 is the Batch #84 storage slice; roadmap Batch #85/#86 work is on stacked review branches)
+Updated: 2026-12-03 after PRs #84–#88 merged. Actual PR #82 is the first Batch #89 CLI slice; #83 is the Batch #84 SQLite storage slice; #84 is Batch #85 OS-key/audit foundation; #85 is Batch #86 live package identity; #86 is Batch #89 deterministic export and offline signed inspection; #87 is Batch #90 read-only desktop views; #88 documents the Gate B native-authentication boundary.
 
 ### Offline knowledge pack authoring (actual PR #82; first Batch #89 slice)
 - Added the `knowledge-pack` host-only CLI with `validate` and `digest` commands.
@@ -9,31 +9,31 @@ Updated: 2026-12-03 (PRs #70, #71, #73–#83 merged; actual PR #82 is the first 
 - Added tests for the bundled baseline, size rejection, and deterministic digest. No additional tests or CI were run during the current follow-up.
 - Remaining #89 work: deterministic build/export, protected offline signing, source/review workflow integration, OEM/ROM evidence expansion, and contributor automation.
 
-### Offline knowledge pack deterministic export (roadmap Batch #89; review branch)
+### Offline knowledge pack deterministic export (roadmap Batch #89; merged in PR #86)
 - Added `knowledge-pack build INPUT --output OUTPUT` to parse/validate the existing schema and emit a deterministic JSON export.
 - Export sorts profiles, packages, compatibility sets, dependency/service sets, and evidence references; it normalizes imported trust/provenance to untrusted schema-valid values and emits a final LF.
 - Output is bounded to 16 MiB and is created with `create_new`; existing files are not overwritten. The export remains unsigned, unregistered, unreviewed, and inactive.
 - Regression tests cover stable export under set ordering and removal of self-asserted trust. They have not been run. No signing or source/review integration is present.
 
-### Offline signed knowledge inspection (roadmap Batch #89; review branch)
+### Offline signed knowledge inspection (roadmap Batch #89; merged in PR #86)
 - Added `knowledge-pack verify-signed` accepting exact payload bytes, a signed manifest, an offline root/release-key rotation and revocation bundle, and a fresh signed source-revocation snapshot.
 - Verification starts from the compiled production root, applies root-authorized root/release-key rotations and key revocations, checks the signed snapshot freshness and all source-revocation statements, then verifies pack signature, exact payload digest, source/pack/version binding, expiry, and minimum client version.
 - The report status explicitly says `rollback_unchecked`; no trusted high-water mark or monotonic clock checkpoint is available in this standalone CLI.
 - Successful verification leaves editorial trust `unverified` and reports `activated=false`. The command does not register, persist, review, or activate a pack.
 - Trust metadata is bounded to 4 MiB per input and 1,024 statements per bundle section. Tests have not been run.
 
-### Desktop read-only workspace foundation (roadmap Batch #90; stacked review branch)
+### Desktop read-only workspace foundation (roadmap Batch #90; merged in PR #87)
 - Added caller-fed GPUI components for device overview, package findings, live package identity details, and non-executable cleanup proposal presentation.
 - Components display only supplied data; they do not open ADB sessions, refresh observations, create approvals, or execute operations.
 - No confirm/cancel/execute buttons or interaction handlers were added. Trusted confirmation and operation history remain deferred until Gate B and Gate C are accepted.
-- The presentation components are not yet wired into shared scan orchestration. Localization, accessibility, and cross-platform rendering checks have not been run.
+- The presentation components are merged but are not yet wired into shared scan orchestration. Localization, accessibility, and cross-platform rendering checks have not been run.
 
 ### Repository refresh host integration (Gate A partial)
 - The shared application crate exposes a production refresh entrypoint using the pinned root and SQLite trust state. The default database path is per-user and platform-specific; the app-managed Unix trust directory/file are restricted to 0700/0600 and symlink database targets/direct parent directories are rejected. Custom Unix database files are mode 0600 without changing their parent directory. Windows uses APPDATA and inherited ACLs without verification.
 - CLI exposes the explicit `repository-refresh` command. MCP exposes `refresh_repository_metadata`; startup refresh is opt-in via `CLEANYOURPHONE_REFRESH_ON_STARTUP=1` and fails closed before serving if configured refresh fails. Normal startup and inspection remain offline.
 - Root rotations are applied before revocations and the signed index. No knowledge pack is activated.
 - Lost-root policy is documented: no unsigned reset or remote root replacement; recovery requires a separately reviewed application release with a newly pinned root. Automated recovery is not implemented.
-- Still incomplete: OS key-store integration, authenticated backup, tamper-evident audit, Windows ACL verification, production trusted approval/session wiring and integrity validation, and any OS resume scheduler. Actual PR #83 implements the first Batch #84 SQLite storage slice. Persisted approval payloads remain unverified and cannot authorize actions. The current Batch #85 review branch adds an OS credential-store integrity key and HMAC audit-chain foundation; it is not merged or validated.
+- Still incomplete: OS key-store integration, authenticated backup, tamper-evident audit, Windows ACL verification, production trusted approval/session wiring and integrity validation, and any OS resume scheduler. Actual PR #83 implements the first Batch #84 SQLite storage slice. Persisted approval payloads remain unverified and cannot authorize actions. Merged PR #84 adds an OS credential-store integrity key and HMAC audit-chain foundation; persisted session/approval rows remain unauthenticated.
 
 ### Gate B — native host authentication and trusted confirmation (not implemented; roadmap Batches #82–#83)
 - The application retains nonce-bound authentication/confirmation contracts, the exact-plan view, and the default fail-closed host provider. No production Windows/macOS/Linux authenticator or trusted Confirm/Cancel decision path exists.
@@ -41,7 +41,7 @@ Updated: 2026-12-03 (PRs #70, #71, #73–#83 merged; actual PR #82 is the first 
 - Windows desktop UserConsentVerifier requires an app-owned `HWND`; its current Rust desktop interop binding is `unsafe`, while this workspace forbids unsafe code. No lint relaxation or unreviewed FFI wrapper is acceptable. A reviewed safe binding and HWND ownership contract are prerequisites.
 - macOS LocalAuthentication and Linux interactive desktop-agent adapters also require reviewed safe bindings and stable OS-account-to-`LocalOperatorId` mapping.
 - OS user verification and human consent remain separate. Authentication alone must never approve a cleanup plan; the exact immutable plan requires an app-owned explicit Confirm/Cancel decision with close/Escape/timeout/provider-error cancellation.
-- No code path claims native authentication. `HostTrustCapabilities::is_gate_b_ready()` remains false and `FailClosedHostTrustProvider` remains the default. Gate B is incomplete; no approval or device mutation is enabled.
+- No code path claims native authentication. `HostTrustCapabilities::is_gate_b_ready()` remains false and `FailClosedHostTrustProvider` remains the default. PR #88 documents the boundary only. Gate B is incomplete; no trusted approval or device mutation is enabled.
 
 ### Gate B — challenge evidence and confirmation presentation (contract foundation)
 - Authentication and human-confirmation challenges now carry independently generated 256-bit OS-random nonces; random-source failure rejects challenge creation.
@@ -55,11 +55,11 @@ Updated: 2026-12-03 (PRs #70, #71, #73–#83 merged; actual PR #82 is the first 
 - PR #77 adds the workspace `Cargo.lock` and applies `cargo fmt --all` across the workspace.
 - PR #78 is merged and contains the first build/Clippy repair batch, including the trust-store evidence mapping, explicit ADB extraction vector type, and resolver enum-size reductions. The subsequent Windows validation report exposed additional app, trust-store test, APK test, and strict-Clippy issues; the formatter check was not repeated after the formatter command.
 - PR #79 is merged but the subsequent local report still exposed CLI/MCP serialization, test dependency, and authentication-test compile errors. PR #80 adds a Windows CI workflow for formatting, all-target workspace tests, and strict Clippy. Its initial run exposed newline-style and formatter-version drift before reaching compilation; PR #81 addresses these reproducibility and compile/test/lint issues. CI is not green until PR #81 completes successfully.
-- **Still not implemented:** production Windows/macOS/Linux authentication adapters, OS-account mapping, wiring the review component into `HumanConfirmationProvider`/`TrustedApprovalCoordinator`, deliberate confirm/cancel decisions, window-close/Escape cancellation delivery, durable challenge consumption through the coordinator across restart, and authenticated reviewer identity. The Windows HWND/unsafe-binding constraint and safe-wrapper requirement are documented in `docs/NATIVE_HOST_AUTHENTICATION.md`. PR #76 is a presentation foundation only; PRs #77–#81 are build/quality maintenance. Actual PR #82 and #83 implement unrelated initial slices for Batch #89 and Batch #84 respectively. Native authentication and trusted confirmation remain future roadmap batches and were intentionally deferred by the owner. Test providers remain test-only. The fail-closed provider is not a mock success path. Gate B is incomplete; no approval workflow or mutation path is enabled.
+- **Still not implemented:** production Windows/macOS/Linux authentication adapters, OS-account mapping, wiring the review component into `HumanConfirmationProvider`/`TrustedApprovalCoordinator`, deliberate confirm/cancel decisions, window-close/Escape cancellation delivery, durable challenge consumption through the coordinator across restart, and authenticated reviewer identity. The Windows HWND/unsafe-binding constraint and safe-wrapper requirement are documented in `docs/NATIVE_HOST_AUTHENTICATION.md`. PR #76 and PR #87 are read-only presentation foundations only; PRs #77–#81 are build/quality maintenance. PR #88 documents the native-authentication blocker but does not implement a provider. Actual PR #82 and #83 implement unrelated initial slices for Batch #89 and Batch #84 respectively. Native authentication and trusted confirmation remain future roadmap batches and were intentionally deferred by the owner. Test providers remain test-only. The fail-closed provider is not a mock success path. Gate B is incomplete; no approval workflow or mutation path is enabled.
 
 ## Active phase
 
-**Phase 4 — Safe Execution and Recovery (trusted-evidence approval foundation; no provider or execution path)**
+**Phase 4 — Safe Execution and Recovery (read-only and isolated trust foundations; no production provider or mutation executor)**
 
 ## Implemented source areas
 
@@ -81,19 +81,19 @@ Updated: 2026-12-03 (PRs #70, #71, #73–#83 merged; actual PR #82 is the first 
 - The shared application service exposes snapshot application and freshness checks.
 - The bounded HTTPS transport fetches a root-signed discovery index, verifies it against persisted root keys, and atomically persists its anti-rollback checkpoint. Index entries bind exact manifest response digests and pack identity/version/sequence; the client checks these before returning release-signed manifests. Still missing: automated lost-root recovery, OS key-store integration, Windows ACL verification, authenticated backup, tamper-evident audit, and explicit reviewed-pack activation. The manual root-loss policy is documented; opt-in MCP startup refresh and default per-user storage are implemented.
 
-### Gate C — OS-protected integrity and authenticated audit (partial; Batch #85 review branch)
-- The review branch adds a random per-database 256-bit integrity key held in Windows Credential Manager, macOS Keychain, or Linux Secret Service, and stores only its SHA-256 fingerprint in SQLite.
+### Gate C — OS-protected integrity and authenticated audit (partial; Batch #85 merged in PR #84)
+- PR #84 adds a random per-database 256-bit integrity key held in Windows Credential Manager, macOS Keychain, or Linux Secret Service, and stores only its SHA-256 fingerprint in SQLite.
 - First-time provisioning is serialized with an SQLite IMMEDIATE transaction. Missing, inaccessible, malformed, orphaned, or mismatched credentials fail closed; no plaintext key-file or environment-variable fallback exists.
 - The review branch adds a bounded HMAC-SHA-256 audit chain, verifies retained records before append, rejects record/payload-limit overflow, and explicitly reports that suffix truncation is not protected.
-- This work is not merged or validated. It does not authenticate persisted approval/session rows, encrypt the database, establish an external audit-head anchor, implement backup/restore, verify filesystem ACLs, or enable approval services or device mutations.
+- This work is merged but its latest main validation is unresolved. It does not authenticate persisted approval/session rows, encrypt the database, establish an external audit-head anchor, implement backup/restore, verify filesystem ACLs, or enable approval services or device mutations.
 
-### Gate D — live package identity and revalidation (partial; Batch #86 review branch)
+### Gate D — live package identity and revalidation (partial; Batch #86 merged in PR #85)
 - Added a read-only `AndroidPackageIdentity` model and an optional backend observation contract. Backends without complete identity return no observation; preflight rejects missing identity.
 - The ADB implementation reads the foreground Android user, exact package version/app ID and per-user installed/enabled/hidden/suspended state, APK code paths, and base/split APK paths.
 - It extracts all installed APK splits to a private host temporary directory, checks package name/version with local `aapt`, verifies signer certificates with local `apksigner`, and requires identical SHA-256 signer sets across splits.
 - It re-reads user, package metadata, and APK paths after extraction/verification and rejects in-flight package updates or user switches. Temporary files are removed before returning.
 - Preflight evidence now binds complete target package identities and rejects version/signer/path/user-state drift on revalidation. Parser/preflight regression tests were added but not run.
-- This branch is unmerged and unvalidated. Gate D remains incomplete: no emulator/device acceptance evidence, no atomic PackageManager snapshot, no mutation executor, and no per-batch execution integration exist. No Android device was accessed while authoring.
+- This implementation is merged, but its regression tests have not been confirmed green in the latest main validation run. Gate D remains incomplete: no emulator/device acceptance evidence, no atomic PackageManager snapshot, no mutation executor, and no per-batch execution integration exist. No Android device was accessed while authoring.
 
 ### Phase 1 — Core Foundation
 - Rust workspace with core, application, ADB, CLI, and MCP crates.
@@ -136,7 +136,7 @@ Updated: 2026-12-03 (PRs #70, #71, #73–#83 merged; actual PR #82 is the first 
 - Unified local APK input inventory and manifest analysis for a single `.apk`, an `.apks` archive, or a recursive split-APK directory via `apk-import-inspect` and `apk-import-analyze`. Directory discovery is deterministic and bounded (16 levels, 16,384 visited entries, 4,096 APKs, 1 GiB per APK, 4 GiB total); symbolic links are rejected. Standalone and directory APKs are inspected in place; APK Set entries reuse the existing bounded one-at-a-time temporary extraction path. Package/version identity mismatches are surfaced against Base (or Standalone) metadata. No APK code execution, device access, or network.
 - Consolidated `apk-report` command gathers local metadata, requested permissions with the existing permission sensitivity/domain rules, features, signature verification, explicit application-level security declarations, component inventory, explicit exported-component exposure observations, SDK compatibility observations, and tracker indicators into Markdown, JSON, or a self-contained offline HTML document. HTML output escapes untrusted APK-derived values and includes responsive, print-friendly styling without external assets or scripts. Component findings preserve unknown exported state and distinguish component-level permission declarations; application-level permission inheritance and runtime reachability are not evaluated. APK-only permission grant state remains unknown; the report does not infer runtime access. Reports can be saved to a user-selected local path and intentionally omit the source APK path.
 
-### Phase 4 — Safe Execution and Recovery (foundation only; no production providers, persistence, or executor)
+### Phase 4 — Safe Execution and Recovery (isolated persistence foundation; no production providers or executor)
 - Process-local approval records bound to the SHA-256 digest of the complete serialized cleanup plan, explicitly selected device, local operator ID, and session ID.
 - Bounded approval registry (default maximum 1,024 records; configurable non-zero capacity), shared by cloned handles, with no automatic eviction.
 - Approval recording and validation use the session registry owned by the same `PlanApprovalService`; callers cannot inject an alternate registry per operation. Cloned approval-service handles share both approval and session state.
@@ -192,7 +192,7 @@ Updated: 2026-12-03 (PRs #70, #71, #73–#83 merged; actual PR #82 is the first 
 
 ## Preflight and audit regression coverage
 
-The current test suite includes additional negative-path fixtures for read-only preflight: missing target package, duplicate inventory entries, an unauthorized/not-ready device state, approval expiry at the exact boundary, and plan changes between capture and revalidation. Audit-log tests also cover sequence ordering across cloned handles and confirm that serialized preflight events expose only declared count/outcome fields rather than package, serial, or challenge identifiers. These tests are source additions; they have not been executed in the authoring environment.
+The source includes additional negative-path fixtures for read-only preflight: missing target package, duplicate inventory entries, an unauthorized/not-ready device state, approval expiry at the exact boundary, and plan changes between capture and revalidation. Audit-log tests also cover sequence ordering across cloned handles and confirm that serialized preflight events expose only declared count/outcome fields rather than package, serial, or challenge identifiers. These tests are source additions; they have not been executed in the authoring environment.
 
 ## Verification
 
@@ -210,7 +210,7 @@ authentication challenge → authenticated principal validation → exact plan/d
 
 ## Read-only device preflight foundation
 
-Added an application-layer preflight service that checks approval plan/device/time binding, confirms the selected device is uniquely connected and ready, and captures exact target-package observations. The Batch #86 review branch extends this evidence with live package version, app ID, foreground user, installed/enabled/hidden/suspended state, exact APK paths, and verified signer SHA-256 fingerprints for every split. Revalidation compares complete identities and rejects drift. The evidence remains opaque and process-local; it is an observation, not authorization. The multi-command read-only collection is bounded by re-reading user/package metadata and APK paths, but it cannot guarantee an atomic PackageManager snapshot or eliminate every privileged TOCTOU race. This implementation remains unmerged and unvalidated; no executor consumes it.
+Added an application-layer preflight service that checks approval plan/device/time binding, confirms the selected device is uniquely connected and ready, and captures exact target-package observations. The merged PR #85 extends this evidence with live package version, app ID, foreground user, installed/enabled/hidden/suspended state, exact APK paths, and verified signer SHA-256 fingerprints for every split. Revalidation compares complete identities and rejects drift. The evidence remains opaque and process-local; it is an observation, not authorization. The multi-command read-only collection is bounded by re-reading user/package metadata and APK paths, but it cannot guarantee an atomic PackageManager snapshot or eliminate every privileged TOCTOU race. This implementation is merged but not emulator-accepted; no executor consumes it.
 
 
 ## Trusted pre-execution gate
@@ -242,6 +242,17 @@ The presence of a planned batch does not mean its capability exists. No device-c
 
 ## Durable approval storage foundation — PR #84
 
-The proposed application crate module `durable_approval_storage` adds SQLite schema v1 for bounded local session context, opaque approval snapshots, invalidation state, and unique challenge consumption. Stored approval snapshots are always marked `unverified`. Session revocation and invalidation of its stored unverified approvals are committed together; challenge consumption is unique and bound to the challenge ID saved with the approval record. Capacity limits reject new rows without eviction.
+The merged application crate module `durable_approval_storage` adds SQLite schema v2 for bounded local session context, opaque approval snapshots, invalidation state, and unique challenge consumption. Stored approval snapshots are always marked `unverified`. Session revocation and invalidation of its stored unverified approvals are committed together; challenge consumption is unique and bound to the challenge ID saved with the approval record. Capacity limits reject new rows without eviction.
 
 This module is intentionally not connected to `LocalSessionService`, `PlanApprovalService`, or the trusted approval coordinator. It does not authenticate an operator, verify trusted confirmation, protect the database with an OS key, authenticate persisted rows, or authorize device operations. Tests were added but have not been run locally because the implementation environment has no Rust toolchain. CI results must be reviewed before merge.
+
+## Verified post-merge state — 2026-12-03
+
+- Official repository: `Hamza-Messai/CleanYourPhone`; default branch `main`; the only branch visible at the verification point was `main`; no pull requests were open.
+- PR #84 merged Batch #85 OS credential-store key and HMAC audit-chain foundation. The audit chain is not externally anchored and does not authenticate session/approval/challenge rows.
+- PR #85 merged Batch #86 read-only live package identity collection and preflight drift checks. Emulator/device acceptance and executor integration remain outstanding.
+- PR #86 merged Batch #89 deterministic knowledge export and offline signed-pack inspection. The verifier explicitly reports `rollback_unchecked`, leaves editorial trust unverified, and does not activate packs.
+- PR #87 merged Batch #90 caller-fed read-only GPUI views. Shared scan orchestration, trusted interaction, localization, accessibility, and cross-platform UI acceptance remain outstanding.
+- PR #88 merged the Gate B architecture boundary document only. It does not implement native authentication or trusted confirmation.
+- The latest observed Actions run for main commit `33c36ff6be901cb6dfe5ca8cbfed54247f9f0c5a` was still reported `in_progress`; its formatting and strict-Clippy steps were reported as failed while the workspace test step was still running. Do not claim a green final run until GitHub reports a completed successful conclusion.
+- No local commands, tests, Clippy, emulator, or device checks were run by the implementation agent.
