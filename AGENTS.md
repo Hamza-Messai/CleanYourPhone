@@ -71,7 +71,7 @@ Documentation is part of every implementation change. Before completing a PR, re
 
 Never mark an interface or design foundation as a completed production capability. State exactly which checks were run and which were not. Every PR must include a **Documentation sync** section listing updated Markdown files or explaining why no update is needed. See [docs/REMAINING_WORK_BATCHES.md](docs/REMAINING_WORK_BATCHES.md) for the ordered post-PR #57 batch plan.
 
-No CI/GitHub Actions and no real-device ADB operations are to be introduced without explicit owner approval.
+CI automatic triggers are disabled by owner direction (2026-12-03); .github/workflows/rust-validation.yml is manual workflow_dispatch only. Before opening any PR, run local validation: cargo +1.100.0 fmt --all -- --check, cargo +1.100.0 clippy --workspace --all-targets -- -D warnings, cargo +1.100.0 test --workspace --all-targets; fix failures before pushing. No real-device ADB operations without explicit owner approval.
 
 
 ## Rust formatting discipline (mandatory for every Rust change)
