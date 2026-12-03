@@ -20,7 +20,7 @@ use thiserror::Error;
 use crate::approval::{ApprovalStatus, PlanApprovalRecord};
 use crate::integrity_audit;
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 const DEFAULT_MAX_SESSIONS: usize = 1_024;
 const DEFAULT_MAX_APPROVALS: usize = 1_024;
 const MAX_SESSION_JSON_BYTES: usize = 8 * 1024;
@@ -140,6 +140,8 @@ pub struct SqliteDurableApprovalStore {
     max_sessions: usize,
     max_approvals: usize,
     keyring_account: Option<String>,
+    #[cfg(test)]
+    test_integrity_key: Option<integrity_audit::IntegrityKey>,
 }
 
 impl SqliteDurableApprovalStore {
@@ -207,7 +209,14 @@ impl SqliteDurableApprovalStore {
         } else {
             None
         };
-        Self::from_connection(connection, max_sessions, max_approvals, keyring_account)
+        Self::from_connection(
+            connection,
+            max_sessions,
+            max_approvals,
+            keyring_account,
+            #[cfg(test)]
+            None,
+        )
     }
 
     /// In-memory SQLite is useful for deterministic host-only tests. It cannot provision an OS key.
@@ -217,7 +226,23 @@ impl SqliteDurableApprovalStore {
             DEFAULT_MAX_SESSIONS,
             DEFAULT_MAX_APPROVALS,
             None,
+            #[cfg(test)]
+            None,
         )
+    }
+
+    #[cfg(test)]
+    fn open_in_memory_protected_for_test(
+        key: integrity_audit::IntegrityKey,
+    ) -> Result<Self, DurableApprovalStoreError> {
+        let store = Self::from_connection(
+            Connection::open_in_memory()?,
+            DEFAULT_MAX_SESSIONS,
+            DEFAULT_MAX_APPROVALS,
+            Some("test-in-memory".to_owned()),
+            Some(key),
+        )?;
+        Ok(store)
     }
 
     fn from_connection(
@@ -225,6 +250,7 @@ impl SqliteDurableApprovalStore {
         max_sessions: usize,
         max_approvals: usize,
         keyring_account: Option<String>,
+        #[cfg(test)] test_integrity_key: Option<integrity_audit::IntegrityKey>,
     ) -> Result<Self, DurableApprovalStoreError> {
         connection.busy_timeout(std::time::Duration::from_secs(5))?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
@@ -234,6 +260,8 @@ impl SqliteDurableApprovalStore {
             max_sessions,
             max_approvals,
             keyring_account,
+            #[cfg(test)]
+            test_integrity_key,
         };
         if store.integrity_enabled() {
             store.initialize_integrity_protection()?;
@@ -265,6 +293,34 @@ impl SqliteDurableApprovalStore {
     /// serializes processes that open the same database. A credential without matching
     /// database metadata, or metadata without its credential, is rejected rather than reset.
     pub fn initialize_integrity_protection(&self) -> Result<String, DurableApprovalStoreError> {
+        #[cfg(test)]
+        if let Some(key) = &self.test_integrity_key {
+            let fingerprint = key.fingerprint_sha256();
+            let mut connection = self
+                .connection
+                .lock()
+                .map_err(|_| DurableApprovalStoreError::Unavailable)?;
+            let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let existing: Option<String> = tx
+                .query_row(
+                    "SELECT metadata_value FROM security_metadata WHERE metadata_key = ?1",
+                    [INTEGRITY_KEY_METADATA_NAME],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            match existing {
+                Some(expected) if expected == fingerprint => {}
+                Some(_) => return Err(DurableApprovalStoreError::IntegrityKeyMetadataMismatch),
+                None => {
+                    tx.execute(
+                        "INSERT INTO security_metadata (metadata_key, metadata_value) VALUES (?1, ?2)",
+                        params![INTEGRITY_KEY_METADATA_NAME, fingerprint],
+                    )?;
+                }
+            }
+            tx.commit()?;
+            return Ok(fingerprint);
+        }
         let account = self
             .keyring_account
             .as_deref()
@@ -313,6 +369,10 @@ impl SqliteDurableApprovalStore {
     fn load_integrity_key(
         &self,
     ) -> Result<integrity_audit::IntegrityKey, DurableApprovalStoreError> {
+        #[cfg(test)]
+        if let Some(key) = &self.test_integrity_key {
+            return Ok(key.clone());
+        }
         let account = self
             .keyring_account
             .as_deref()
@@ -458,16 +518,31 @@ impl SqliteDurableApprovalStore {
         if usize::try_from(count).unwrap_or(usize::MAX) >= self.max_sessions {
             return Err(DurableApprovalStoreError::SessionStoreFull);
         }
+        let payload_mac = if self.integrity_enabled() {
+            let key = self.load_integrity_key()?;
+            Some(session_payload_mac(
+                &key,
+                session.id().as_str(),
+                operator.id().as_str(),
+                session.issued_at_unix_ms(),
+                session.expires_at_unix_ms(),
+                &operator_json,
+                &session_json,
+            )?)
+        } else {
+            None
+        };
         let result = tx.execute(
-            "INSERT INTO sessions (session_id, operator_id, issued_at_ms, expires_at_ms, revoked_at_ms, operator_json, session_json)
-             VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6)",
+            "INSERT INTO sessions (session_id, operator_id, issued_at_ms, expires_at_ms, revoked_at_ms, operator_json, session_json, payload_mac)
+             VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6, ?7)",
             params![
                 session.id().as_str(),
                 operator.id().as_str(),
                 to_i64(session.issued_at_unix_ms())?,
                 to_i64(session.expires_at_unix_ms())?,
                 operator_json,
-                session_json
+                session_json,
+                payload_mac.as_ref().map(|mac| mac.as_slice())
             ],
         );
         match result {
@@ -508,22 +583,31 @@ impl SqliteDurableApprovalStore {
             .connection
             .lock()
             .map_err(|_| DurableApprovalStoreError::Unavailable)?;
-        connection.query_row(
-            "SELECT session_id, operator_id, issued_at_ms, expires_at_ms, revoked_at_ms, operator_json, session_json
+        let snapshot = connection.query_row(
+            "SELECT session_id, operator_id, issued_at_ms, expires_at_ms, revoked_at_ms, operator_json, session_json, payload_mac
              FROM sessions WHERE session_id = ?1",
             [session_id.as_str()],
             |row| {
-                Ok(StoredSessionSnapshot {
-                    session_id: row.get(0)?,
-                    operator_id: row.get(1)?,
-                    issued_at_unix_ms: from_i64(row.get(2)?),
-                    expires_at_unix_ms: from_i64(row.get(3)?),
-                    revoked_at_unix_ms: row.get::<_, Option<i64>>(4)?.map(from_i64),
-                    operator_json: row.get(5)?,
-                    session_json: row.get(6)?,
-                })
+                Ok((
+                    StoredSessionSnapshot {
+                        session_id: row.get(0)?,
+                        operator_id: row.get(1)?,
+                        issued_at_unix_ms: from_i64(row.get(2)?),
+                        expires_at_unix_ms: from_i64(row.get(3)?),
+                        revoked_at_unix_ms: row.get::<_, Option<i64>>(4)?.map(from_i64),
+                        operator_json: row.get(5)?,
+                        session_json: row.get(6)?,
+                    },
+                    row.get::<_, Option<Vec<u8>>>(7)?,
+                ))
             },
-        ).map_err(Into::into)
+        ).map_err(DurableApprovalStoreError::from)?;
+        drop(connection);
+        if self.integrity_enabled() {
+            let key = self.load_integrity_key()?;
+            verify_session_payload_mac(&key, &snapshot.0, snapshot.1.as_deref())?;
+        }
+        Ok(snapshot.0)
     }
 
     /// Revokes a stored session transactionally. Revoked rows are retained permanently in this
@@ -631,10 +715,26 @@ impl SqliteDurableApprovalStore {
         {
             return Err(DurableApprovalStoreError::InvalidApproval);
         }
+        let payload_mac = if self.integrity_enabled() {
+            let key = self.load_integrity_key()?;
+            Some(approval_payload_mac(
+                &key,
+                &record.approval_id,
+                record.session_id.as_str(),
+                record.operator_id.as_str(),
+                &record.plan_digest_sha256,
+                record.approved_at_unix_ms,
+                record.expires_at_unix_ms,
+                record.confirmation_challenge_id.as_deref(),
+                &record_json,
+            )?)
+        } else {
+            None
+        };
         let result = tx.execute(
             "INSERT INTO approvals
-             (approval_id, session_id, operator_id, plan_digest, approved_at_ms, expires_at_ms, state, confirmation_challenge_id, record_json)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'unverified', ?7, ?8)",
+             (approval_id, session_id, operator_id, plan_digest, approved_at_ms, expires_at_ms, state, confirmation_challenge_id, record_json, payload_mac)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'unverified', ?7, ?8, ?9)",
             params![
                 record.approval_id,
                 record.session_id.as_str(),
@@ -643,7 +743,8 @@ impl SqliteDurableApprovalStore {
                 to_i64(record.approved_at_unix_ms)?,
                 to_i64(record.expires_at_unix_ms)?,
                 record.confirmation_challenge_id,
-                record_json
+                record_json,
+                payload_mac.as_ref().map(|mac| mac.as_slice())
             ],
         );
         match result {
@@ -777,24 +878,33 @@ impl SqliteDurableApprovalStore {
             .connection
             .lock()
             .map_err(|_| DurableApprovalStoreError::Unavailable)?;
-        connection.query_row(
-            "SELECT approval_id, session_id, operator_id, plan_digest, approved_at_ms, expires_at_ms, state, record_json
+        let snapshot = connection.query_row(
+            "SELECT approval_id, session_id, operator_id, plan_digest, approved_at_ms, expires_at_ms, state, record_json, payload_mac
              FROM approvals WHERE approval_id = ?1",
             [approval_id],
             |row| {
                 let state: String = row.get(6)?;
-                Ok(StoredApprovalSnapshot {
-                    approval_id: row.get(0)?,
-                    session_id: row.get(1)?,
-                    operator_id: row.get(2)?,
-                    plan_digest_sha256: row.get(3)?,
-                    approved_at_unix_ms: from_i64(row.get(4)?),
-                    expires_at_unix_ms: from_i64(row.get(5)?),
-                    state: if state == "invalidated" { StoredApprovalState::Invalidated } else { StoredApprovalState::Unverified },
-                    record_json: row.get(7)?,
-                })
+                Ok((
+                    StoredApprovalSnapshot {
+                        approval_id: row.get(0)?,
+                        session_id: row.get(1)?,
+                        operator_id: row.get(2)?,
+                        plan_digest_sha256: row.get(3)?,
+                        approved_at_unix_ms: from_i64(row.get(4)?),
+                        expires_at_unix_ms: from_i64(row.get(5)?),
+                        state: if state == "invalidated" { StoredApprovalState::Invalidated } else { StoredApprovalState::Unverified },
+                        record_json: row.get(7)?,
+                    },
+                    row.get::<_, Option<Vec<u8>>>(8)?,
+                ))
             },
-        ).map_err(Into::into)
+        ).map_err(DurableApprovalStoreError::from)?;
+        drop(connection);
+        if self.integrity_enabled() {
+            let key = self.load_integrity_key()?;
+            verify_approval_payload_mac(&key, &snapshot.0, snapshot.1.as_deref())?;
+        }
+        Ok(snapshot.0)
     }
 
     pub fn consumed_challenge_count(&self) -> Result<usize, DurableApprovalStoreError> {
@@ -870,6 +980,15 @@ fn initialize_schema(connection: &Connection) -> Result<(), DurableApprovalStore
         )?;
         tx.commit()?;
     }
+    if version < 3 {
+        let tx = connection.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE sessions ADD COLUMN payload_mac BLOB;
+             ALTER TABLE approvals ADD COLUMN payload_mac BLOB;
+             PRAGMA user_version = 3;",
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 
@@ -925,6 +1044,138 @@ fn verify_integrity_chain(
     }
 
     Ok((expected_sequence - 1, previous_mac))
+}
+
+fn payload_mac_v1(
+    key: &integrity_audit::IntegrityKey,
+    context: &str,
+    fields: &[&[u8]],
+) -> Result<[u8; 32], DurableApprovalStoreError> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes())
+        .map_err(|_| DurableApprovalStoreError::IntegrityAuditCorrupt)?;
+    mac.update(b"CleanYourPhone::payload-mac::v1\0");
+    mac.update(&(context.len() as u64).to_be_bytes());
+    mac.update(context.as_bytes());
+    for field in fields {
+        mac.update(&(field.len() as u64).to_be_bytes());
+        mac.update(field);
+    }
+    let bytes = mac.finalize().into_bytes();
+    let mut result = [0_u8; 32];
+    result.copy_from_slice(&bytes);
+    Ok(result)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn session_payload_mac(
+    key: &integrity_audit::IntegrityKey,
+    session_id: &str,
+    operator_id: &str,
+    issued_at_unix_ms: u64,
+    expires_at_unix_ms: u64,
+    operator_json: &str,
+    session_json: &str,
+) -> Result<[u8; 32], DurableApprovalStoreError> {
+    let issued = issued_at_unix_ms.to_be_bytes();
+    let expires = expires_at_unix_ms.to_be_bytes();
+    payload_mac_v1(
+        key,
+        "session",
+        &[
+            session_id.as_bytes(),
+            operator_id.as_bytes(),
+            &issued,
+            &expires,
+            operator_json.as_bytes(),
+            session_json.as_bytes(),
+        ],
+    )
+}
+
+fn verify_session_payload_mac(
+    key: &integrity_audit::IntegrityKey,
+    snapshot: &StoredSessionSnapshot,
+    stored_mac: Option<&[u8]>,
+) -> Result<(), DurableApprovalStoreError> {
+    let Some(stored_mac) = stored_mac else {
+        return Err(DurableApprovalStoreError::IntegrityAuditCorrupt);
+    };
+    let stored_mac: [u8; 32] = stored_mac
+        .try_into()
+        .map_err(|_| DurableApprovalStoreError::IntegrityAuditCorrupt)?;
+    let expected = session_payload_mac(
+        key,
+        &snapshot.session_id,
+        &snapshot.operator_id,
+        snapshot.issued_at_unix_ms,
+        snapshot.expires_at_unix_ms,
+        &snapshot.operator_json,
+        &snapshot.session_json,
+    )?;
+    if expected != stored_mac {
+        return Err(DurableApprovalStoreError::IntegrityAuditCorrupt);
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn approval_payload_mac(
+    key: &integrity_audit::IntegrityKey,
+    approval_id: &str,
+    session_id: &str,
+    operator_id: &str,
+    plan_digest: &str,
+    approved_at_unix_ms: u64,
+    expires_at_unix_ms: u64,
+    confirmation_challenge_id: Option<&str>,
+    record_json: &str,
+) -> Result<[u8; 32], DurableApprovalStoreError> {
+    let approved = approved_at_unix_ms.to_be_bytes();
+    let expires = expires_at_unix_ms.to_be_bytes();
+    let challenge = confirmation_challenge_id.unwrap_or("");
+    payload_mac_v1(
+        key,
+        "approval",
+        &[
+            approval_id.as_bytes(),
+            session_id.as_bytes(),
+            operator_id.as_bytes(),
+            plan_digest.as_bytes(),
+            &approved,
+            &expires,
+            challenge.as_bytes(),
+            record_json.as_bytes(),
+        ],
+    )
+}
+
+fn verify_approval_payload_mac(
+    key: &integrity_audit::IntegrityKey,
+    snapshot: &StoredApprovalSnapshot,
+    stored_mac: Option<&[u8]>,
+) -> Result<(), DurableApprovalStoreError> {
+    let Some(stored_mac) = stored_mac else {
+        return Err(DurableApprovalStoreError::IntegrityAuditCorrupt);
+    };
+    let stored_mac: [u8; 32] = stored_mac
+        .try_into()
+        .map_err(|_| DurableApprovalStoreError::IntegrityAuditCorrupt)?;
+    let record: PlanApprovalRecord = serde_json::from_str(&snapshot.record_json)?;
+    let expected = approval_payload_mac(
+        key,
+        &snapshot.approval_id,
+        &snapshot.session_id,
+        &snapshot.operator_id,
+        &snapshot.plan_digest_sha256,
+        snapshot.approved_at_unix_ms,
+        snapshot.expires_at_unix_ms,
+        record.confirmation_challenge_id.as_deref(),
+        &snapshot.record_json,
+    )?;
+    if expected != stored_mac {
+        return Err(DurableApprovalStoreError::IntegrityAuditCorrupt);
+    }
+    Ok(())
 }
 
 fn integrity_audit_mac(
@@ -1363,12 +1614,7 @@ mod tests {
 
     #[test]
     fn protected_store_reads_fail_closed_on_retained_audit_tamper() {
-        let account = format!("test-protected-{}", std::process::id());
-        let path = std::env::temp_dir().join(format!(
-            "clean-your-phone-protected-{}.sqlite",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_file(&path);
+        let key = integrity_audit::test_key([0x42; 32]);
         let operator = LocalOperator::new(
             LocalOperatorId::new("operator-1").unwrap(),
             "Local operator",
@@ -1382,58 +1628,89 @@ mod tests {
         )
         .unwrap();
 
-        let store = SqliteDurableApprovalStore::from_connection(
-            Connection::open(&path).unwrap(),
-            DEFAULT_MAX_SESSIONS,
-            DEFAULT_MAX_APPROVALS,
-            Some(account.clone()),
-        )
-        .unwrap();
+        let store =
+            SqliteDurableApprovalStore::open_in_memory_protected_for_test(key.clone()).unwrap();
         store.store_session(&operator, &session, 200).unwrap();
         store
             .store_approval_record(&approval(&session, &operator))
             .unwrap();
-        drop(store);
+        let conn = store.connection.lock().unwrap();
+        conn.execute(
+            "UPDATE integrity_audit SET payload_json = ?1 WHERE sequence = 1",
+            [r#"{"tampered":true}"#],
+        )
+        .unwrap();
+        drop(conn);
+        assert!(matches!(
+            store.load_session_snapshot(session.id()),
+            Err(DurableApprovalStoreError::IntegrityAuditCorrupt)
+        ));
+    }
 
-        let tamper = Connection::open(&path).unwrap();
-        tamper
-            .execute(
-                "UPDATE integrity_audit SET payload_json = ?1 WHERE sequence = 1",
-                [r#"{"tampered":true}"#],
-            )
+    #[test]
+    fn protected_store_rejects_tampered_session_payload() {
+        let key = integrity_audit::test_key([0x43; 32]);
+        let operator = LocalOperator::new(
+            LocalOperatorId::new("operator-1").unwrap(),
+            "Local operator",
+        )
+        .unwrap();
+        let session = LocalOperatorSession::new(
+            SessionId::new("session-1").unwrap(),
+            operator.id().clone(),
+            100,
+            1_000,
+        )
+        .unwrap();
+        let store = SqliteDurableApprovalStore::open_in_memory_protected_for_test(key).unwrap();
+        store.store_session(&operator, &session, 200).unwrap();
+        let conn = store.connection.lock().unwrap();
+        conn.execute(
+            "UPDATE sessions SET operator_json = ?1 WHERE session_id = ?2",
+            params![
+                r#"{"id":"operator-1","display_name":"Tampered"}"#,
+                "session-1"
+            ],
+        )
+        .unwrap();
+        drop(conn);
+        assert!(matches!(
+            store.load_session_snapshot(session.id()),
+            Err(DurableApprovalStoreError::IntegrityAuditCorrupt)
+        ));
+    }
+
+    #[test]
+    fn protected_store_rejects_tampered_approval_payload() {
+        let key = integrity_audit::test_key([0x44; 32]);
+        let operator = LocalOperator::new(
+            LocalOperatorId::new("operator-1").unwrap(),
+            "Local operator",
+        )
+        .unwrap();
+        let session = LocalOperatorSession::new(
+            SessionId::new("session-1").unwrap(),
+            operator.id().clone(),
+            100,
+            1_000,
+        )
+        .unwrap();
+        let store = SqliteDurableApprovalStore::open_in_memory_protected_for_test(key).unwrap();
+        store.store_session(&operator, &session, 200).unwrap();
+        store
+            .store_approval_record(&approval(&session, &operator))
             .unwrap();
-        drop(tamper);
-
-        let reopened = SqliteDurableApprovalStore::from_connection(
-            Connection::open(&path).unwrap(),
-            DEFAULT_MAX_SESSIONS,
-            DEFAULT_MAX_APPROVALS,
-            Some(account.clone()),
-        );
+        let conn = store.connection.lock().unwrap();
+        conn.execute(
+            "UPDATE approvals SET plan_digest = ?1 WHERE approval_id = ?2",
+            params!["b".repeat(64), "approval-1"],
+        )
+        .unwrap();
+        drop(conn);
         assert!(matches!(
-            reopened,
+            store.load_approval_snapshot("approval-1"),
             Err(DurableApprovalStoreError::IntegrityAuditCorrupt)
         ));
-
-        let raw = SqliteDurableApprovalStore::open(&path).unwrap();
-        assert_eq!(
-            raw.load_session_snapshot(session.id()).unwrap().operator_id,
-            "operator-1"
-        );
-
-        let protected = SqliteDurableApprovalStore::from_connection(
-            Connection::open(&path).unwrap(),
-            DEFAULT_MAX_SESSIONS,
-            DEFAULT_MAX_APPROVALS,
-            Some(account.clone()),
-        );
-        assert!(matches!(
-            protected,
-            Err(DurableApprovalStoreError::IntegrityAuditCorrupt)
-        ));
-
-        let _ = std::fs::remove_file(&path);
-        let _ = integrity_audit::delete_key_for_test(&account);
     }
 
     #[test]
