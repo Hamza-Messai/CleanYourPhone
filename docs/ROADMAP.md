@@ -64,10 +64,11 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Merge PR #79 validation follow-up; subsequent local validation still exposed remaining blockers.
 - [x] Add Windows GitHub Actions for formatting, workspace tests, and strict Clippy (PR #80 merged; initial run exposed newline/rustfmt drift before compilation).
 - [x] Repair Windows newline handling and pin Rust 1.100.0 (actual PR #81 merged); a later formatting failure in actual PR #83 received an API-applied correction, but a new validation run is still required.
-- [ ] Implement and test native host authentication adapters (roadmap Batch #82; deferred by owner).
-- [ ] Wire the trusted confirmation surface to the nonce-bound coordinator and complete Gate B acceptance evidence (roadmap Batch #83; deferred by owner).
+- [x] Document the native authentication safety boundary and fail-closed host requirements; Windows desktop interop remains blocked on a reviewed safe HWND wrapper under `unsafe_code = forbid`.
+- [ ] Implement and test native host authentication adapters (roadmap Batch #82; no production adapter exists).
+- [ ] Wire the trusted confirmation surface to the nonce-bound coordinator and complete Gate B acceptance evidence (roadmap Batch #83; no trusted Confirm/Cancel decision path exists).
 
-Gate B remains incomplete. The CLI/MCP paths remain unable to mint identity or confirmation evidence. See [Host Trust Integration](HOST_TRUST_INTEGRATION.md).
+Gate B remains incomplete. The CLI/MCP paths remain unable to mint identity or confirmation evidence. See [Native Host Authentication](NATIVE_HOST_AUTHENTICATION.md) for platform requirements and the safe-wrapper blocker. See [Host Trust Integration](HOST_TRUST_INTEGRATION.md).
 
 ### Owner-approved sequencing adjustment (2026-12-02)
 
