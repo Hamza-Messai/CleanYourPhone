@@ -220,6 +220,14 @@ Acceptance:
 - Any changed plan/device/operation invalidates the challenge.
 - Unsupported host authentication fails closed.
 
+### Gate B platform implementation blocker and required boundary
+
+The detailed host contract is in [Native Host Authentication](NATIVE_HOST_AUTHENTICATION.md). The Rust workspace has `unsafe_code = "forbid"`. Windows desktop UserConsentVerifier uses the desktop interop method with an owning `HWND`; the current Rust binding marks the call unsafe. Do not weaken the workspace lint or hide FFI behind an unreviewed helper crate. Select a maintained safe wrapper and review its HWND ownership/lifetime, account identity binding, cancellation, version support, license, and source before implementation. If no acceptable wrapper exists, keep Windows authentication unavailable and fail closed.
+
+macOS must use a reviewed safe LocalAuthentication binding; Linux must use a reviewed interactive desktop-agent path and reject headless sessions. On every host, bind the verified OS account to a registered `LocalOperatorId`, and keep OS user verification separate from exact-plan human consent. The trusted confirmation surface must be app-owned and reject on Cancel, close, Escape, timeout, provider error, account/session loss, or plan/device drift. `whoami`, process identity, Secret Service unlock, CLI password prompts, `sudo`, and MCP/agent booleans are not authentication or consent.
+
+No production adapter is implemented. `HostTrustCapabilities::is_gate_b_ready()` must remain false until host-specific acceptance evidence and independent review pass.
+
 ### Gate C — Durable approval, key storage, and audit
 
 Implementation work:
