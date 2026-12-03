@@ -1152,7 +1152,7 @@ mod tests {
         initialize_schema(&connection).unwrap();
         let key = integrity_audit::test_key([0x5a; 32]);
         let previous_mac = [0_u8; 32];
-        let payload = r#"{\"action\":\"scan-completed\"}"#;
+        let payload = r#"{"action":"scan-completed"}"#;
         let record_mac = integrity_audit_mac(
             &key,
             1,
@@ -1186,7 +1186,7 @@ mod tests {
         connection
             .execute(
                 "UPDATE integrity_audit SET payload_json = ?1 WHERE sequence = 1",
-                [r#"{\"action\":\"device-mutated\"}"#],
+                [r#"{"action":"device-mutated"}"#],
             )
             .unwrap();
 
