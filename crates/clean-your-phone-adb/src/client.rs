@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use clean_your_phone_apk::ApkSignerClient;
+use clean_your_phone_apk::{AaptClient, ApkSignerClient};
 use clean_your_phone_core::{
     AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPackageIdentity,
     AndroidPermission, CleanYourPhoneError, DeviceBackend, DeviceId, PackageName,
@@ -52,6 +52,7 @@ pub struct AdbClient {
     command_timeout: Duration,
     output_limit_bytes: usize,
     apk_signer: ApkSignerClient,
+    apk_metadata: AaptClient,
 }
 
 impl Default for AdbClient {
@@ -68,6 +69,7 @@ impl AdbClient {
             command_timeout: DEFAULT_TIMEOUT,
             output_limit_bytes: DEFAULT_OUTPUT_LIMIT,
             apk_signer: ApkSignerClient::new(),
+            apk_metadata: AaptClient::new(),
         }
     }
 
@@ -92,6 +94,12 @@ impl AdbClient {
     /// Uses an explicitly configured local Android SDK `apksigner` executable.
     pub fn with_apksigner_executable(mut self, executable: impl AsRef<Path>) -> Self {
         self.apk_signer = ApkSignerClient::new().with_executable(executable);
+        self
+    }
+
+    /// Uses an explicitly configured local Android SDK `aapt` executable.
+    pub fn with_aapt_executable(mut self, executable: impl AsRef<Path>) -> Self {
+        self.apk_metadata = AaptClient::new().with_executable(executable);
         self
     }
 
@@ -490,8 +498,36 @@ impl AdbClient {
                 ));
             }
 
+            let extracted_paths = extraction
+                .files
+                .iter()
+                .map(|file| file.remote_path.clone())
+                .collect::<Vec<_>>();
+            if extracted_paths != apk_paths {
+                return Err(CleanYourPhoneError::InvalidAdbOutput(
+                    "APK paths changed while the package files were being extracted".to_owned(),
+                ));
+            }
+
             let mut expected_signers: Option<Vec<String>> = None;
             for file in &extraction.files {
+                let metadata = self.apk_metadata.inspect(&file.local_path).await.map_err(|error| {
+                    CleanYourPhoneError::InvalidAdbOutput(format!(
+                        "could not inspect installed APK package metadata: {error}"
+                    ))
+                })?;
+                let extracted_version = metadata
+                    .version_code
+                    .as_deref()
+                    .and_then(|value| value.parse::<u64>().ok());
+                if metadata.package_name.as_deref() != Some(package_name.as_str())
+                    || extracted_version != Some(identity.version_code)
+                {
+                    return Err(CleanYourPhoneError::InvalidAdbOutput(
+                        "extracted APK package/version does not match the PackageManager observation".to_owned(),
+                    ));
+                }
+
                 let report = self.apk_signer.verify(&file.local_path).await.map_err(|error| {
                     CleanYourPhoneError::InvalidAdbOutput(format!(
                         "could not verify installed APK signer identity: {error}"
@@ -546,6 +582,45 @@ impl AdbClient {
                     "installed package signer identity could not be established".to_owned(),
                 )
             })?;
+
+            // Re-read package-manager identity and APK paths after extracting/verifying files.
+            // This rejects an update or user switch during this multi-command observation.
+            let user_after = self
+                .run([
+                    OsString::from("-s"),
+                    OsString::from(device_id.as_str()),
+                    OsString::from("shell"),
+                    OsString::from("am"),
+                    OsString::from("get-current-user"),
+                ])
+                .await?;
+            if crate::parse_current_android_user_id(&user_after)? != android_user_id {
+                return Err(CleanYourPhoneError::InvalidAdbOutput(
+                    "active Android user changed while package identity was being collected".to_owned(),
+                ));
+            }
+            let package_after = self
+                .run([
+                    OsString::from("-s"),
+                    OsString::from(device_id.as_str()),
+                    OsString::from("shell"),
+                    OsString::from("dumpsys"),
+                    OsString::from("package"),
+                    OsString::from(package_name.as_str()),
+                ])
+                .await?;
+            let metadata_after =
+                crate::parse_package_identity(&package_after, package_name, android_user_id)?;
+            let paths_after = self.list_package_apk_paths(device_id, package_name).await?;
+            let mut initial_metadata = identity.clone();
+            initial_metadata.apk_paths.clear();
+            initial_metadata.signer_sha256.clear();
+            if metadata_after != initial_metadata || paths_after != apk_paths {
+                return Err(CleanYourPhoneError::InvalidAdbOutput(
+                    "package version, installation state, or APK path changed during identity inspection".to_owned(),
+                ));
+            }
+
             identity.apk_paths = apk_paths;
             identity.signer_sha256 = signer_sha256;
             Ok(identity)
