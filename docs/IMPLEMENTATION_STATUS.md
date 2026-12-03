@@ -1,12 +1,12 @@
 # Implementation Status
 
-Updated: 2026-12-02 (PRs #70, #71, #73–#81 merged; PR #89 authoring CLI slice is under review)
+Updated: 2026-12-03 (PRs #70, #71, #73–#83 merged; actual PR #82 is the first Batch #89 authoring slice and actual PR #83 is the Batch #84 storage slice)
 
-### Offline knowledge pack authoring (PR #89 slice)
+### Offline knowledge pack authoring (actual PR #82; first Batch #89 slice)
 - Added the `knowledge-pack` host-only CLI with `validate` and `digest` commands.
 - Validation uses the existing schema parser, rejects inputs above 16 MiB, and reports `schema_valid_untrusted`; it does not verify signatures, query revocations, register sources, record review, or activate packs.
 - Digest reports SHA-256 over exact input bytes without rewriting the file.
-- Added tests for the bundled baseline, size rejection, and deterministic digest. These tests have not been run in this environment; the PR CI result is the validation gate.
+- Added tests for the bundled baseline, size rejection, and deterministic digest. No additional tests or CI were run during the current follow-up.
 - Remaining #89 work: deterministic build/export, protected offline signing, source/review workflow integration, OEM/ROM evidence expansion, and contributor automation.
 
 ### Repository refresh host integration (Gate A partial)
@@ -14,7 +14,7 @@ Updated: 2026-12-02 (PRs #70, #71, #73–#81 merged; PR #89 authoring CLI slice 
 - CLI exposes the explicit `repository-refresh` command. MCP exposes `refresh_repository_metadata`; startup refresh is opt-in via `CLEANYOURPHONE_REFRESH_ON_STARTUP=1` and fails closed before serving if configured refresh fails. Normal startup and inspection remain offline.
 - Root rotations are applied before revocations and the signed index. No knowledge pack is activated.
 - Lost-root policy is documented: no unsigned reset or remote root replacement; recovery requires a separately reviewed application release with a newly pinned root. Automated recovery is not implemented.
-- Still incomplete: OS key-store integration, authenticated backup, tamper-evident audit, Windows ACL verification, production trusted approval/session wiring and integrity validation, and any OS resume scheduler. The isolated SQLite storage foundation is proposed in PR #84; persisted approval payloads remain unverified and cannot authorize actions.
+- Still incomplete: OS key-store integration, authenticated backup, tamper-evident audit, Windows ACL verification, production trusted approval/session wiring and integrity validation, and any OS resume scheduler. Actual PR #83 implements the first Batch #84 SQLite storage slice. Persisted approval payloads remain unverified and cannot authorize actions. The current Batch #85 review branch adds an OS credential-store integrity key and HMAC audit-chain foundation; it is not merged or validated.
 
 ### Gate B — challenge evidence and confirmation presentation (partial)
 - Authentication and human-confirmation challenges now carry independently generated 256-bit OS-random nonces; random-source failure rejects challenge creation.
@@ -23,12 +23,12 @@ Updated: 2026-12-02 (PRs #70, #71, #73–#81 merged; PR #89 authoring CLI slice 
 - The complete serialized cleanup-plan digest and selected device remain bound to the confirmation challenge; the plan digest also commits to the proposed operation list.
 - PR #73 adds an immutable `TrustedConfirmationView` bound to the plan digest and selected device; it carries the exact plan items, proposed operations, rationale, and preconditions to the confirmation provider. A cancellation decision exits before creating an approval record.
 - PR #74 adds compile-time host identification, an explicit capability report, and a default provider that rejects authentication and confirmation until reviewed native adapters are installed. Host detection is informational and never proves user identity.
-- PR #75 documents the platform integration contract: Windows desktop UserConsentVerifier interop requires an owning HWND; macOS uses LocalAuthentication policy evaluation; Linux requires a supported interactive desktop/authentication-agent path. It also defines exact-plan UI requirements. The desktop shell is PR #76; PR #80 enables Windows GitHub Actions validation; PR #81 repairs the CI/local validation blockers, native authentication is planned for PR #82, and trusted confirmation wiring for PR #83.
+- PR #75 documents the platform integration contract: Windows desktop UserConsentVerifier interop requires an owning HWND; macOS uses LocalAuthentication policy evaluation; Linux requires a supported interactive desktop/authentication-agent path. It also defines exact-plan UI requirements. The desktop shell is actual PR #76. Actual PR #80 enables Windows GitHub Actions validation, and actual PR #81 contains the follow-up formatting/build/test/Clippy repairs. Actual PR #82 instead delivers the first Batch #89 authoring CLI slice; actual PR #83 delivers the first Batch #84 durable storage slice. Native authentication and trusted confirmation remain deferred roadmap Batch #82 and Batch #83 work, not completed GitHub PRs.
 - PR #76 is merged. It adds an independent `clean-your-phone-desktop` crate using exact-pinned GPUI Kit `=0.12.0`, a minimal native desktop window, and a reusable read-only `ConfirmationReview` renderer that consumes the immutable `TrustedConfirmationView`. It displays the selected device, plan digest, executable status, and every operation's action, classification, risk, confidence, rationale, preconditions, policy decision, and evidence references. The shared application crate remains GUI-independent. The startup shell does not create a plan or connect a provider; the review component has no Confirm action and cannot mint trust evidence.
 - PR #77 adds the workspace `Cargo.lock` and applies `cargo fmt --all` across the workspace.
 - PR #78 is merged and contains the first build/Clippy repair batch, including the trust-store evidence mapping, explicit ADB extraction vector type, and resolver enum-size reductions. The subsequent Windows validation report exposed additional app, trust-store test, APK test, and strict-Clippy issues; the formatter check was not repeated after the formatter command.
 - PR #79 is merged but the subsequent local report still exposed CLI/MCP serialization, test dependency, and authentication-test compile errors. PR #80 adds a Windows CI workflow for formatting, all-target workspace tests, and strict Clippy. Its initial run exposed newline-style and formatter-version drift before reaching compilation; PR #81 addresses these reproducibility and compile/test/lint issues. CI is not green until PR #81 completes successfully.
-- **Still not implemented:** production Windows/macOS/Linux authentication adapters, wiring the review component into `HumanConfirmationProvider`/`TrustedApprovalCoordinator`, deliberate confirm/cancel decisions, window-close/Escape cancellation delivery, durable challenge consumption across restart, and authenticated reviewer identity. PR #76 is a presentation foundation only; PRs #77–#81 are build/quality maintenance and do not implement authentication or trusted confirmation. Native authentication is now planned for PR #82 and trusted confirmation integration for PR #83. Test providers remain test-only. The fail-closed provider is not a mock success path. Gate B is incomplete; no approval workflow or mutation path is enabled.
+- **Still not implemented:** production Windows/macOS/Linux authentication adapters, wiring the review component into `HumanConfirmationProvider`/`TrustedApprovalCoordinator`, deliberate confirm/cancel decisions, window-close/Escape cancellation delivery, durable challenge consumption through the coordinator across restart, and authenticated reviewer identity. PR #76 is a presentation foundation only; PRs #77–#81 are build/quality maintenance. Actual PR #82 and #83 implement unrelated initial slices for Batch #89 and Batch #84 respectively. Native authentication and trusted confirmation remain future roadmap batches and were intentionally deferred by the owner. Test providers remain test-only. The fail-closed provider is not a mock success path. Gate B is incomplete; no approval workflow or mutation path is enabled.
 
 ## Active phase
 
@@ -53,6 +53,12 @@ Updated: 2026-12-02 (PRs #70, #71, #73–#81 merged; PR #89 authoring CLI slice 
 - Schema v1 through v4 databases migrate forward without replacing configured public roots.
 - The shared application service exposes snapshot application and freshness checks.
 - The bounded HTTPS transport fetches a root-signed discovery index, verifies it against persisted root keys, and atomically persists its anti-rollback checkpoint. Index entries bind exact manifest response digests and pack identity/version/sequence; the client checks these before returning release-signed manifests. Still missing: automated lost-root recovery, OS key-store integration, Windows ACL verification, authenticated backup, tamper-evident audit, and explicit reviewed-pack activation. The manual root-loss policy is documented; opt-in MCP startup refresh and default per-user storage are implemented.
+
+### Gate C — OS-protected integrity and authenticated audit (partial; Batch #85 review branch)
+- The review branch adds a random per-database 256-bit integrity key held in Windows Credential Manager, macOS Keychain, or Linux Secret Service, and stores only its SHA-256 fingerprint in SQLite.
+- First-time provisioning is serialized with an SQLite IMMEDIATE transaction. Missing, inaccessible, malformed, orphaned, or mismatched credentials fail closed; no plaintext key-file or environment-variable fallback exists.
+- The review branch adds a bounded HMAC-SHA-256 audit chain, verifies retained records before append, rejects record/payload-limit overflow, and explicitly reports that suffix truncation is not protected.
+- This work is not merged or validated. It does not authenticate persisted approval/session rows, encrypt the database, establish an external audit-head anchor, implement backup/restore, verify filesystem ACLs, or enable approval services or device mutations.
 
 ### Phase 1 — Core Foundation
 - Rust workspace with core, application, ADB, CLI, and MCP crates.

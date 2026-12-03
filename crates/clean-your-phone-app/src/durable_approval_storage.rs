@@ -2,7 +2,7 @@
 //!
 //! This module is deliberately storage-only. It does not authenticate operators, verify trusted
 //! evidence, or issue an approval grant. Persisted approval payloads are always returned as
-//! untrusted serialized data; a future Gate C integrity layer must authenticate them before use.
+//! untrusted serialized data; the audit-chain MAC does not authenticate these payload rows.
 //! The existing process-local approval services are not wired to this store in this phase.
 
 use std::{
@@ -11,17 +11,23 @@ use std::{
 };
 
 use clean_your_phone_core::{LocalOperator, LocalOperatorId, LocalOperatorSession, SessionId};
-use rusqlite::{Connection, OptionalExtension, params};
+use hmac::{Hmac, Mac};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use sha2::{Digest, Sha256};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::approval::{ApprovalStatus, PlanApprovalRecord};
+use crate::integrity_audit;
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 const DEFAULT_MAX_SESSIONS: usize = 1_024;
 const DEFAULT_MAX_APPROVALS: usize = 1_024;
 const MAX_SESSION_JSON_BYTES: usize = 8 * 1024;
 const MAX_APPROVAL_JSON_BYTES: usize = 64 * 1024;
+const MAX_INTEGRITY_AUDIT_RECORDS: u64 = 50_000;
+const MAX_INTEGRITY_AUDIT_PAYLOAD_BYTES: usize = 16 * 1024;
+const INTEGRITY_KEY_METADATA_NAME: &str = "integrity_key_sha256";
 
 #[derive(Debug, Error)]
 pub enum DurableApprovalStoreError {
@@ -57,6 +63,26 @@ pub enum DurableApprovalStoreError {
     ChallengeAlreadyConsumed,
     #[error("challenge identifier is invalid")]
     InvalidChallengeId,
+    #[error("host credential store failed: {0}")]
+    IntegrityKeyStore(String),
+    #[error("durable integrity keys require a file-backed database")]
+    IntegrityRequiresFileDatabase,
+    #[error("integrity key metadata is missing or does not match the host credential")]
+    IntegrityKeyMetadataMismatch,
+    #[error("the database already contains an integrity key credential without matching metadata")]
+    OrphanedIntegrityKey,
+    #[error("the host integrity key is missing")]
+    MissingIntegrityKey,
+    #[error("the authenticated audit chain is invalid or has been modified")]
+    IntegrityAuditCorrupt,
+    #[error("integrity audit capacity has been reached")]
+    IntegrityAuditFull,
+    #[error("integrity audit event type or timestamp is invalid")]
+    InvalidIntegrityAuditEvent,
+    #[error("integrity audit payload exceeds the configured size bound")]
+    IntegrityAuditPayloadTooLarge,
+    #[error("could not identify the durable database path: {0}")]
+    DatabasePathIdentity(String),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -91,16 +117,37 @@ pub struct StoredApprovalSnapshot {
     pub record_json: String,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub(crate) struct IntegrityAuditRecord {
+    pub sequence: u64,
+    pub occurred_at_unix_ms: u64,
+    pub event_type: String,
+    pub payload_json: String,
+    pub record_mac_sha256: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub(crate) struct IntegrityAuditVerification {
+    pub record_count: u64,
+    pub head_mac_sha256: String,
+    /// False until a separately protected external checkpoint is implemented.
+    pub suffix_truncation_protected: bool,
+}
+
 #[derive(Clone)]
 pub struct SqliteDurableApprovalStore {
     connection: Arc<Mutex<Connection>>,
     max_sessions: usize,
     max_approvals: usize,
+    keyring_account: Option<String>,
 }
 
 impl SqliteDurableApprovalStore {
-    /// Opens or creates a database at an explicit path. Path permissions and OS-key protection
-    /// are outside this storage-only phase and must be supplied by the later Gate C layer.
+    /// Opens or creates a database at an explicit path.
+    ///
+    /// A file-backed store can provision its integrity key through the host credential manager.
+    /// Database filesystem ACLs, authenticated approval/session payloads, and backups remain
+    /// separate Gate C requirements.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, DurableApprovalStoreError> {
         Self::open_with_limits(path, DEFAULT_MAX_SESSIONS, DEFAULT_MAX_APPROVALS)
     }
@@ -114,15 +161,32 @@ impl SqliteDurableApprovalStore {
         if max_sessions == 0 || max_approvals == 0 {
             return Err(DurableApprovalStoreError::InvalidCapacity);
         }
-        Self::from_connection(Connection::open(path)?, max_sessions, max_approvals)
+        let path = path.as_ref();
+        if path.as_os_str().is_empty() {
+            return Err(DurableApprovalStoreError::DatabasePathIdentity(
+                "database path must not be empty".to_owned(),
+            ));
+        }
+        let connection = Connection::open(path)?;
+        let keyring_account = if path == Path::new(":memory:") {
+            None
+        } else {
+            let canonical_path = std::fs::canonicalize(path).map_err(|error| {
+                DurableApprovalStoreError::DatabasePathIdentity(error.to_string())
+            })?;
+            let path_digest = Sha256::digest(canonical_path.to_string_lossy().as_bytes());
+            Some(format!("database-{path_digest:x}"))
+        };
+        Self::from_connection(connection, max_sessions, max_approvals, keyring_account)
     }
 
-    /// In-memory SQLite is useful for deterministic host-only tests.
+    /// In-memory SQLite is useful for deterministic host-only tests. It cannot provision an OS key.
     pub fn open_in_memory() -> Result<Self, DurableApprovalStoreError> {
         Self::from_connection(
             Connection::open_in_memory()?,
             DEFAULT_MAX_SESSIONS,
             DEFAULT_MAX_APPROVALS,
+            None,
         )
     }
 
@@ -130,6 +194,7 @@ impl SqliteDurableApprovalStore {
         connection: Connection,
         max_sessions: usize,
         max_approvals: usize,
+        keyring_account: Option<String>,
     ) -> Result<Self, DurableApprovalStoreError> {
         connection.busy_timeout(std::time::Duration::from_secs(5))?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
@@ -138,6 +203,181 @@ impl SqliteDurableApprovalStore {
             connection: Arc::new(Mutex::new(connection)),
             max_sessions,
             max_approvals,
+            keyring_account,
+        })
+    }
+
+    /// Provisions or validates the OS-protected integrity key for this database.
+    ///
+    /// First-time creation occurs while an IMMEDIATE SQLite transaction is held, which
+    /// serializes processes that open the same database. A credential without matching
+    /// database metadata, or metadata without its credential, is rejected rather than reset.
+    pub(crate) fn initialize_integrity_protection(
+        &self,
+    ) -> Result<String, DurableApprovalStoreError> {
+        let account = self
+            .keyring_account
+            .as_deref()
+            .ok_or(DurableApprovalStoreError::IntegrityRequiresFileDatabase)?;
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| DurableApprovalStoreError::Unavailable)?;
+        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let existing: Option<String> = tx
+            .query_row(
+                "SELECT metadata_value FROM security_metadata WHERE metadata_key = ?1",
+                [INTEGRITY_KEY_METADATA_NAME],
+                |row| row.get(0),
+            )
+            .optional()?;
+
+        let (key, created) = if existing.is_some() {
+            (
+                integrity_audit::load_existing_key(account)
+                    .map_err(DurableApprovalStoreError::IntegrityKeyStore)?,
+                false,
+            )
+        } else {
+            integrity_audit::load_or_create_key(account)
+                .map_err(DurableApprovalStoreError::IntegrityKeyStore)?
+        };
+        let fingerprint = key.fingerprint_sha256();
+
+        match existing {
+            Some(expected) if expected == fingerprint && !created => {}
+            Some(_) => return Err(DurableApprovalStoreError::IntegrityKeyMetadataMismatch),
+            None if created => {
+                tx.execute(
+                    "INSERT INTO security_metadata (metadata_key, metadata_value) VALUES (?1, ?2)",
+                    params![INTEGRITY_KEY_METADATA_NAME, fingerprint],
+                )?;
+            }
+            None => return Err(DurableApprovalStoreError::OrphanedIntegrityKey),
+        }
+
+        tx.commit()?;
+        Ok(fingerprint)
+    }
+
+    fn load_integrity_key(
+        &self,
+    ) -> Result<integrity_audit::IntegrityKey, DurableApprovalStoreError> {
+        let account = self
+            .keyring_account
+            .as_deref()
+            .ok_or(DurableApprovalStoreError::IntegrityRequiresFileDatabase)?;
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| DurableApprovalStoreError::Unavailable)?;
+        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let expected: Option<String> = tx
+            .query_row(
+                "SELECT metadata_value FROM security_metadata WHERE metadata_key = ?1",
+                [INTEGRITY_KEY_METADATA_NAME],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let expected = expected.ok_or(DurableApprovalStoreError::MissingIntegrityKey)?;
+        let key = integrity_audit::load_existing_key(account)
+            .map_err(DurableApprovalStoreError::IntegrityKeyStore)?;
+        if expected != key.fingerprint_sha256() {
+            return Err(DurableApprovalStoreError::IntegrityKeyMetadataMismatch);
+        }
+        tx.commit()?;
+        Ok(key)
+    }
+
+    /// Appends one bounded event to the HMAC-linked audit chain.
+    ///
+    /// Event payloads should contain non-sensitive operational metadata only. The chain is
+    /// verified before every append; capacity exhaustion and integrity errors fail closed.
+    pub(crate) fn append_integrity_audit<T: Serialize>(
+        &self,
+        occurred_at_unix_ms: u64,
+        event_type: &str,
+        payload: &T,
+    ) -> Result<IntegrityAuditRecord, DurableApprovalStoreError> {
+        if occurred_at_unix_ms == 0
+            || event_type.is_empty()
+            || event_type.len() > 64
+            || !event_type.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
+            })
+        {
+            return Err(DurableApprovalStoreError::InvalidIntegrityAuditEvent);
+        }
+        let payload_json = serde_json::to_string(payload)?;
+        if payload_json.len() > MAX_INTEGRITY_AUDIT_PAYLOAD_BYTES {
+            return Err(DurableApprovalStoreError::IntegrityAuditPayloadTooLarge);
+        }
+
+        self.initialize_integrity_protection()?;
+        let key = self.load_integrity_key()?;
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| DurableApprovalStoreError::Unavailable)?;
+        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (count, previous_mac) = verify_integrity_chain(&tx, &key)?;
+        if count >= MAX_INTEGRITY_AUDIT_RECORDS {
+            return Err(DurableApprovalStoreError::IntegrityAuditFull);
+        }
+        let sequence = count
+            .checked_add(1)
+            .ok_or(DurableApprovalStoreError::IntegrityAuditFull)?;
+        let record_mac = integrity_audit_mac(
+            &key,
+            sequence,
+            occurred_at_unix_ms,
+            event_type,
+            &payload_json,
+            &previous_mac,
+        )?;
+        tx.execute(
+            "INSERT INTO integrity_audit
+             (sequence, occurred_at_ms, event_type, payload_json, previous_mac, record_mac)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                to_i64(sequence)?,
+                to_i64(occurred_at_unix_ms)?,
+                event_type,
+                payload_json,
+                previous_mac.as_slice(),
+                record_mac.as_slice()
+            ],
+        )?;
+        tx.commit()?;
+
+        Ok(IntegrityAuditRecord {
+            sequence,
+            occurred_at_unix_ms,
+            event_type: event_type.to_owned(),
+            payload_json,
+            record_mac_sha256: hex_bytes(&record_mac),
+        })
+    }
+
+    /// Verifies the retained HMAC chain and returns its current head.
+    ///
+    /// This detects edits, reordering, and gaps in retained records. It cannot detect suffix
+    /// truncation without an independently protected external checkpoint.
+    pub(crate) fn verify_integrity_audit(
+        &self,
+    ) -> Result<IntegrityAuditVerification, DurableApprovalStoreError> {
+        let key = self.load_integrity_key()?;
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| DurableApprovalStoreError::Unavailable)?;
+        let tx = connection.transaction()?;
+        let (record_count, head_mac) = verify_integrity_chain(&tx, &key)?;
+        tx.commit()?;
+        Ok(IntegrityAuditVerification {
+            record_count,
+            head_mac_sha256: hex_bytes(&head_mac),
+            suffix_truncation_protected: false,
         })
     }
 
@@ -509,7 +749,139 @@ fn initialize_schema(connection: &Connection) -> Result<(), DurableApprovalStore
         )?;
         tx.commit()?;
     }
+    if version < 2 {
+        let tx = connection.unchecked_transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS security_metadata (
+                metadata_key TEXT PRIMARY KEY NOT NULL,
+                metadata_value TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS integrity_audit (
+                sequence INTEGER PRIMARY KEY NOT NULL CHECK (sequence > 0),
+                occurred_at_ms INTEGER NOT NULL CHECK (occurred_at_ms > 0),
+                event_type TEXT NOT NULL CHECK (length(event_type) BETWEEN 1 AND 64),
+                payload_json TEXT NOT NULL,
+                previous_mac BLOB NOT NULL CHECK (length(previous_mac) = 32),
+                record_mac BLOB NOT NULL CHECK (length(record_mac) = 32)
+             );
+             CREATE INDEX IF NOT EXISTS integrity_audit_time_idx
+                ON integrity_audit(occurred_at_ms);
+             PRAGMA user_version = 2;",
+        )?;
+        tx.commit()?;
+    }
     Ok(())
+}
+
+fn verify_integrity_chain(
+    connection: &Connection,
+    key: &integrity_audit::IntegrityKey,
+) -> Result<(u64, [u8; 32]), DurableApprovalStoreError> {
+    let mut statement = connection.prepare(
+        "SELECT sequence, occurred_at_ms, event_type, payload_json, previous_mac, record_mac
+         FROM integrity_audit ORDER BY sequence",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut expected_sequence = 1_u64;
+    let mut previous_mac = [0_u8; 32];
+
+    while let Some(row) = rows.next()? {
+        let stored_sequence = from_i64(row.get::<_, i64>(0)?);
+        let occurred_at = from_i64(row.get::<_, i64>(1)?);
+        let event_type: String = row.get(2)?;
+        let payload_json: String = row.get(3)?;
+        let stored_previous: Vec<u8> = row.get(4)?;
+        let stored_mac: Vec<u8> = row.get(5)?;
+        let stored_previous: [u8; 32] = stored_previous
+            .try_into()
+            .map_err(|_| DurableApprovalStoreError::IntegrityAuditCorrupt)?;
+        let stored_mac: [u8; 32] = stored_mac
+            .try_into()
+            .map_err(|_| DurableApprovalStoreError::IntegrityAuditCorrupt)?;
+
+        if stored_sequence != expected_sequence
+            || stored_previous != previous_mac
+            || occurred_at == 0
+            || event_type.is_empty()
+            || event_type.len() > 64
+            || payload_json.len() > MAX_INTEGRITY_AUDIT_PAYLOAD_BYTES
+        {
+            return Err(DurableApprovalStoreError::IntegrityAuditCorrupt);
+        }
+
+        verify_integrity_audit_mac(
+            key,
+            expected_sequence,
+            occurred_at,
+            &event_type,
+            &payload_json,
+            &previous_mac,
+            &stored_mac,
+        )?;
+        previous_mac = stored_mac;
+        expected_sequence = expected_sequence
+            .checked_add(1)
+            .ok_or(DurableApprovalStoreError::IntegrityAuditCorrupt)?;
+    }
+
+    Ok((expected_sequence - 1, previous_mac))
+}
+
+fn integrity_audit_mac(
+    key: &integrity_audit::IntegrityKey,
+    sequence: u64,
+    occurred_at_unix_ms: u64,
+    event_type: &str,
+    payload_json: &str,
+    previous_mac: &[u8; 32],
+) -> Result<[u8; 32], DurableApprovalStoreError> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes())
+        .map_err(|_| DurableApprovalStoreError::IntegrityAuditCorrupt)?;
+    mac.update(b"CleanYourPhone::integrity-audit::v1\0");
+    mac.update(&sequence.to_be_bytes());
+    mac.update(&occurred_at_unix_ms.to_be_bytes());
+    mac.update(&(event_type.len() as u64).to_be_bytes());
+    mac.update(event_type.as_bytes());
+    mac.update(previous_mac);
+    mac.update(&(payload_json.len() as u64).to_be_bytes());
+    mac.update(payload_json.as_bytes());
+    let bytes = mac.finalize().into_bytes();
+    let mut result = [0_u8; 32];
+    result.copy_from_slice(&bytes);
+    Ok(result)
+}
+
+fn verify_integrity_audit_mac(
+    key: &integrity_audit::IntegrityKey,
+    sequence: u64,
+    occurred_at_unix_ms: u64,
+    event_type: &str,
+    payload_json: &str,
+    previous_mac: &[u8; 32],
+    expected_mac: &[u8; 32],
+) -> Result<(), DurableApprovalStoreError> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes())
+        .map_err(|_| DurableApprovalStoreError::IntegrityAuditCorrupt)?;
+    mac.update(b"CleanYourPhone::integrity-audit::v1\0");
+    mac.update(&sequence.to_be_bytes());
+    mac.update(&occurred_at_unix_ms.to_be_bytes());
+    mac.update(&(event_type.len() as u64).to_be_bytes());
+    mac.update(event_type.as_bytes());
+    mac.update(previous_mac);
+    mac.update(&(payload_json.len() as u64).to_be_bytes());
+    mac.update(payload_json.as_bytes());
+    mac.verify_slice(expected_mac)
+        .map_err(|_| DurableApprovalStoreError::IntegrityAuditCorrupt)
+}
+
+fn hex_bytes(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut output = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        output.push(HEX[(byte >> 4) as usize] as char);
+        output.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    output
 }
 
 fn valid_identifier(value: &str) -> bool {
@@ -772,6 +1144,104 @@ mod tests {
             store.load_approval_snapshot("approval-1").unwrap().state,
             StoredApprovalState::Unverified
         );
+    }
+
+    #[test]
+    fn hmac_audit_chain_accepts_valid_rows_and_rejects_payload_tampering() {
+        let connection = Connection::open_in_memory().unwrap();
+        initialize_schema(&connection).unwrap();
+        let key = integrity_audit::test_key([0x5a; 32]);
+        let previous_mac = [0_u8; 32];
+        let payload = r#"{"action":"scan-completed"}"#;
+        let record_mac = integrity_audit_mac(
+            &key,
+            1,
+            1_700_000_000_000,
+            "scan.completed",
+            payload,
+            &previous_mac,
+        )
+        .unwrap();
+
+        connection
+            .execute(
+                "INSERT INTO integrity_audit
+                 (sequence, occurred_at_ms, event_type, payload_json, previous_mac, record_mac)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    1_i64,
+                    1_700_000_000_000_i64,
+                    "scan.completed",
+                    payload,
+                    previous_mac.as_slice(),
+                    record_mac.as_slice()
+                ],
+            )
+            .unwrap();
+
+        let (count, head) = verify_integrity_chain(&connection, &key).unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(head, record_mac);
+
+        connection
+            .execute(
+                "UPDATE integrity_audit SET payload_json = ?1 WHERE sequence = 1",
+                [r#"{"action":"device-mutated"}"#],
+            )
+            .unwrap();
+
+        assert!(matches!(
+            verify_integrity_chain(&connection, &key),
+            Err(DurableApprovalStoreError::IntegrityAuditCorrupt)
+        ));
+    }
+
+    #[test]
+    fn audit_chain_verification_rejects_missing_middle_sequences() {
+        let connection = Connection::open_in_memory().unwrap();
+        initialize_schema(&connection).unwrap();
+        let key = integrity_audit::test_key([0x33; 32]);
+        let first_previous = [0_u8; 32];
+        let first_mac = integrity_audit_mac(
+            &key,
+            1,
+            10,
+            "event.one",
+            "{}",
+            &first_previous,
+        )
+        .unwrap();
+        let second_mac = integrity_audit_mac(
+            &key,
+            2,
+            20,
+            "event.two",
+            "{}",
+            &first_mac,
+        )
+        .unwrap();
+
+        connection
+            .execute(
+                "INSERT INTO integrity_audit
+                 (sequence, occurred_at_ms, event_type, payload_json, previous_mac, record_mac)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![1_i64, 10_i64, "event.one", "{}", first_previous.as_slice(), first_mac.as_slice()],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO integrity_audit
+                 (sequence, occurred_at_ms, event_type, payload_json, previous_mac, record_mac)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![3_i64, 20_i64, "event.two", "{}", first_mac.as_slice(), second_mac.as_slice()],
+            )
+            .unwrap();
+
+        assert!(matches!(
+            verify_integrity_chain(&connection, &key),
+            Err(DurableApprovalStoreError::IntegrityAuditCorrupt)
+        ));
     }
 
     #[test]
