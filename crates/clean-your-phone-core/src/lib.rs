@@ -14,7 +14,7 @@ pub use identity::{
     IdentityError, LocalOperator, LocalOperatorId, LocalOperatorSession, SessionId,
 };
 pub use models::{
-    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission,
+    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPackageIdentity, AndroidPermission,
     DeviceConnectionState, DeviceId, PackageName, PackageOrigin,
 };
 pub use policy::{PolicyDecision, PolicyReason, RequestedOperation, RiskTier, SafetyPolicy};

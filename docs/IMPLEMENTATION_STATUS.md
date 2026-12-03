@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated: 2026-12-03 (PRs #70, #71, #73–#83 merged; actual PR #82 is the first Batch #89 authoring slice and actual PR #83 is the Batch #84 storage slice)
+Updated: 2026-12-03 (PRs #70, #71, #73–#83 merged; actual PR #82 is the first Batch #89 authoring slice, actual PR #83 is the Batch #84 storage slice; roadmap Batch #85/#86 work is on stacked review branches)
 
 ### Offline knowledge pack authoring (actual PR #82; first Batch #89 slice)
 - Added the `knowledge-pack` host-only CLI with `validate` and `digest` commands.
@@ -59,6 +59,14 @@ Updated: 2026-12-03 (PRs #70, #71, #73–#83 merged; actual PR #82 is the first 
 - First-time provisioning is serialized with an SQLite IMMEDIATE transaction. Missing, inaccessible, malformed, orphaned, or mismatched credentials fail closed; no plaintext key-file or environment-variable fallback exists.
 - The review branch adds a bounded HMAC-SHA-256 audit chain, verifies retained records before append, rejects record/payload-limit overflow, and explicitly reports that suffix truncation is not protected.
 - This work is not merged or validated. It does not authenticate persisted approval/session rows, encrypt the database, establish an external audit-head anchor, implement backup/restore, verify filesystem ACLs, or enable approval services or device mutations.
+
+### Gate D — live package identity and revalidation (partial; Batch #86 review branch)
+- Added a read-only `AndroidPackageIdentity` model and an optional backend observation contract. Backends without complete identity return no observation; preflight rejects missing identity.
+- The ADB implementation reads the foreground Android user, exact package version/app ID and per-user installed/enabled/hidden/suspended state, APK code paths, and base/split APK paths.
+- It extracts all installed APK splits to a private host temporary directory, checks package name/version with local `aapt`, verifies signer certificates with local `apksigner`, and requires identical SHA-256 signer sets across splits.
+- It re-reads user, package metadata, and APK paths after extraction/verification and rejects in-flight package updates or user switches. Temporary files are removed before returning.
+- Preflight evidence now binds complete target package identities and rejects version/signer/path/user-state drift on revalidation. Parser/preflight regression tests were added but not run.
+- This branch is unmerged and unvalidated. Gate D remains incomplete: no emulator/device acceptance evidence, no atomic PackageManager snapshot, no mutation executor, and no per-batch execution integration exist. No Android device was accessed while authoring.
 
 ### Phase 1 — Core Foundation
 - Rust workspace with core, application, ADB, CLI, and MCP crates.
@@ -175,7 +183,7 @@ authentication challenge → authenticated principal validation → exact plan/d
 
 ## Read-only device preflight foundation
 
-Added an application-layer preflight service that checks a trusted approval record's plan/device/time binding, confirms the selected device is uniquely connected and ready, verifies that the inspected device identity matches the selection, and captures exact observations for each target package. Evidence is opaque and process-local. Revalidation repeats device discovery, build-property inspection, and package inventory, rejecting device/build or target-package observation drift. This is a read-only precondition foundation only: it does not replace full approval/session/receipt validation, does not observe package version or signing-certificate changes, does not guarantee atomicity between inspection and a later operation, and is not consumed by an executor. A future executor must revalidate immediately before each bounded batch and add richer package identity/version/signature evidence.
+Added an application-layer preflight service that checks approval plan/device/time binding, confirms the selected device is uniquely connected and ready, and captures exact target-package observations. The Batch #86 review branch extends this evidence with live package version, app ID, foreground user, installed/enabled/hidden/suspended state, exact APK paths, and verified signer SHA-256 fingerprints for every split. Revalidation compares complete identities and rejects drift. The evidence remains opaque and process-local; it is an observation, not authorization. The multi-command read-only collection is bounded by re-reading user/package metadata and APK paths, but it cannot guarantee an atomic PackageManager snapshot or eliminate every privileged TOCTOU race. This implementation remains unmerged and unvalidated; no executor consumes it.
 
 
 ## Trusted pre-execution gate

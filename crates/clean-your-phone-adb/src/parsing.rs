@@ -1,6 +1,6 @@
 use clean_your_phone_core::{
-    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission,
-    CleanYourPhoneError, DeviceConnectionState, DeviceId, PackageOrigin,
+    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPackageIdentity, AndroidPermission,
+    CleanYourPhoneError, DeviceConnectionState, DeviceId, PackageName, PackageOrigin,
 };
 
 /// Parses the text output of `adb devices -l`.
@@ -285,6 +285,220 @@ pub fn parse_package_permissions(
         .collect())
 }
 
+/// Parses the active Android user ID returned by `am get-current-user`.
+pub fn parse_current_android_user_id(input: &str) -> Result<u32, CleanYourPhoneError> {
+    let mut lines = input.lines().map(str::trim).filter(|line| !line.is_empty());
+    let value = lines.next().ok_or_else(|| {
+        CleanYourPhoneError::InvalidAdbOutput("current Android user ID was not reported".to_owned())
+    })?;
+    if lines.next().is_some() {
+        return Err(CleanYourPhoneError::InvalidAdbOutput(
+            "current Android user query returned more than one value".to_owned(),
+        ));
+    }
+    value.parse::<u32>().map_err(|_| {
+        CleanYourPhoneError::InvalidAdbOutput(
+            "current Android user ID is not a valid unsigned integer".to_owned(),
+        )
+    })
+}
+
+/// Parses package-scoped `dumpsys package` output for one exact package and Android user.
+/// Required identity fields are strict; missing values are never guessed.
+pub fn parse_package_identity(
+    input: &str,
+    package_name: &PackageName,
+    android_user_id: u32,
+) -> Result<AndroidPackageIdentity, CleanYourPhoneError> {
+    let mut matching_headers = 0_usize;
+    let mut in_target_block = false;
+    let mut version_code = None;
+    let mut version_name = None;
+    let mut app_uid = None;
+    let mut code_path = None;
+    let mut user_state = None;
+
+    for raw_line in input.lines() {
+        let line = raw_line.trim();
+        if let Some(rest) = line.strip_prefix("Package [") {
+            let Some((observed_name, _)) = rest.split_once(']') else {
+                in_target_block = false;
+                continue;
+            };
+            in_target_block = observed_name == package_name.as_str();
+            if in_target_block {
+                matching_headers += 1;
+            }
+            continue;
+        }
+        if !in_target_block || line.is_empty() {
+            continue;
+        }
+
+        if line.starts_with("versionCode=") || line.contains(" versionCode=") {
+            for token in line.split_whitespace() {
+                if let Some(value) = token.strip_prefix("versionCode=") {
+                    let parsed = value.parse::<u64>().map_err(|_| {
+                        CleanYourPhoneError::InvalidAdbOutput("package versionCode is malformed".to_owned())
+                    })?;
+                    if version_code.replace(parsed).is_some() {
+                        return Err(CleanYourPhoneError::InvalidAdbOutput(
+                            "package dump contains duplicate versionCode fields".to_owned(),
+                        ));
+                    }
+                }
+            }
+        }
+        if let Some(value) = line.strip_prefix("versionName=") {
+            if value.is_empty() || value.len() > 256 || value.chars().any(char::is_control) {
+                return Err(CleanYourPhoneError::InvalidAdbOutput(
+                    "package versionName is malformed".to_owned(),
+                ));
+            }
+            if version_name.replace(value.to_owned()).is_some() {
+                return Err(CleanYourPhoneError::InvalidAdbOutput(
+                    "package dump contains duplicate versionName fields".to_owned(),
+                ));
+            }
+        }
+        if let Some(value) = line
+            .strip_prefix("appId=")
+            .or_else(|| line.strip_prefix("userId="))
+        {
+            let parsed = value.parse::<u32>().map_err(|_| {
+                CleanYourPhoneError::InvalidAdbOutput("package app UID is malformed".to_owned())
+            })?;
+            if app_uid.replace(parsed).is_some() {
+                return Err(CleanYourPhoneError::InvalidAdbOutput(
+                    "package dump contains duplicate app UID fields".to_owned(),
+                ));
+            }
+        }
+        if let Some(value) = line.strip_prefix("codePath=") {
+            if !is_safe_remote_code_path(value) {
+                return Err(CleanYourPhoneError::InvalidAdbOutput(
+                    "package code path is not a safe absolute Android path".to_owned(),
+                ));
+            }
+            if code_path.replace(value.to_owned()).is_some() {
+                return Err(CleanYourPhoneError::InvalidAdbOutput(
+                    "package dump contains duplicate code path fields".to_owned(),
+                ));
+            }
+        }
+
+        let user_prefix = format!("User {android_user_id}:");
+        if let Some(rest) = line.strip_prefix(&user_prefix) {
+            // A later "User N:" heading may also appear in the package queries section.
+            // Only the per-user record containing install-state fields is authoritative.
+            if !rest.split_whitespace().any(|token| token.contains('=')) {
+                continue;
+            }
+            if user_state.is_some() {
+                return Err(CleanYourPhoneError::InvalidAdbOutput(
+                    "package dump contains duplicate state for the selected Android user".to_owned(),
+                ));
+            }
+            let mut installed = None;
+            let mut hidden = None;
+            let mut suspended = None;
+            let mut enabled = None;
+            for token in rest.split_whitespace() {
+                let Some((key, value)) = token.split_once('=') else {
+                    continue;
+                };
+                match key {
+                    "installed" => installed = Some(parse_strict_bool(value)?),
+                    "hidden" => hidden = Some(parse_strict_bool(value)?),
+                    "suspended" => suspended = Some(parse_strict_bool(value)?),
+                    "enabled" => {
+                        enabled = Some(value.parse::<i32>().map_err(|_| {
+                            CleanYourPhoneError::InvalidAdbOutput(
+                                "package enabled state is malformed".to_owned(),
+                            )
+                        })?)
+                    }
+                    _ => {}
+                }
+            }
+            user_state = Some((
+                installed.ok_or_else(|| missing_user_field("installed"))?,
+                hidden.ok_or_else(|| missing_user_field("hidden"))?,
+                suspended.ok_or_else(|| missing_user_field("suspended"))?,
+                enabled.ok_or_else(|| missing_user_field("enabled"))?,
+            ));
+        }
+    }
+
+    if matching_headers != 1 {
+        return Err(CleanYourPhoneError::InvalidAdbOutput(
+            "package dump did not contain exactly one matching package block".to_owned(),
+        ));
+    }
+    let version_code = version_code.ok_or_else(|| {
+        CleanYourPhoneError::InvalidAdbOutput("package versionCode is unavailable".to_owned())
+    })?;
+    let app_uid = app_uid.ok_or_else(|| {
+        CleanYourPhoneError::InvalidAdbOutput("package app UID is unavailable".to_owned())
+    })?;
+    let code_path = code_path.ok_or_else(|| {
+        CleanYourPhoneError::InvalidAdbOutput("package code path is unavailable".to_owned())
+    })?;
+    let (installed_for_user, hidden_for_user, suspended_for_user, enabled_state) =
+        user_state.ok_or_else(|| {
+            CleanYourPhoneError::InvalidAdbOutput(
+                "package state for the active Android user is unavailable".to_owned(),
+            )
+        })?;
+
+    Ok(AndroidPackageIdentity {
+        package_name: package_name.clone(),
+        version_code,
+        version_name,
+        app_uid,
+        android_user_id,
+        installed_for_user,
+        enabled_state,
+        hidden_for_user,
+        suspended_for_user,
+        code_path,
+        apk_paths: Vec::new(),
+        signer_sha256: Vec::new(),
+    })
+}
+
+fn parse_strict_bool(value: &str) -> Result<bool, CleanYourPhoneError> {
+    match value {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(CleanYourPhoneError::InvalidAdbOutput(
+            "package user state contains a non-boolean value".to_owned(),
+        )),
+    }
+}
+
+fn missing_user_field(field: &str) -> CleanYourPhoneError {
+    CleanYourPhoneError::InvalidAdbOutput(format!(
+        "package state for the active Android user is missing {field}"
+    ))
+}
+
+fn is_safe_remote_code_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.starts_with('/')
+        && path.len() <= 4096
+        && path.is_ascii()
+        && !path.contains("//")
+        && path.split('/').all(|segment| {
+            segment.is_empty()
+                || (segment != "." && segment != ".."
+                    && segment.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric()
+                            || matches!(byte, b'.' | b'_' | b'-' | b'~' | b'+' | b'@' | b'=')
+                    }))
+        })
+}
+
 /// Parses and validates the output of `pm path <package>`.
 /// Only absolute APK paths from known Android package locations are accepted.
 pub fn parse_package_apk_paths(input: &str) -> Result<Vec<String>, CleanYourPhoneError> {
@@ -333,7 +547,7 @@ fn is_safe_remote_apk_path(path: &str) -> bool {
                     && segment != ".."
                     && segment.bytes().all(|byte| {
                         byte.is_ascii_alphanumeric()
-                            || matches!(byte, b'.' | b'_' | b'-' | b'~' | b'+' | b'@')
+                            || matches!(byte, b'.' | b'_' | b'-' | b'~' | b'+' | b'@' | b'=')
                     }))
         })
         && !path.contains("//")
@@ -381,6 +595,68 @@ fn is_system_path(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_exact_package_identity_and_active_user_state() {
+        let package = PackageName::new("com.example.app").unwrap();
+        let input = concat!(
+            "Packages:\n",
+            "  Package [com.example.app] (abc123):\n",
+            "    appId=10123\n",
+            "    codePath=/data/app/com.example.app-1\n",
+            "    versionCode=42 minSdk=23 targetSdk=35\n",
+            "    versionName=2.4.1\n",
+            "    User 0: ceDataInode=123 installed=true hidden=false suspended=false stopped=false enabled=0\n",
+            "  Queries:\n",
+            "    User 0:\n",
+        );
+        let parsed = parse_package_identity(&input, &package, 0).unwrap();
+        assert_eq!(parsed.package_name, package);
+        assert_eq!(parsed.version_code, 42);
+        assert_eq!(parsed.version_name.as_deref(), Some("2.4.1"));
+        assert_eq!(parsed.app_uid, 10123);
+        assert_eq!(parsed.android_user_id, 0);
+        assert!(parsed.installed_for_user);
+        assert_eq!(parsed.enabled_state, 0);
+        assert!(!parsed.hidden_for_user);
+        assert!(!parsed.suspended_for_user);
+    }
+
+    #[test]
+    fn package_identity_requires_exact_package_and_user_state() {
+        let package = PackageName::new("com.example.app").unwrap();
+        let other_package = concat!(
+            "Package [com.example.other] (abc):\n",
+            "userId=10123\n",
+            "codePath=/data/app/com.example.other-1\n",
+            "versionCode=42\n",
+            "User 0: installed=true hidden=false suspended=false enabled=0\n",
+        );
+        assert!(parse_package_identity(other_package, &package, 0).is_err());
+
+        let missing_user = concat!(
+            "Package [com.example.app] (abc):\n",
+            "userId=10123\n",
+            "codePath=/data/app/com.example.app-1\n",
+            "versionCode=42\n",
+        );
+        assert!(parse_package_identity(missing_user, &package, 0).is_err());
+    }
+
+    #[test]
+    fn current_android_user_parser_rejects_ambiguous_output() {
+        assert_eq!(parse_current_android_user_id("10\n").unwrap(), 10);
+        assert!(parse_current_android_user_id("10\n11\n").is_err());
+        assert!(parse_current_android_user_id("user 10\n").is_err());
+    }
+
+    #[test]
+    fn accepts_android_randomized_install_paths_with_base64_padding() {
+        let parsed = parse_package_apk_paths(
+            "package:/data/app/~~L_no4vk9HaTF2FdNk0W9TA==/com.example.app-U-qJtSkwMYR1ilsn6EHImQ==/base.apk\n"
+        ).unwrap();
+        assert_eq!(parsed.len(), 1);
+    }
 
     #[test]
     fn parses_and_sorts_package_apk_paths() {

@@ -193,6 +193,27 @@ pub struct AndroidPackage {
     pub origin: PackageOrigin,
 }
 
+/// Fresh, read-only identity of one installed package for one Android user.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct AndroidPackageIdentity {
+    pub package_name: PackageName,
+    pub version_code: u64,
+    pub version_name: Option<String>,
+    /// Android package-manager UID before per-user UID remapping.
+    pub app_uid: u32,
+    pub android_user_id: u32,
+    pub installed_for_user: bool,
+    /// Raw PackageManager enabled-state integer.
+    pub enabled_state: i32,
+    pub hidden_for_user: bool,
+    pub suspended_for_user: bool,
+    pub code_path: String,
+    /// Exact pm-path results for base and split APKs, sorted and deduplicated.
+    pub apk_paths: Vec<String>,
+    /// Lowercase, colon-free SHA-256 digests shared by every APK split.
+    pub signer_sha256: Vec<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,5 +1,5 @@
 use crate::{
-    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission, AuditEvent,
+    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPackageIdentity, AndroidPermission, AuditEvent,
     AuditRecord, CleanYourPhoneError, DeviceId, PackageName,
 };
 use async_trait::async_trait;
@@ -32,6 +32,16 @@ pub trait DeviceBackend: Send + Sync {
         device_id: &DeviceId,
         package_name: &PackageName,
     ) -> Result<Vec<AndroidPermission>, CleanYourPhoneError>;
+
+    /// Collects current version, user state, APK paths, and signer identity. Backends
+    /// without complete read-only coverage return None; preflight must fail closed.
+    async fn inspect_package_identity(
+        &self,
+        _device_id: &DeviceId,
+        _package_name: &PackageName,
+    ) -> Result<Option<AndroidPackageIdentity>, CleanYourPhoneError> {
+        Ok(None)
+    }
 }
 
 /// Append-only audit sink port.

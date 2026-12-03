@@ -1,14 +1,17 @@
 use serde::Serialize;
 use std::{
+    collections::BTreeSet,
     ffi::OsString,
     path::{Path, PathBuf},
     process::Stdio,
+    sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
 
+use clean_your_phone_apk::{AaptClient, ApkSignerClient};
 use clean_your_phone_core::{
-    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPermission,
-    CleanYourPhoneError, DeviceBackend, DeviceId, PackageName,
+    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPackageIdentity,
+    AndroidPermission, CleanYourPhoneError, DeviceBackend, DeviceId, PackageName,
 };
 use tokio::{
     fs::{self, OpenOptions},
@@ -48,6 +51,8 @@ pub struct AdbClient {
     executable: PathBuf,
     command_timeout: Duration,
     output_limit_bytes: usize,
+    apk_signer: ApkSignerClient,
+    apk_metadata: AaptClient,
 }
 
 impl Default for AdbClient {
@@ -63,6 +68,8 @@ impl AdbClient {
             executable: PathBuf::from("adb"),
             command_timeout: DEFAULT_TIMEOUT,
             output_limit_bytes: DEFAULT_OUTPUT_LIMIT,
+            apk_signer: ApkSignerClient::new(),
+            apk_metadata: AaptClient::new(),
         }
     }
 
@@ -81,6 +88,18 @@ impl AdbClient {
     /// Sets the maximum number of bytes accepted from each output stream.
     pub fn with_output_limit(mut self, output_limit_bytes: usize) -> Self {
         self.output_limit_bytes = output_limit_bytes;
+        self
+    }
+
+    /// Uses an explicitly configured local Android SDK `apksigner` executable.
+    pub fn with_apksigner_executable(mut self, executable: impl AsRef<Path>) -> Self {
+        self.apk_signer = ApkSignerClient::new().with_executable(executable);
+        self
+    }
+
+    /// Uses an explicitly configured local Android SDK `aapt` executable.
+    pub fn with_aapt_executable(mut self, executable: impl AsRef<Path>) -> Self {
+        self.apk_metadata = AaptClient::new().with_executable(executable);
         self
     }
 
@@ -416,6 +435,234 @@ impl AdbClient {
             .await?;
         crate::parse_package_permissions(&output)
     }
+
+    /// Captures the current package version, active-user state, installed APK paths, and signer set.
+    ///
+    /// All ADB operations are read-only. APK files are streamed to a private temporary host
+    /// directory, checked locally with `apksigner`, and removed before returning.
+    async fn inspect_package_identity_inner(
+        &self,
+        device_id: &DeviceId,
+        package_name: &PackageName,
+    ) -> Result<AndroidPackageIdentity, CleanYourPhoneError> {
+        let current_user_output = self
+            .run([
+                OsString::from("-s"),
+                OsString::from(device_id.as_str()),
+                OsString::from("shell"),
+                OsString::from("am"),
+                OsString::from("get-current-user"),
+            ])
+            .await?;
+        let android_user_id = crate::parse_current_android_user_id(&current_user_output)?;
+
+        let package_dump = self
+            .run([
+                OsString::from("-s"),
+                OsString::from(device_id.as_str()),
+                OsString::from("shell"),
+                OsString::from("dumpsys"),
+                OsString::from("package"),
+                OsString::from(package_name.as_str()),
+            ])
+            .await?;
+        let mut identity =
+            crate::parse_package_identity(&package_dump, package_name, android_user_id)?;
+        if !identity.installed_for_user {
+            return Err(CleanYourPhoneError::InvalidAdbOutput(
+                "package is not installed for the active Android user".to_owned(),
+            ));
+        }
+
+        let apk_paths = self.list_package_apk_paths(device_id, package_name).await?;
+        if apk_paths.is_empty() {
+            return Err(CleanYourPhoneError::InvalidAdbOutput(
+                "package manager returned no APK paths for the installed package".to_owned(),
+            ));
+        }
+        let code_path_prefix = format!("{}/", identity.code_path.trim_end_matches('/'));
+        if apk_paths.iter().any(|path| !path.starts_with(&code_path_prefix)) {
+            return Err(CleanYourPhoneError::InvalidAdbOutput(
+                "installed APK paths do not belong to the package code path".to_owned(),
+            ));
+        }
+
+        let temporary_root = create_private_identity_temp_dir()?;
+        let observation = async {
+            let extraction = self
+                .extract_package_apks(device_id, package_name, &temporary_root)
+                .await?;
+            if extraction.files.len() != apk_paths.len() {
+                return Err(CleanYourPhoneError::InvalidAdbOutput(
+                    "APK extraction did not return every package split".to_owned(),
+                ));
+            }
+
+            let extracted_paths = extraction
+                .files
+                .iter()
+                .map(|file| file.remote_path.clone())
+                .collect::<Vec<_>>();
+            if extracted_paths != apk_paths {
+                return Err(CleanYourPhoneError::InvalidAdbOutput(
+                    "APK paths changed while the package files were being extracted".to_owned(),
+                ));
+            }
+
+            let mut expected_signers: Option<Vec<String>> = None;
+            for file in &extraction.files {
+                let metadata = self.apk_metadata.inspect(&file.local_path).await.map_err(|error| {
+                    CleanYourPhoneError::InvalidAdbOutput(format!(
+                        "could not inspect installed APK package metadata: {error}"
+                    ))
+                })?;
+                let extracted_version = metadata
+                    .version_code
+                    .as_deref()
+                    .and_then(|value| value.parse::<u64>().ok());
+                if metadata.package_name.as_deref() != Some(package_name.as_str())
+                    || extracted_version != Some(identity.version_code)
+                {
+                    return Err(CleanYourPhoneError::InvalidAdbOutput(
+                        "extracted APK package/version does not match the PackageManager observation".to_owned(),
+                    ));
+                }
+
+                let report = self.apk_signer.verify(&file.local_path).await.map_err(|error| {
+                    CleanYourPhoneError::InvalidAdbOutput(format!(
+                        "could not verify installed APK signer identity: {error}"
+                    ))
+                })?;
+                if !report.verified || report.signer_count == 0 {
+                    return Err(CleanYourPhoneError::InvalidAdbOutput(
+                        "installed APK did not provide a verified signer identity".to_owned(),
+                    ));
+                }
+
+                let mut split_signers = BTreeSet::new();
+                for signer in report.signers {
+                    let digest = signer.sha256_digest.ok_or_else(|| {
+                        CleanYourPhoneError::InvalidAdbOutput(
+                            "installed APK signer is missing a SHA-256 certificate digest".to_owned(),
+                        )
+                    })?;
+                    let normalized = digest
+                        .chars()
+                        .filter(|character| *character != ':')
+                        .collect::<String>()
+                        .to_ascii_lowercase();
+                    if normalized.len() != 64
+                        || !normalized.bytes().all(|byte| byte.is_ascii_hexdigit())
+                        || !split_signers.insert(normalized)
+                    {
+                        return Err(CleanYourPhoneError::InvalidAdbOutput(
+                            "installed APK signer set contains an invalid or duplicate digest".to_owned(),
+                        ));
+                    }
+                }
+                if split_signers.len() != report.signer_count {
+                    return Err(CleanYourPhoneError::InvalidAdbOutput(
+                        "installed APK signer count does not match its certificate digests".to_owned(),
+                    ));
+                }
+                let split_signers = split_signers.into_iter().collect::<Vec<_>>();
+                if let Some(expected) = &expected_signers {
+                    if expected != &split_signers {
+                        return Err(CleanYourPhoneError::InvalidAdbOutput(
+                            "base and split APK signer identities do not agree".to_owned(),
+                        ));
+                    }
+                } else {
+                    expected_signers = Some(split_signers);
+                }
+            }
+
+            let signer_sha256 = expected_signers.ok_or_else(|| {
+                CleanYourPhoneError::InvalidAdbOutput(
+                    "installed package signer identity could not be established".to_owned(),
+                )
+            })?;
+
+            // Re-read package-manager identity and APK paths after extracting/verifying files.
+            // This rejects an update or user switch during this multi-command observation.
+            let user_after = self
+                .run([
+                    OsString::from("-s"),
+                    OsString::from(device_id.as_str()),
+                    OsString::from("shell"),
+                    OsString::from("am"),
+                    OsString::from("get-current-user"),
+                ])
+                .await?;
+            if crate::parse_current_android_user_id(&user_after)? != android_user_id {
+                return Err(CleanYourPhoneError::InvalidAdbOutput(
+                    "active Android user changed while package identity was being collected".to_owned(),
+                ));
+            }
+            let package_after = self
+                .run([
+                    OsString::from("-s"),
+                    OsString::from(device_id.as_str()),
+                    OsString::from("shell"),
+                    OsString::from("dumpsys"),
+                    OsString::from("package"),
+                    OsString::from(package_name.as_str()),
+                ])
+                .await?;
+            let metadata_after =
+                crate::parse_package_identity(&package_after, package_name, android_user_id)?;
+            let paths_after = self.list_package_apk_paths(device_id, package_name).await?;
+            let mut initial_metadata = identity.clone();
+            initial_metadata.apk_paths.clear();
+            initial_metadata.signer_sha256.clear();
+            if metadata_after != initial_metadata || paths_after != apk_paths {
+                return Err(CleanYourPhoneError::InvalidAdbOutput(
+                    "package version, installation state, or APK path changed during identity inspection".to_owned(),
+                ));
+            }
+
+            identity.apk_paths = apk_paths;
+            identity.signer_sha256 = signer_sha256;
+            Ok(identity)
+        }
+        .await;
+
+        let cleanup = fs::remove_dir_all(&temporary_root).await;
+        match (observation, cleanup) {
+            (Err(error), Ok(())) => Err(error),
+            (Err(error), Err(cleanup_error)) => Err(CleanYourPhoneError::InvalidAdbOutput(
+                format!("{error}; temporary APK cleanup also failed: {cleanup_error}"),
+            )),
+            (Ok(_), Err(cleanup_error)) => Err(CleanYourPhoneError::Io(cleanup_error)),
+            (Ok(identity), Ok(())) => Ok(identity),
+        }
+    }
+}
+
+static NEXT_IDENTITY_TEMP_DIR: AtomicU64 = AtomicU64::new(1);
+
+fn create_private_identity_temp_dir() -> Result<PathBuf, CleanYourPhoneError> {
+    for _ in 0..32 {
+        let sequence = NEXT_IDENTITY_TEMP_DIR.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "cleanyourphone-identity-{}-{sequence}",
+            std::process::id()
+        ));
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        match builder.create(&path) {
+            Ok(()) => return Ok(path),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(CleanYourPhoneError::Io(error)),
+        }
+    }
+    Err(CleanYourPhoneError::InvalidAdbOutput(
+        "could not allocate a unique temporary directory for package identity inspection".to_owned(),
+    ))
 }
 
 async fn copy_limited<R>(
@@ -503,5 +750,15 @@ impl DeviceBackend for AdbClient {
     ) -> Result<Vec<AndroidPermission>, CleanYourPhoneError> {
         self.inspect_package_permissions_inner(device_id, package_name)
             .await
+    }
+
+    async fn inspect_package_identity(
+        &self,
+        device_id: &DeviceId,
+        package_name: &PackageName,
+    ) -> Result<Option<AndroidPackageIdentity>, CleanYourPhoneError> {
+        self.inspect_package_identity_inner(device_id, package_name)
+            .await
+            .map(Some)
     }
 }

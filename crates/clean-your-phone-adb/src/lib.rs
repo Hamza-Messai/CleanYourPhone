@@ -9,6 +9,6 @@ mod parsing;
 
 pub use client::{AdbClient, ExtractedApkFile, PackageApkExtraction};
 pub use parsing::{
-    parse_device_info, parse_devices, parse_package_apk_paths, parse_package_app_ops,
-    parse_package_permissions, parse_packages,
+    parse_current_android_user_id, parse_device_info, parse_devices, parse_package_apk_paths,
+    parse_package_app_ops, parse_package_identity, parse_package_permissions, parse_packages,
 };
