@@ -242,13 +242,12 @@ fn build_offline_keyring(
             .cmp(&(&right.effective_sequence, &right.root_key_id, &right.revoked_key_id))
     });
 
-    let mut root_ids = std::collections::BTreeSet::new();
     let mut new_root_ids = std::collections::BTreeSet::new();
     for statement in &bundle.root_rotations {
-        if !root_ids.insert(statement.old_root_key_id.clone())
-            || !new_root_ids.insert(statement.new_root.key_id.clone())
-        {
-            return Err("offline trust bundle repeats a root rotation participant".into());
+        // One trusted root may legitimately authorize more than one sequential rotation.
+        // Only reusing a new root identity is ambiguous and rejected here.
+        if !new_root_ids.insert(statement.new_root.key_id.clone()) {
+            return Err("offline trust bundle repeats a new root key ID".into());
         }
     }
     let mut release_ids = std::collections::BTreeSet::new();
