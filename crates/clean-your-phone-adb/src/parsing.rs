@@ -361,7 +361,10 @@ pub fn parse_package_identity(
                 ));
             }
         }
-        if let Some(value) = line.strip_prefix("userId=") {
+        if let Some(value) = line
+            .strip_prefix("appId=")
+            .or_else(|| line.strip_prefix("userId="))
+        {
             let parsed = value.parse::<u32>().map_err(|_| {
                 CleanYourPhoneError::InvalidAdbOutput("package app UID is malformed".to_owned())
             })?;
@@ -386,6 +389,11 @@ pub fn parse_package_identity(
 
         let user_prefix = format!("User {android_user_id}:");
         if let Some(rest) = line.strip_prefix(&user_prefix) {
+            // A later "User N:" heading may also appear in the package queries section.
+            // Only the per-user record containing install-state fields is authoritative.
+            if !rest.split_whitespace().any(|token| token.contains('=')) {
+                continue;
+            }
             if user_state.is_some() {
                 return Err(CleanYourPhoneError::InvalidAdbOutput(
                     "package dump contains duplicate state for the selected Android user".to_owned(),
