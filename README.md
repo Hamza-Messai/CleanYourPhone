@@ -98,7 +98,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
 ```
 
-The repository intentionally does not configure GitHub Actions CI workflows.
+GitHub Actions runs .github/workflows/rust-validation.yml on push/pull_request to main (Windows, Rust 1.100.0, rustfmt check, strict Clippy -D warnings, workspace tests).
 
 ## Safety boundary
 
