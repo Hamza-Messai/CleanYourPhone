@@ -8,9 +8,9 @@ The durable approval database can provision one random 256-bit integrity key per
 
 - Windows: Windows Credential Manager through the native keyring backend.
 - macOS: Keychain through the native keyring backend.
-- Linux: Secret Service. A running, unlocked Secret Service is required.
+- Linux: Secret Service. A running, unlocked Secret Service is required. Other host operating systems are rejected at compile time rather than silently using the crate's mock credential store.
 
-The application serializes first-time provisioning by holding an SQLite IMMEDIATE transaction while it checks or creates the credential. A non-secret SHA-256 fingerprint is stored in the database to detect a missing, replaced, or mismatched credential. If the credential store is unavailable, locked, unsupported, or inconsistent, the operation fails closed. The application does not fall back to a key file, environment variable, database-stored key, or plaintext password.
+The application serializes first-time provisioning by holding an SQLite IMMEDIATE transaction while it checks or creates the credential. Secret buffers are explicitly zeroized after transfer into the short-lived key wrapper, and the wrapper zeroizes its key bytes when dropped. The keyring API is synchronous; hosts should call these storage operations off latency-sensitive UI threads. A non-secret SHA-256 fingerprint is stored in the database to detect a missing, replaced, or mismatched credential. If the credential store is unavailable, locked, unsupported, or inconsistent, the operation fails closed. The application does not fall back to a key file, environment variable, database-stored key, or plaintext password.
 
 An existing database whose credential has disappeared is not silently re-keyed. A credential left behind after an interrupted first-time provisioning with no matching database metadata is treated as an orphan and requires explicit recovery. There is no key export or automatic key rotation in this slice.
 

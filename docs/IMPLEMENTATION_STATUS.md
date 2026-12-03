@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated: 2026-12-03 (PRs #70, #71, #73–#83 merged; Gate C integrity foundation is in progress on a review branch)
+Updated: 2026-12-02 (PRs #70, #71, #73–#81 merged; PR #89 authoring CLI slice is under review)
 
 ### Offline knowledge pack authoring (PR #89 slice)
 - Added the `knowledge-pack` host-only CLI with `validate` and `digest` commands.
@@ -53,13 +53,6 @@ Updated: 2026-12-03 (PRs #70, #71, #73–#83 merged; Gate C integrity foundation
 - Schema v1 through v4 databases migrate forward without replacing configured public roots.
 - The shared application service exposes snapshot application and freshness checks.
 - The bounded HTTPS transport fetches a root-signed discovery index, verifies it against persisted root keys, and atomically persists its anti-rollback checkpoint. Index entries bind exact manifest response digests and pack identity/version/sequence; the client checks these before returning release-signed manifests. Still missing: automated lost-root recovery, OS key-store integration, Windows ACL verification, authenticated backup, tamper-evident audit, and explicit reviewed-pack activation. The manual root-loss policy is documented; opt-in MCP startup refresh and default per-user storage are implemented.
-
-### Gate C — OS-protected integrity and authenticated audit (initial foundation)
-- Added an OS credential-manager-backed per-database 256-bit integrity key for file-backed durable approval storage: Windows Credential Manager, macOS Keychain, and Linux Secret Service.
-- First-time key provisioning is serialized by an SQLite IMMEDIATE transaction; database metadata stores only a SHA-256 key fingerprint. Missing, inaccessible, malformed, orphaned, or mismatched credentials fail closed rather than silently re-keying.
-- Added a bounded HMAC-SHA-256 audit chain with contiguous sequence numbers and verification before append. Records are not silently evicted.
-- This is a partial Gate C foundation only: existing session/approval rows remain unverified; the chain does not detect suffix truncation without an external anchor; backup/restore, encryption at rest, Windows ACL verification, key rotation/recovery, production service wiring, and crash-recovery acceptance remain outstanding.
-- No CLI/MCP key provisioning or audit interface was added. No device mutation path is enabled.
 
 ### Phase 1 — Core Foundation
 - Rust workspace with core, application, ADB, CLI, and MCP crates.

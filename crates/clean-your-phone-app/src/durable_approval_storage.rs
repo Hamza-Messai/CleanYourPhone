@@ -143,8 +143,11 @@ pub struct SqliteDurableApprovalStore {
 }
 
 impl SqliteDurableApprovalStore {
-    /// Opens or creates a database at an explicit path. Path permissions and OS-key protection
-    /// are outside this storage-only phase and must be supplied by the later Gate C layer.
+    /// Opens or creates a database at an explicit path.
+    ///
+    /// A file-backed store can provision its integrity key through the host credential manager.
+    /// Database filesystem ACLs, authenticated approval/session payloads, and backups remain
+    /// separate Gate C requirements.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, DurableApprovalStoreError> {
         Self::open_with_limits(path, DEFAULT_MAX_SESSIONS, DEFAULT_MAX_APPROVALS)
     }
@@ -159,17 +162,22 @@ impl SqliteDurableApprovalStore {
             return Err(DurableApprovalStoreError::InvalidCapacity);
         }
         let path = path.as_ref();
+        if path.as_os_str().is_empty() {
+            return Err(DurableApprovalStoreError::DatabasePathIdentity(
+                "database path must not be empty".to_owned(),
+            ));
+        }
         let connection = Connection::open(path)?;
-        let canonical_path = std::fs::canonicalize(path)
-            .map_err(|error| DurableApprovalStoreError::DatabasePathIdentity(error.to_string()))?;
-        let path_digest = Sha256::digest(canonical_path.to_string_lossy().as_bytes());
-        let keyring_account = format!("database-{path_digest:x}");
-        Self::from_connection(
-            connection,
-            max_sessions,
-            max_approvals,
-            Some(keyring_account),
-        )
+        let keyring_account = if path == Path::new(":memory:") {
+            None
+        } else {
+            let canonical_path = std::fs::canonicalize(path).map_err(|error| {
+                DurableApprovalStoreError::DatabasePathIdentity(error.to_string())
+            })?;
+            let path_digest = Sha256::digest(canonical_path.to_string_lossy().as_bytes());
+            Some(format!("database-{path_digest:x}"))
+        };
+        Self::from_connection(connection, max_sessions, max_approvals, keyring_account)
     }
 
     /// In-memory SQLite is useful for deterministic host-only tests. It cannot provision an OS key.

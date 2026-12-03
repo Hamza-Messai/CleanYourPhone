@@ -138,8 +138,6 @@ Batch 0 documentation baseline and PRs #59–#68 establish the pinned production
 - [x] Enforce configurable positive record limits and reject inserts without eviction.
 - [x] Revoke a session and invalidate its stored unverified approvals in one transaction.
 - [x] Keep stored approval snapshots explicitly unverified; do not wire the storage to production approval services.
-- [ ] Authenticate persisted session and approval payloads with OS-protected key material.
-- [x] Add an initial OS credential-manager-backed per-database integrity key and bounded HMAC audit chain (review branch; not yet merged).
-- [ ] Add an external audit-head checkpoint, authenticated backup/restore, ACL validation, key rotation/recovery, trusted service wiring, and crash-recovery acceptance.
+- [ ] Complete Gate C integrity/key protection, trusted service wiring, backup/restore, and crash-recovery acceptance in follow-up work.
 
 This is a reviewable storage slice, not Gate C completion and not permission to execute device operations.

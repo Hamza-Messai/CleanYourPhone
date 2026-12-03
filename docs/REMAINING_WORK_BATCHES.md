@@ -102,10 +102,6 @@ Documentation is part of implementation completion, not follow-up cleanup.
 - [ ] No PR is merged by the implementation agent.
 
 
-## #85 implementation slice — OS-protected key and authenticated audit foundation
-
-The current review branch provisions a per-database random integrity key in the native credential store (Windows Credential Manager, macOS Keychain, Linux Secret Service), binds its fingerprint to the SQLite database, and appends a bounded HMAC-SHA-256 audit chain. Provisioning is serialized by an SQLite IMMEDIATE transaction. Missing or mismatched OS credentials fail closed. This does not yet authenticate stored approval/session payloads, protect the audit head from suffix truncation, encrypt the database, implement authenticated backup/restore, or complete Gate C.
-
 ## #84 implementation slice — SQLite durable storage
 
 A new branch proposes the first isolated SQLite persistence layer for session context, approval payload snapshots, approval invalidation, and one-time confirmation-challenge consumption. Session and approval rows have configurable non-zero bounds; rows are not silently evicted. Session revocation and invalidation of its unverified approval rows are transactional. Stored approval payloads remain marked `unverified`, and the existing in-memory services are not wired to this storage.
