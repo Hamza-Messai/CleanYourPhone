@@ -1,7 +1,7 @@
 # Security Readiness Checklist — Authentication, Signed Knowledge, Execution and Recovery
 
 > Status: planning and owner-input document  
-> Baseline: `main` after actual PR #83 (first isolated Batch #84 storage slice); actual PR #82 added the first Batch #89 offline authoring CLI slice; PR #70 (reviewed community pack lifecycle) is merged; PR #71 (merged) adds nonce-bound challenge evidence; PR #73 (merged) adds exact-plan confirmation presentation and explicit cancellation contracts; PR #74 (merged) adds a host capability report and fail-closed default providers; PR #75 specifies platform-native trust integration — pinned production root, signed repository-index anti-rollback, SQLite-backed ETag/cache binding, deterministic refresh coordination, durable fail-closed retry/backoff, and signed root-rotation lineage are present. PR #65 adds bounded HTTPS distribution of continuity-preserving root rotations; PR #66 makes exact rotation-feed replays idempotent while rejecting conflicting records; PR #67 orders coordinated refresh as root rotations, revocations, then repository index. Explicit CLI/MCP refresh entrypoints and operator-supplied repository configuration are now present. PR #69 adds protected per-user default trust storage on Unix, an opt-in fail-closed MCP startup refresh, and an adopted manual root-loss recovery policy. Windows inherited APPDATA ACLs are not verified. Automated lost-root recovery, OS key-store integration, authenticated backup, tamper-evident audit, and execution gates remain incomplete.
+> Baseline: `main` after PR #88 (2026-12-03). PR #82 adds the first Batch #89 validate/digest CLI; PR #83 adds isolated Batch #84 SQLite storage; PR #84 adds Batch #85 OS credential-store key and HMAC audit chain; PR #85 adds Batch #86 live package identity; PR #86 adds Batch #89 deterministic export and offline signed inspection; PR #87 adds Batch #90 read-only GPUI views; PR #88 documents the Gate B platform boundary. Gate B remains unimplemented; Gate C remains partial; Gate D lacks emulator acceptance; no device mutation is authorized. Windows inherited APPDATA ACLs are not verified. Authenticated session/approval rows, external audit anchoring, authenticated backup/restore, and recovery remain incomplete.
 > Scope: complete the security prerequisites for milestones 3–5. This document does not enable device mutation.
 
 This document lists the decisions, material, and local checks the project owner should provide before implementation continues. **Do not send passwords, private keys, recovery codes, device serial numbers, or other secrets in GitHub issues, pull requests, or ChatGPT.** Public keys and non-secret policy choices are safe to share.
@@ -22,7 +22,7 @@ The repository already contains:
 
 Not implemented yet:
 
-- Production authentication and a trusted human-confirmation adapter remain incomplete; PR #73 supplies the immutable view/cancellation contract, PR #74 adds host capability reporting and fail-closed providers, and PR #75 specifies platform integration without implementing a production authenticator or trusted UI decision path.
+- Production authentication and a trusted human-confirmation adapter remain incomplete; PR #73 supplies the immutable view/cancellation contract, PR #74 adds host capability reporting and fail-closed providers, PR #75 specifies platform integration, and PR #88 documents the native-authentication boundary without implementing a production authenticator or trusted UI decision path.
 - Stored session/approval/challenge snapshots exist but remain unverified. Batch #85 has a review-branch foundation for OS-protected integrity key and HMAC audit; it is not merged or validated. Authenticated approval rows, audit-head anchoring, encrypted/authenticated backup and restore, ACL verification, key rotation/recovery, crash recovery, and production service wiring remain incomplete.
 - Signed pack verification, pinned public keys, key rotation, key revocation, durable root-signed source revocation statements, signed revocation snapshot freshness, bounded HTTPS repository retrieval, and root-signed repository-index discovery with SQLite anti-rollback persistence now exist as foundations. The first source-pinned production root and SQLite-backed ETag/cache binding for signed indexes and index-bound manifests are implemented. The production trust-store entrypoint replays signed root rotations from the compiled root and rejects unrecorded root rows; legacy migration remains a separately reviewed operation. OS key-store integration, authenticated backup, tamper-evident audit, Windows ACL verification, automated lost-root recovery, and trusted host review UI/reviewer authentication remain unimplemented. PR #70 adds persistent community-source registration, exact-digest review decisions, explicit activation/deactivation, and rollback in SQLite schema v9; these APIs are not exposed to CLI/MCP and hosts still analyze the bundled baseline only. Unix default trust storage is restricted; MCP startup refresh is opt-in and fail-closed; the manual root-loss policy is documented. Durable retry/backoff exists, but it is invoked only when a host calls the refresh coordinator.
 - Per-batch package version and signing-certificate revalidation.
@@ -250,14 +250,14 @@ Acceptance:
 
 ### Gate D — Live package identity and pre-execution revalidation
 
-Batch #86 review-branch implementation now has a first read-only observation slice:
+Merged PR #85 provides the first read-only observation slice:
 - [ ] Validate parser fixtures for both current `appId` and legacy `userId` forms, foreground-user selection, package-block ambiguity, and OEM output variants.
 - [ ] Validate ADB collection with a fake executable/backend and verify timeout, output bound, path mismatch, split mismatch, and cleanup failure cases.
 - [ ] Validate extracted APK package/version with `aapt` and every split signer with `apksigner`; test missing/duplicate/changed signer fingerprints.
 - [ ] Run emulator acceptance across the minimum supported API 30 baseline and supported newer Android releases.
 - [ ] Integrate fresh Gate D identity collection into a future executor immediately before every bounded batch, only after Gates A–C and Gate B are accepted.
 
-The current branch does not provide atomic package-manager snapshots. It re-reads current user, package metadata, and APK paths after extraction to bound the observation interval. It is not merged or validated; no real device/emulator was accessed. Gate D is still incomplete and no device mutation is authorized.
+The current branch does not provide atomic package-manager snapshots. It re-reads current user, package metadata, and APK paths after extraction to bound the observation interval. It is merged but has no emulator acceptance evidence; no real device/emulator was accessed. Gate D is still incomplete and no device mutation is authorized.
 
 
 ### Gate E — Bounded executor, verification, and recovery
@@ -388,7 +388,7 @@ These commands do not verify signatures, refresh revocation state, register sour
 The proposed SQLite schema v1 stores bounded session context, opaque approval JSON, approval invalidation state, and unique challenge-consumption records. Session revocation and invalidation of its outstanding stored approvals are performed in one transaction. Challenge consumption is transactionally unique and must match the challenge ID bound into the stored approval record. This is a storage invariant, not proof that a trusted provider issued the challenge.
 
 Approval snapshots are always `unverified`; no API in this slice converts a stored row into a trusted grant. The existing process-local approval/session services are not wired to SQLite. OS-key protection, authenticated integrity, secure path/ACL policy, backup/restore, and crash-recovery acceptance remain Gate C requirements. No device mutation is enabled. The new tests were authored but have not been run locally by the implementation agent; the PR Windows workflow must provide validation evidence.
-### Batch #85 — OS-protected integrity and authenticated audit (review branch only)
+### Batch #85 — OS-protected integrity and authenticated audit (merged PR #84; partial)
 
 - [ ] Review the native keyring integration and ensure each supported build selects a real platform credential store rather than the mock backend.
 - [ ] Refresh and commit Cargo.lock with the new keyring/zeroize dependency graph.
@@ -398,4 +398,16 @@ Approval snapshots are always `unverified`; no API in this slice converts a stor
 - [ ] Authenticate session and approval rows on write and read before considering their payloads trusted.
 - [ ] Implement authenticated backup/restore and key rotation/recovery before Gate C can pass.
 
-The current implementation branch intentionally does not claim any of these unchecked acceptance items are complete. It does not authorize device operations.
+PR #84 is merged, but none of these unchecked acceptance items is complete merely because the keyring and audit-chain primitives exist. The implementation does not authorize device operations.
+
+
+## Post-merge status — 2026-12-03
+
+- PR #84: OS credential-store key and HMAC audit-chain primitives are merged. The audit chain has no independently protected external head, so suffix truncation remains undetectable. Session, approval and consumed-challenge rows are not individually MAC-authenticated.
+- PR #85: live package identity observation and preflight drift rejection are merged. Parser/fake-backend and supported emulator acceptance remain required before Gate D can pass.
+- PR #86: deterministic knowledge export and offline signed inspection are merged. The standalone verifier explicitly reports `rollback_unchecked`; no persistent high-water mark is available there, and successful verification never activates content.
+- PR #87: caller-fed read-only GPUI views are merged. They do not connect to scan orchestration, native authentication, confirmation decisions or execution.
+- PR #88: native authentication platform constraints are documented; no production adapter exists. Keep `HostTrustCapabilities::is_gate_b_ready()` false.
+- At the last GitHub Actions inspection, the main run for commit `33c36ff6be901cb6dfe5ca8cbfed54247f9f0c5a` was still `in_progress`; formatting and strict Clippy were marked failed while workspace tests were still running. Re-check the final conclusion before describing the current main as validated.
+
+No device mutation may be implemented or enabled until Gates A–D are complete and independently reviewed.

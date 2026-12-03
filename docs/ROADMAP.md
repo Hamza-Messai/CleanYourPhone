@@ -64,7 +64,7 @@ Each phase must produce testable deliverables. No phase silently expands the app
 - [x] Merge PR #79 validation follow-up; subsequent local validation still exposed remaining blockers.
 - [x] Add Windows GitHub Actions for formatting, workspace tests, and strict Clippy (PR #80 merged; initial run exposed newline/rustfmt drift before compilation).
 - [x] Repair Windows newline handling and pin Rust 1.100.0 (actual PR #81 merged); a later formatting failure in actual PR #83 received an API-applied correction, but a new validation run is still required.
-- [x] Document the native authentication safety boundary and fail-closed host requirements; Windows desktop interop remains blocked on a reviewed safe HWND wrapper under `unsafe_code = forbid`.
+- [x] Document the native authentication safety boundary and fail-closed host requirements (PR #88); Windows desktop interop remains blocked on a reviewed safe HWND wrapper under `unsafe_code = forbid`.
 - [ ] Implement and test native host authentication adapters (roadmap Batch #82; no production adapter exists).
 - [ ] Wire the trusted confirmation surface to the nonce-bound coordinator and complete Gate B acceptance evidence (roadmap Batch #83; no trusted Confirm/Cancel decision path exists).
 
@@ -72,7 +72,7 @@ Gate B remains incomplete. The CLI/MCP paths remain unable to mint identity or c
 
 ### Owner-approved sequencing adjustment (2026-12-02)
 
-The owner approved deferring roadmap Batch #82 (native host authentication) until the independent foundations are completed. Roadmap Batch #83 (trusted confirmation) depends on Batch #82 and is deferred with it. Actual GitHub PR #82 and PR #83 are already merged and implement the first Batch #89 and Batch #84 slices respectively. While Gate B remains incomplete, PRs #84–#86 may proceed only as isolated foundations: durable storage must not accept caller-minted trust, OS-key protection must not activate approvals, and package revalidation must remain observational. PR #89 knowledge authoring and read-only portions of #90 are independent and may proceed. No trusted approval or mutation path may be wired or enabled. Complete roadmap Batches #82 and #83 before any executor work (Batches #87/#88) and before release readiness (Batch #91).
+The owner-approved deferral remains in force: roadmap Batch #82 (native host authentication) and dependent Batch #83 (trusted confirmation) are not implemented. Actual PR #82 and PR #83 remain the first Batch #89 and Batch #84 slices; actual PR #84–#88 merged Batch #85, #86, #89, #90, and the Gate B documentation boundary. Those merges do not waive security gates. OS-key protection does not activate approvals, package revalidation remains observational, knowledge packs cannot execute, and the desktop UI remains read-only. No trusted approval or mutation path may be wired or enabled. Complete Gate B and Gate C acceptance, and validate Gate D on supported emulator fixtures, before any executor work (roadmap Batches #87/#88) and release readiness (Batch #91).
 
 ## Phase 4 — Safe Execution and Recovery (active)
 - [x] Process-local approval records bound to immutable plan digests and device identity, with expiry, invalidation, validation, and bounded capacity.
@@ -133,7 +133,7 @@ The ordered remaining work is tracked in [REMAINING_WORK_BATCHES.md](REMAINING_W
 Batch 0 documentation baseline and PRs #59–#68 establish the pinned production root, durable signed repository metadata/cache binding, root rotation and lineage, bounded HTTPS retrieval, retry/backoff, ordered refresh, and explicit CLI/MCP refresh entrypoints. PR #69 completes the remaining Batch 1 lifecycle scope with per-user default trust storage, restrictive Unix permissions, symlink checks, a documented root-loss recovery policy, and opt-in fail-closed MCP startup refresh. Startup refresh is disabled unless the operator sets CLEANYOURPHONE_REFRESH_ON_STARTUP=1; CLI refresh remains explicit. Windows storage relies on inherited APPDATA ACLs, which are not verified by this code. OS key-store integration, authenticated backup, tamper-evident audit, and durable approval/session storage remain in Batch 5. The HTTPS rotation endpoint does not recover a lost or compromised sole root; recovery requires a separately reviewed release with a newly pinned root. There is no background daemon or OS resume scheduler. PR #69 is merged. PR #70 is merged and implements the community knowledge review/activation lifecycle; host review UI remains a later trusted-surface integration. PR #71 (merged) hardens authentication/confirmation evidence with cryptographic nonces. PR #73 (merged) adds the immutable exact-plan confirmation presentation and explicit cancellation contract. PR #74 proposes host capability reporting and a fail-closed default provider, but neither PR #73 nor #74 implements production authentication or a trusted UI. Gate B still requires actual native host authentication plus a real trusted app-owned confirmation surface, window-close/cancellation handling, and unsupported-host fail-closed behavior. PR #72 was closed without merge and did not change main.
 
 
-### Durable approval storage foundation — roadmap Batch #84 (actual GitHub PR #83)
+### Durable approval storage foundation — roadmap Batch #84 (merged in actual GitHub PR #83)
 
 - [x] Add an isolated SQLite schema for session context, opaque approval records, invalidation state, and unique challenge consumption.
 - [x] Enforce configurable positive record limits and reject inserts without eviction.
@@ -143,9 +143,19 @@ Batch 0 documentation baseline and PRs #59–#68 establish the pinned production
 
 This is a reviewable storage slice, not Gate C completion and not permission to execute device operations.
 
-### OS-protected integrity and audit foundation — Batch #85
+### OS-protected integrity and audit foundation — Batch #85 (merged in PR #84)
 
-The review branch adds a per-database key stored in the native OS credential manager and an HMAC-linked, size-bounded SQLite audit chain. It does not authenticate the existing approval/session snapshots, encrypt the database, detect audit suffix truncation, or implement authenticated backup/restore. The branch remains unmerged and unvalidated.
-### Initial Batch #90 read-only desktop review branch
+PR #84 adds a per-database key stored in the native OS credential manager and an HMAC-linked, size-bounded SQLite audit chain. It does not authenticate the existing approval/session snapshots, encrypt the database, detect audit suffix truncation, or implement authenticated backup/restore. The implementation is merged; the latest main validation run has not yet reported a completed green conclusion.
+### Batch #90 read-only desktop review foundation (merged in PR #87)
 
-The GPUI desktop crate includes caller-fed read-only components for device/build overview, package inventory and findings, complete package-identity observations, and non-executable cleanup proposal presentation. The components do not open ADB sessions, refresh observations, confirm or execute plans, or mint trust evidence. Shared workflow orchestration, trusted confirmation, operation history, Arabic RTL, localization, accessibility, and cross-platform rendering acceptance remain incomplete.
+Merged PR #87 adds caller-fed read-only components for device/build overview, package inventory and findings, complete package-identity observations, and non-executable cleanup proposal presentation. The components do not open ADB sessions, refresh observations, confirm or execute plans, or mint trust evidence. Shared workflow orchestration, trusted confirmation, operation history, Arabic RTL, localization, accessibility, and cross-platform rendering acceptance remain incomplete.
+
+
+## Verified state after PR #84–#88 — 2026-12-03
+
+- PR #84: Batch #85 OS credential-store integrity key and HMAC audit-chain foundation merged. Gate C is partial: persisted session/approval/challenge rows are not individually authenticated; external audit-head anchoring, backup/restore, ACL verification and recovery remain open.
+- PR #85: Batch #86 live package identity observation and preflight drift checks merged. Gate D still requires parser/backend acceptance, supported Android emulator coverage, and later per-batch revalidation integration.
+- PR #86: Batch #89 deterministic export and offline signed-pack inspection merged. Offline verification has no persisted anti-rollback high-water mark and reports `rollback_unchecked`; it does not activate content. Protected offline signing, source/review workflow integration and OEM/ROM coverage remain open.
+- PR #87: Batch #90 read-only GPUI device/package/proposal views merged. They are caller-fed and not wired to scan orchestration; trusted interaction, operation history, localization, accessibility, RTL and cross-platform acceptance remain open.
+- PR #88: Gate B architecture boundary documentation merged; no native authenticator or trusted Confirm/Cancel surface is implemented. `HostTrustCapabilities::is_gate_b_ready()` must remain false.
+- Latest observed Actions run on main commit `33c36ff6be901cb6dfe5ca8cbfed54247f9f0c5a` remained `in_progress` with formatting and strict-Clippy steps failed and workspace tests still running. Final success is not yet established.
