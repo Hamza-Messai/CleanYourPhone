@@ -9,6 +9,7 @@ description = "GPUI desktop shell and exact-plan review presentation for CleanYo
 
 [dependencies]
 clean-your-phone-app = { path = "../clean-your-phone-app" }
+clean-your-phone-core = { path = "../clean-your-phone-core" }
 gpui-kit = "=0.12.0"
 
 [lints]

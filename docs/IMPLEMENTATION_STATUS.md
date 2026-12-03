@@ -22,6 +22,12 @@ Updated: 2026-12-03 (PRs #70, #71, #73–#83 merged; actual PR #82 is the first 
 - Successful verification leaves editorial trust `unverified` and reports `activated=false`. The command does not register, persist, review, or activate a pack.
 - Trust metadata is bounded to 4 MiB per input and 1,024 statements per bundle section. Tests have not been run.
 
+### Desktop read-only workspace foundation (roadmap Batch #90; stacked review branch)
+- Added caller-fed GPUI components for device overview, package findings, live package identity details, and non-executable cleanup proposal presentation.
+- Components display only supplied data; they do not open ADB sessions, refresh observations, create approvals, or execute operations.
+- No confirm/cancel/execute buttons or interaction handlers were added. Trusted confirmation and operation history remain deferred until Gate B and Gate C are accepted.
+- The presentation components are not yet wired into shared scan orchestration. Localization, accessibility, and cross-platform rendering checks have not been run.
+
 ### Repository refresh host integration (Gate A partial)
 - The shared application crate exposes a production refresh entrypoint using the pinned root and SQLite trust state. The default database path is per-user and platform-specific; the app-managed Unix trust directory/file are restricted to 0700/0600 and symlink database targets/direct parent directories are rejected. Custom Unix database files are mode 0600 without changing their parent directory. Windows uses APPDATA and inherited ACLs without verification.
 - CLI exposes the explicit `repository-refresh` command. MCP exposes `refresh_repository_metadata`; startup refresh is opt-in via `CLEANYOURPHONE_REFRESH_ON_STARTUP=1` and fails closed before serving if configured refresh fails. Normal startup and inspection remain offline.
