@@ -1,6 +1,7 @@
 use clean_your_phone_core::{
-    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPackageIdentity, AndroidPermission,
-    CleanYourPhoneError, DeviceConnectionState, DeviceId, PackageName, PackageOrigin,
+    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPackageIdentity,
+    AndroidPermission, CleanYourPhoneError, DeviceConnectionState, DeviceId, PackageName,
+    PackageOrigin,
 };
 
 /// Parses the text output of `adb devices -l`.
@@ -339,7 +340,9 @@ pub fn parse_package_identity(
             for token in line.split_whitespace() {
                 if let Some(value) = token.strip_prefix("versionCode=") {
                     let parsed = value.parse::<u64>().map_err(|_| {
-                        CleanYourPhoneError::InvalidAdbOutput("package versionCode is malformed".to_owned())
+                        CleanYourPhoneError::InvalidAdbOutput(
+                            "package versionCode is malformed".to_owned(),
+                        )
                     })?;
                     if version_code.replace(parsed).is_some() {
                         return Err(CleanYourPhoneError::InvalidAdbOutput(
@@ -396,7 +399,8 @@ pub fn parse_package_identity(
             }
             if user_state.is_some() {
                 return Err(CleanYourPhoneError::InvalidAdbOutput(
-                    "package dump contains duplicate state for the selected Android user".to_owned(),
+                    "package dump contains duplicate state for the selected Android user"
+                        .to_owned(),
                 ));
             }
             let mut installed = None;
@@ -444,8 +448,8 @@ pub fn parse_package_identity(
     let code_path = code_path.ok_or_else(|| {
         CleanYourPhoneError::InvalidAdbOutput("package code path is unavailable".to_owned())
     })?;
-    let (installed_for_user, hidden_for_user, suspended_for_user, enabled_state) =
-        user_state.ok_or_else(|| {
+    let (installed_for_user, hidden_for_user, suspended_for_user, enabled_state) = user_state
+        .ok_or_else(|| {
             CleanYourPhoneError::InvalidAdbOutput(
                 "package state for the active Android user is unavailable".to_owned(),
             )
@@ -491,7 +495,8 @@ fn is_safe_remote_code_path(path: &str) -> bool {
         && !path.contains("//")
         && path.split('/').all(|segment| {
             segment.is_empty()
-                || (segment != "." && segment != ".."
+                || (segment != "."
+                    && segment != ".."
                     && segment.bytes().all(|byte| {
                         byte.is_ascii_alphanumeric()
                             || matches!(byte, b'.' | b'_' | b'-' | b'~' | b'+' | b'@' | b'=')
@@ -610,7 +615,7 @@ mod tests {
             "  Queries:\n",
             "    User 0:\n",
         );
-        let parsed = parse_package_identity(&input, &package, 0).unwrap();
+        let parsed = parse_package_identity(input, &package, 0).unwrap();
         assert_eq!(parsed.package_name, package);
         assert_eq!(parsed.version_code, 42);
         assert_eq!(parsed.version_name.as_deref(), Some("2.4.1"));

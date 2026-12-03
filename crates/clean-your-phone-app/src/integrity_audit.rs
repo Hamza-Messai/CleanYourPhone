@@ -13,7 +13,9 @@ use keyring::{Entry, Error as KeyringError};
 use zeroize::Zeroize;
 
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-compile_error!("CleanYourPhone integrity keys require Windows Credential Manager, macOS Keychain, or Linux Secret Service");
+compile_error!(
+    "CleanYourPhone integrity keys require Windows Credential Manager, macOS Keychain, or Linux Secret Service"
+);
 
 const KEYRING_SERVICE: &str = "org.clean-your-phone.approval-integrity.v1";
 
@@ -92,12 +94,10 @@ pub(crate) fn load_or_create_key(account: &str) -> Result<(IntegrityKey, bool), 
             let mut secret = [0_u8; 32];
             getrandom::fill(&mut secret)
                 .map_err(|error| format!("secure random generation failed: {error}"))?;
-            entry
-                .set_secret(&secret)
-                .map_err(|error| {
-                    secret.zeroize();
-                    error.to_string()
-                })?;
+            entry.set_secret(&secret).map_err(|error| {
+                secret.zeroize();
+                error.to_string()
+            })?;
 
             // Read-after-write detects a credential store that did not retain the exact key.
             let mut stored = entry.get_secret().map_err(|error| {

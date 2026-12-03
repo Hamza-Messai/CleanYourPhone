@@ -139,7 +139,7 @@ A new branch proposes the first isolated SQLite persistence layer for session co
 
 This slice does not provide OS-key protection, authenticated database integrity, backup/restore, secure cross-platform path/ACL handling, production trusted approval wiring, or mutation authorization. Those remain Gate C requirements. Validation tests were added but have not been run locally; the Windows PR workflow is required before review/merge.
 
-## Current verified baseline after PR #88 — 2026-12-03
+## Current verified baseline after PR #89 — 2026-12-03
 
 - `main` is the only branch currently present; no PRs were open at verification time.
 - PRs #84–#88 are merged: Batch #85 key/audit foundation; Batch #86 live package identity; Batch #89 deterministic export/offline verification; Batch #90 read-only desktop views; Gate B architecture documentation.

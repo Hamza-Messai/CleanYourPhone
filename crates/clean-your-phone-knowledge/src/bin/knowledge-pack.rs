@@ -8,9 +8,9 @@ use std::{
 
 use clap::{Parser, Subcommand};
 use clean_your_phone_knowledge::{
-    KeyRevocationStatement, KeyRotationStatement, Keyring, KnowledgePack,
-    RootRotationStatement, SignedKnowledgePack, SignedSourceRevocationSnapshot,
-    parse_pack, production_root_keys, verify_signed_pack,
+    KeyRevocationStatement, KeyRotationStatement, Keyring, KnowledgePack, RootRotationStatement,
+    SignedKnowledgePack, SignedSourceRevocationSnapshot, parse_pack, production_root_keys,
+    verify_signed_pack,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -157,8 +157,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 status: "canonical_export_untrusted",
                 byte_count: output_bytes.len(),
                 sha256: sha256_hex(&output_bytes),
-                profile_count: serde_json::from_slice::<KnowledgePack>(&output_bytes)?.profiles.len(),
-                package_count: serde_json::from_slice::<KnowledgePack>(&output_bytes)?.packages.len(),
+                profile_count: serde_json::from_slice::<KnowledgePack>(&output_bytes)?
+                    .profiles
+                    .len(),
+                package_count: serde_json::from_slice::<KnowledgePack>(&output_bytes)?
+                    .packages
+                    .len(),
             };
             println!("{}", serde_json::to_string_pretty(&summary)?);
         }
@@ -169,8 +173,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             source_revocations,
         } => {
             let pack_bytes = read_bounded(&pack)?;
-            let manifest_bytes = read_bounded_with_limit(&manifest, MAX_TRUST_INPUT_BYTES, "manifest")?;
-            let trust_bytes = read_bounded_with_limit(&trust_bundle, MAX_TRUST_INPUT_BYTES, "trust bundle")?;
+            let manifest_bytes =
+                read_bounded_with_limit(&manifest, MAX_TRUST_INPUT_BYTES, "manifest")?;
+            let trust_bytes =
+                read_bounded_with_limit(&trust_bundle, MAX_TRUST_INPUT_BYTES, "trust bundle")?;
             let revocation_bytes = read_bounded_with_limit(
                 &source_revocations,
                 MAX_TRUST_INPUT_BYTES,
@@ -230,16 +236,30 @@ fn build_offline_keyring(
     }
 
     bundle.root_rotations.sort_by(|left, right| {
-        (&left.sequence, &left.old_root_key_id, &left.new_root.key_id)
-            .cmp(&(&right.sequence, &right.old_root_key_id, &right.new_root.key_id))
+        (&left.sequence, &left.old_root_key_id, &left.new_root.key_id).cmp(&(
+            &right.sequence,
+            &right.old_root_key_id,
+            &right.new_root.key_id,
+        ))
     });
     bundle.release_key_rotations.sort_by(|left, right| {
-        (&left.sequence, &left.root_key_id, &left.new_key.key_id)
-            .cmp(&(&right.sequence, &right.root_key_id, &right.new_key.key_id))
+        (&left.sequence, &left.root_key_id, &left.new_key.key_id).cmp(&(
+            &right.sequence,
+            &right.root_key_id,
+            &right.new_key.key_id,
+        ))
     });
     bundle.key_revocations.sort_by(|left, right| {
-        (&left.effective_sequence, &left.root_key_id, &left.revoked_key_id)
-            .cmp(&(&right.effective_sequence, &right.root_key_id, &right.revoked_key_id))
+        (
+            &left.effective_sequence,
+            &left.root_key_id,
+            &left.revoked_key_id,
+        )
+            .cmp(&(
+                &right.effective_sequence,
+                &right.root_key_id,
+                &right.revoked_key_id,
+            ))
     });
 
     let mut new_root_ids = std::collections::BTreeSet::new();
@@ -276,11 +296,7 @@ fn build_offline_keyring(
     Ok(keyring)
 }
 
-fn read_bounded_with_limit(
-    path: &Path,
-    limit: u64,
-    label: &str,
-) -> io::Result<Vec<u8>> {
+fn read_bounded_with_limit(path: &Path, limit: u64, label: &str) -> io::Result<Vec<u8>> {
     let file = File::open(path)?;
     if file.metadata()?.len() > limit {
         return Err(io::Error::new(
@@ -337,7 +353,8 @@ fn summarize(pack: &KnowledgePack, exact_bytes: &[u8]) -> ValidationSummary {
 }
 
 fn deterministic_export(mut pack: KnowledgePack) -> Result<Vec<u8>, serde_json::Error> {
-    pack.profiles.sort_by(|left, right| left.profile_id.cmp(&right.profile_id));
+    pack.profiles
+        .sort_by(|left, right| left.profile_id.cmp(&right.profile_id));
     for profile in &mut pack.profiles {
         profile.model_aliases.sort();
         profile.product_names.sort();
@@ -345,7 +362,8 @@ fn deterministic_export(mut pack: KnowledgePack) -> Result<Vec<u8>, serde_json::
         profile.fingerprint_prefixes.sort();
     }
 
-    pack.packages.sort_by(|left, right| left.package_name.cmp(&right.package_name));
+    pack.packages
+        .sort_by(|left, right| left.package_name.cmp(&right.package_name));
     for package in &mut pack.packages {
         package.dependencies.sort();
         package.provided_services.sort();
@@ -354,8 +372,11 @@ fn deterministic_export(mut pack: KnowledgePack) -> Result<Vec<u8>, serde_json::
         package.compatibility.device_codenames.sort();
         package.compatibility.fingerprint_prefixes.sort();
         package.evidence.sort_by(|left, right| {
-            (&left.source_id, &left.record_id, &left.source_version)
-                .cmp(&(&right.source_id, &right.record_id, &right.source_version))
+            (&left.source_id, &left.record_id, &left.source_version).cmp(&(
+                &right.source_id,
+                &right.record_id,
+                &right.source_version,
+            ))
         });
     }
 

@@ -1,6 +1,6 @@
 use crate::{
-    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPackageIdentity, AndroidPermission, AuditEvent,
-    AuditRecord, CleanYourPhoneError, DeviceId, PackageName,
+    AndroidAppOp, AndroidDevice, AndroidDeviceInfo, AndroidPackage, AndroidPackageIdentity,
+    AndroidPermission, AuditEvent, AuditRecord, CleanYourPhoneError, DeviceId, PackageName,
 };
 use async_trait::async_trait;
 
