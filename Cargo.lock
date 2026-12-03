@@ -1074,6 +1074,7 @@ name = "clean-your-phone-desktop"
 version = "0.1.0"
 dependencies = [
  "clean-your-phone-app",
+ "clean-your-phone-core",
  "gpui-kit",
 ]
 
