@@ -179,7 +179,7 @@ fn deterministic_export(mut pack: KnowledgePack) -> Result<Vec<u8>, serde_json::
     }
 
     let mut output = serde_json::to_vec_pretty(&pack)?;
-    output.push(b'\\n');
+    output.push(b'\n');
     Ok(output)
 }
 
