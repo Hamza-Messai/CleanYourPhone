@@ -2,7 +2,7 @@
 //!
 //! This module is deliberately storage-only. It does not authenticate operators, verify trusted
 //! evidence, or issue an approval grant. Persisted approval payloads are always returned as
-//! untrusted serialized data; a separate record-authentication layer must authenticate them before use.
+//! untrusted serialized data; the audit-chain MAC does not authenticate these payload rows.
 //! The existing process-local approval services are not wired to this store in this phase.
 
 use std::{
@@ -118,7 +118,7 @@ pub struct StoredApprovalSnapshot {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct IntegrityAuditRecord {
+pub(crate) struct IntegrityAuditRecord {
     pub sequence: u64,
     pub occurred_at_unix_ms: u64,
     pub event_type: String,
@@ -127,7 +127,7 @@ pub struct IntegrityAuditRecord {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct IntegrityAuditVerification {
+pub(crate) struct IntegrityAuditVerification {
     pub record_count: u64,
     pub head_mac_sha256: String,
     /// False until a separately protected external checkpoint is implemented.
@@ -212,7 +212,7 @@ impl SqliteDurableApprovalStore {
     /// First-time creation occurs while an IMMEDIATE SQLite transaction is held, which
     /// serializes processes that open the same database. A credential without matching
     /// database metadata, or metadata without its credential, is rejected rather than reset.
-    pub fn initialize_integrity_protection(
+    pub(crate) fn initialize_integrity_protection(
         &self,
     ) -> Result<String, DurableApprovalStoreError> {
         let account = self
@@ -293,7 +293,7 @@ impl SqliteDurableApprovalStore {
     ///
     /// Event payloads should contain non-sensitive operational metadata only. The chain is
     /// verified before every append; capacity exhaustion and integrity errors fail closed.
-    pub fn append_integrity_audit<T: Serialize>(
+    pub(crate) fn append_integrity_audit<T: Serialize>(
         &self,
         occurred_at_unix_ms: u64,
         event_type: &str,
@@ -363,7 +363,7 @@ impl SqliteDurableApprovalStore {
     ///
     /// This detects edits, reordering, and gaps in retained records. It cannot detect suffix
     /// truncation without an independently protected external checkpoint.
-    pub fn verify_integrity_audit(
+    pub(crate) fn verify_integrity_audit(
         &self,
     ) -> Result<IntegrityAuditVerification, DurableApprovalStoreError> {
         let key = self.load_integrity_key()?;

@@ -26,7 +26,7 @@ This protects retained records against undetected content edits, reordering, and
 - The key protects only the audit-chain MACs; it does not encrypt SQLite contents.
 - This is not an authenticated backup/restore implementation.
 - No audit retention or pruning is implemented.
-- No CLI/MCP entrypoint exposes key provisioning or audit operations.
+- The key-provisioning and audit methods are crate-internal and no CLI/MCP entrypoint exposes them. A future application-owned audit service must accept typed, privacy-reviewed events rather than arbitrary caller-supplied payloads.
 - No native operator authentication, trusted human confirmation, package revalidation, or device mutation is enabled.
 
 The branch includes host-only regression tests for a valid chain, payload tampering, and missing sequence detection; these tests have not been run. The new `keyring` and `zeroize` dependencies were not resolved into `Cargo.lock` in this GitHub-only session; the lockfile must be refreshed before merge.
