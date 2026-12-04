@@ -112,6 +112,10 @@ pub enum DurableApprovalStoreError {
     IntegrityAuditCheckpointMissingOrMismatch,
     #[error("external audit-head checkpoint could not be read or written: {0}")]
     IntegrityAuditCheckpointStore(String),
+    #[error("backup manifest does not match the protected durable store state")]
+    BackupManifestMismatch,
+    #[error("backup manifest is invalid")]
+    InvalidBackupManifest,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -791,6 +795,72 @@ impl SqliteDurableApprovalStore {
             )
             .optional()?;
         Ok(active.as_deref() == Some("1"))
+    }
+
+    /// Verifies a backup manifest against this protected store's current verified state.
+    ///
+    /// This does not restore data and does not trust manifest payload contents for authorization.
+    /// It fails closed on mismatch or when integrity verification fails.
+    pub fn verify_backup_manifest(
+        &self,
+        manifest: &DurableStoreBackupManifest,
+        db_bytes: &[u8],
+    ) -> Result<(), DurableApprovalStoreError> {
+        if !self.integrity_enabled() {
+            return Err(DurableApprovalStoreError::IntegrityRequiresFileDatabase);
+        }
+        if manifest.schema_version != SCHEMA_VERSION
+            || manifest.db_file_name.is_empty()
+            || manifest.db_file_name.contains('/')
+            || manifest.db_file_name.contains('\\')
+            || manifest.db_sha256.len() != 64
+            || !manifest.db_sha256.bytes().all(|b| b.is_ascii_hexdigit())
+            || manifest.audit_head_mac_sha256.len() != 64
+            || !manifest
+                .audit_head_mac_sha256
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit())
+            || manifest.integrity_key_fingerprint_sha256.len() != 64
+            || !manifest
+                .integrity_key_fingerprint_sha256
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(DurableApprovalStoreError::InvalidBackupManifest);
+        }
+        if manifest.db_size_bytes != u64::try_from(db_bytes.len()).unwrap_or(u64::MAX) {
+            return Err(DurableApprovalStoreError::BackupManifestMismatch);
+        }
+        let actual_db_sha = hex_bytes(&Sha256::digest(db_bytes));
+        if actual_db_sha != manifest.db_sha256 {
+            return Err(DurableApprovalStoreError::BackupManifestMismatch);
+        }
+
+        let verification = self.verify_integrity_audit()?;
+        let key = self.load_integrity_key()?;
+        let checkpoint = self.read_audit_head_checkpoint()?;
+        let checkpoint_active = self.is_checkpoint_active()?;
+
+        if key.fingerprint_sha256() != manifest.integrity_key_fingerprint_sha256
+            || verification.record_count != manifest.audit_head_record_count
+            || verification.head_mac_sha256 != manifest.audit_head_mac_sha256
+            || checkpoint_active != manifest.checkpoint_active
+        {
+            return Err(DurableApprovalStoreError::BackupManifestMismatch);
+        }
+
+        match (
+            checkpoint,
+            manifest.checkpoint_record_count,
+            manifest.checkpoint_head_mac_sha256.as_deref(),
+        ) {
+            (Some((count, mac)), Some(m_count), Some(m_mac))
+                if count == m_count && hex_bytes(&mac) == m_mac => {}
+            (None, None, None) => {}
+            _ => return Err(DurableApprovalStoreError::BackupManifestMismatch),
+        }
+
+        Ok(())
     }
 
     /// Stores a validated session context. This is attribution/context only, not authentication.
@@ -2236,6 +2306,73 @@ mod tests {
         assert!(matches!(
             store.export_backup_manifest_for_bytes("approvals.db", b"db-bytes", 123),
             Err(DurableApprovalStoreError::IntegrityAuditCheckpointMissingOrMismatch)
+        ));
+    }
+
+    #[test]
+    fn protected_store_verifies_backup_manifest_for_matching_bytes() {
+        let key = integrity_audit::test_key([0x5b; 32]);
+        let operator = LocalOperator::new(
+            LocalOperatorId::new("operator-1").unwrap(),
+            "Local operator",
+        )
+        .unwrap();
+        let session = LocalOperatorSession::new(
+            SessionId::new("session-1").unwrap(),
+            operator.id().clone(),
+            100,
+            1_000,
+        )
+        .unwrap();
+        let store = SqliteDurableApprovalStore::open_in_memory_protected_for_test_with_checkpoint(
+            key,
+            Some((0, [0_u8; 32])),
+        )
+        .unwrap();
+        store.store_session(&operator, &session, 200).unwrap();
+        let manifest = store
+            .export_backup_manifest_for_bytes("approvals.db", b"db-bytes", 123)
+            .unwrap();
+        store
+            .verify_backup_manifest(&manifest, b"db-bytes")
+            .unwrap();
+    }
+
+    #[test]
+    fn protected_store_rejects_tampered_backup_manifest() {
+        let key = integrity_audit::test_key([0x5c; 32]);
+        let operator = LocalOperator::new(
+            LocalOperatorId::new("operator-1").unwrap(),
+            "Local operator",
+        )
+        .unwrap();
+        let session = LocalOperatorSession::new(
+            SessionId::new("session-1").unwrap(),
+            operator.id().clone(),
+            100,
+            1_000,
+        )
+        .unwrap();
+        let store = SqliteDurableApprovalStore::open_in_memory_protected_for_test_with_checkpoint(
+            key,
+            Some((0, [0_u8; 32])),
+        )
+        .unwrap();
+        store.store_session(&operator, &session, 200).unwrap();
+        let mut manifest = store
+            .export_backup_manifest_for_bytes("approvals.db", b"db-bytes", 123)
+            .unwrap();
+        manifest.db_sha256 = "00".repeat(32);
+        assert!(matches!(
+            store.verify_backup_manifest(&manifest, b"db-bytes"),
+            Err(DurableApprovalStoreError::BackupManifestMismatch)
+        ));
+        manifest = store
+            .export_backup_manifest_for_bytes("approvals.db", b"db-bytes", 123)
+            .unwrap();
+        assert!(matches!(
+            store.verify_backup_manifest(&manifest, b"tampered"),
+            Err(DurableApprovalStoreError::BackupManifestMismatch)
         ));
     }
 }
