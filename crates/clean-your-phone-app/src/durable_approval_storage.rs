@@ -66,6 +66,26 @@ pub struct BackupPreflightReport {
     pub bytes_and_schema_consistent: bool,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct BackupCandidateIntegrityReport {
+    pub manifest_schema_version: i64,
+    pub db_schema_version: i64,
+    pub db_sha256: String,
+    pub key_fingerprint_matches_metadata: bool,
+    pub audit_chain_verified: bool,
+    pub audit_record_count: u64,
+    pub audit_head_mac_sha256: String,
+    pub session_rows: u64,
+    pub approval_rows: u64,
+    pub session_payload_macs_verified: u64,
+    pub approval_payload_macs_verified: u64,
+    pub checkpoint_active_marker_in_db: bool,
+    /// External keyring checkpoint cannot be verified from DB bytes alone.
+    pub external_checkpoint_verifiable: bool,
+    /// True only for the checks performed here; does NOT authorize restore/import or trust rows.
+    pub candidate_bytes_authenticated_with_provided_key: bool,
+}
+
 #[derive(Debug, Error)]
 pub enum DurableApprovalStoreError {
     #[error("SQLite storage error: {0}")]
@@ -927,6 +947,95 @@ impl SqliteDurableApprovalStore {
         Ok(i64::from(u32::from_be_bytes(version_bytes)))
     }
 
+    /// Read-only authenticated inspection of a backup candidate using a provided integrity key.
+    ///
+    /// This verifies manifest/bytes binding, schema/header, key fingerprint metadata match,
+    /// HMAC audit-chain integrity, session/approval payload MACs, and DB checkpoint-active marker.
+    /// It does NOT verify the OS keyring external checkpoint, does NOT restore/import, and does
+    /// NOT make rows trusted for authorization. Caller must supply the expected integrity key.
+    #[allow(dead_code)]
+    pub(crate) fn inspect_backup_candidate_with_key(
+        manifest: &DurableStoreBackupManifest,
+        db_bytes: &[u8],
+        key: &integrity_audit::IntegrityKey,
+    ) -> Result<BackupCandidateIntegrityReport, DurableApprovalStoreError> {
+        Self::validate_manifest_shape(manifest)?;
+        if manifest.db_size_bytes != u64::try_from(db_bytes.len()).unwrap_or(u64::MAX) {
+            return Err(DurableApprovalStoreError::BackupManifestMismatch);
+        }
+        let actual_db_sha = hex_bytes(&Sha256::digest(db_bytes));
+        if actual_db_sha != manifest.db_sha256 {
+            return Err(DurableApprovalStoreError::BackupManifestMismatch);
+        }
+        let db_schema_version = Self::read_sqlite_schema_version(db_bytes)?;
+        if db_schema_version != SCHEMA_VERSION || manifest.schema_version != SCHEMA_VERSION {
+            return Err(DurableApprovalStoreError::UnsupportedSchema);
+        }
+        if key.fingerprint_sha256() != manifest.integrity_key_fingerprint_sha256 {
+            return Err(DurableApprovalStoreError::IntegrityKeyMetadataMismatch);
+        }
+
+        let tmp = std::env::temp_dir().join(format!(
+            "clean-your-phone-backup-inspect-{}-{}.sqlite",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        fs::write(&tmp, db_bytes).map_err(|e| {
+            DurableApprovalStoreError::DatabasePathIdentity(format!("write inspect temp db: {e}"))
+        })?;
+        let result = (|| -> Result<BackupCandidateIntegrityReport, DurableApprovalStoreError> {
+            let conn =
+                Connection::open_with_flags(&tmp, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+            let (record_count, head_mac, _prefix) = verify_integrity_chain(&conn, key, None)?;
+            let head_hex = hex_bytes(&head_mac);
+            if record_count != manifest.audit_head_record_count
+                || head_hex != manifest.audit_head_mac_sha256
+            {
+                return Err(DurableApprovalStoreError::BackupManifestMismatch);
+            }
+
+            let checkpoint_active_marker_in_db: Option<String> = conn
+                .query_row(
+                    "SELECT metadata_value FROM security_metadata WHERE metadata_key = ?1",
+                    [AUDIT_HEAD_CHECKPOINT_ACTIVE],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let checkpoint_active_marker_in_db =
+                checkpoint_active_marker_in_db.as_deref() == Some("1");
+            if checkpoint_active_marker_in_db != manifest.checkpoint_active {
+                return Err(DurableApprovalStoreError::BackupManifestMismatch);
+            }
+
+            let session_rows = count_rows(&conn, "sessions")?;
+            let approval_rows = count_rows(&conn, "approvals")?;
+            let session_payload_macs_verified = verify_all_session_payload_macs(&conn, key)?;
+            let approval_payload_macs_verified = verify_all_approval_payload_macs(&conn, key)?;
+
+            Ok(BackupCandidateIntegrityReport {
+                manifest_schema_version: manifest.schema_version,
+                db_schema_version,
+                db_sha256: actual_db_sha,
+                key_fingerprint_matches_metadata: true,
+                audit_chain_verified: true,
+                audit_record_count: record_count,
+                audit_head_mac_sha256: head_hex,
+                session_rows,
+                approval_rows,
+                session_payload_macs_verified,
+                approval_payload_macs_verified,
+                checkpoint_active_marker_in_db,
+                external_checkpoint_verifiable: false,
+                candidate_bytes_authenticated_with_provided_key: true,
+            })
+        })();
+        let _ = fs::remove_file(&tmp);
+        result
+    }
+
     fn validate_manifest_shape(
         manifest: &DurableStoreBackupManifest,
     ) -> Result<(), DurableApprovalStoreError> {
@@ -1767,6 +1876,82 @@ fn hex_bytes(bytes: &[u8]) -> String {
         output.push(HEX[(byte & 0x0f) as usize] as char);
     }
     output
+}
+
+#[allow(dead_code)]
+fn count_rows(connection: &Connection, table: &str) -> Result<u64, DurableApprovalStoreError> {
+    let sql = format!("SELECT COUNT(*) FROM {table}");
+    let count: i64 = connection.query_row(&sql, [], |row| row.get(0))?;
+    Ok(u64::try_from(count).unwrap_or(0))
+}
+
+#[allow(dead_code)]
+fn verify_all_session_payload_macs(
+    connection: &Connection,
+    key: &integrity_audit::IntegrityKey,
+) -> Result<u64, DurableApprovalStoreError> {
+    let mut stmt = connection.prepare(
+        "SELECT session_id, operator_id, issued_at_ms, expires_at_ms, revoked_at_ms, operator_json, session_json, payload_mac FROM sessions ORDER BY session_id",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut verified = 0_u64;
+    while let Some(row) = rows.next()? {
+        let snapshot = StoredSessionSnapshot {
+            session_id: row.get(0)?,
+            operator_id: row.get(1)?,
+            issued_at_unix_ms: from_i64(row.get(2)?),
+            expires_at_unix_ms: from_i64(row.get(3)?),
+            revoked_at_unix_ms: row.get::<_, Option<i64>>(4)?.map(from_i64),
+            operator_json: row.get(5)?,
+            session_json: row.get(6)?,
+        };
+        let payload_mac: Option<Vec<u8>> = row.get(7)?;
+        verify_session_payload_mac(key, &snapshot, payload_mac.as_deref())?;
+        verified += 1;
+    }
+    Ok(verified)
+}
+
+#[allow(dead_code)]
+fn verify_all_approval_payload_macs(
+    connection: &Connection,
+    key: &integrity_audit::IntegrityKey,
+) -> Result<u64, DurableApprovalStoreError> {
+    let mut stmt = connection.prepare(
+        "SELECT approval_id, session_id, operator_id, plan_digest, approved_at_ms, expires_at_ms, confirmation_challenge_id, record_json, payload_mac, state FROM approvals ORDER BY approval_id",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut verified = 0_u64;
+    while let Some(row) = rows.next()? {
+        let approval_id: String = row.get(0)?;
+        let session_id: String = row.get(1)?;
+        let operator_id: String = row.get(2)?;
+        let plan_digest: String = row.get(3)?;
+        let approved_at_unix_ms = from_i64(row.get(4)?);
+        let expires_at_unix_ms = from_i64(row.get(5)?);
+        let _confirmation_challenge_id: Option<String> = row.get(6)?;
+        let record_json: String = row.get(7)?;
+        let payload_mac: Option<Vec<u8>> = row.get(8)?;
+        let state_raw: String = row.get(9)?;
+        let state = match state_raw.as_str() {
+            "unverified" => StoredApprovalState::Unverified,
+            "invalidated" => StoredApprovalState::Invalidated,
+            _ => StoredApprovalState::Unverified,
+        };
+        let snapshot = StoredApprovalSnapshot {
+            approval_id,
+            session_id,
+            operator_id,
+            plan_digest_sha256: plan_digest,
+            approved_at_unix_ms,
+            expires_at_unix_ms,
+            state,
+            record_json,
+        };
+        verify_approval_payload_mac(key, &snapshot, payload_mac.as_deref())?;
+        verified += 1;
+    }
+    Ok(verified)
 }
 
 fn valid_identifier(value: &str) -> bool {
