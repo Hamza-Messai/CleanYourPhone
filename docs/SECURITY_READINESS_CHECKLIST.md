@@ -394,7 +394,7 @@ Approval snapshots are always `unverified`; no API in this slice converts a stor
 - [ ] Refresh and commit Cargo.lock with the new keyring/zeroize dependency graph.
 - [ ] Run the pinned formatter, all-target workspace tests, and strict Clippy on the final commit.
 - [ ] Verify database file/parent ACL handling and symlink/race behavior on supported platforms.
-- [ ] Add a protected external audit-head checkpoint so suffix truncation is detectable and crash recovery is deterministic. PR-95 adds a host-credential-store checkpoint for protected stores and fails closed on missing/mismatch (detects suffix truncation); still missing independent/remote anchoring, backup/restore, and crash-recovery reconciliation when DB commit and checkpoint write diverge.
+- [ ] Add a protected external audit-head checkpoint so suffix truncation is detectable and crash recovery is deterministic. PR #95 adds a host-credential-store checkpoint for protected stores and fails closed on missing/mismatch (detects suffix truncation). PR-96a advances checkpoint only when it matches a verified prefix and the retained tail verifies under the OS key (crash-window reconciliation); mismatched/non-prefix checkpoints still fail closed. Still missing independent/remote anchoring, authenticated backup/restore, Windows ACL/path hardening, and key rotation/recovery.
 - [ ] Authenticate session and approval rows on write and read before considering their payloads trusted.
 - [ ] Implement authenticated backup/restore and key rotation/recovery before Gate C can pass.
 

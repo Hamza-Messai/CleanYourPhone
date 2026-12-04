@@ -548,7 +548,37 @@ impl SqliteDurableApprovalStore {
             .lock()
             .map_err(|_| DurableApprovalStoreError::Unavailable)?;
         let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (count, previous_mac) = verify_integrity_chain(&tx, &key)?;
+        let checkpoint = if self.integrity_enabled() {
+            self.read_audit_head_checkpoint()?
+        } else {
+            None
+        };
+        let (count, previous_mac, checkpoint_prefix_matches) =
+            verify_integrity_chain(&tx, &key, checkpoint)?;
+        if self.integrity_enabled() {
+            match (checkpoint, checkpoint_prefix_matches) {
+                (Some((checkpoint_count, checkpoint_mac)), Some(true))
+                    if checkpoint_count == count && checkpoint_mac == previous_mac => {}
+                (Some(_), Some(true)) => {
+                    // DB is ahead of checkpoint but the checkpoint prefix verifies. This is only
+                    // recoverable when the extra rows are key-authenticated (already verified)
+                    // and we advance checkpoint to the current verified head.
+                    self.write_audit_head_checkpoint(count, previous_mac)?;
+                    self.mark_audit_head_checkpoint_active()?;
+                }
+                (Some(_), _) => {
+                    return Err(
+                        DurableApprovalStoreError::IntegrityAuditCheckpointMissingOrMismatch,
+                    );
+                }
+                (None, _) => {
+                    // First-anchor path handled by verify_integrity_audit/open; do not block append
+                    // on missing marker when chain itself verifies.
+                    self.write_audit_head_checkpoint(count, previous_mac)?;
+                    self.mark_audit_head_checkpoint_active()?;
+                }
+            }
+        }
         if count >= MAX_INTEGRITY_AUDIT_RECORDS {
             return Err(DurableApprovalStoreError::IntegrityAuditFull);
         }
@@ -610,16 +640,27 @@ impl SqliteDurableApprovalStore {
     /// Protected stores fail closed when the checkpoint is missing/mismatched. A legacy protected
     /// store with no checkpoint marker anchors the current verified head once (cannot detect
     /// truncation that occurred before anchoring); after anchoring, missing/mismatch fails closed.
+    ///
+    /// Recovery: if a checkpoint exists, the full retained chain verifies under the OS key, and
+    /// the checkpoint matches a verified prefix but the DB has additional verified rows (crash
+    /// window after DB commit before checkpoint write), the checkpoint is advanced to the verified
+    /// head and marked active. This does not repair corrupted/tampered chains.
     pub fn verify_integrity_audit(
         &self,
     ) -> Result<IntegrityAuditVerification, DurableApprovalStoreError> {
         let key = self.load_integrity_key()?;
+        let checkpoint = if self.integrity_enabled() {
+            self.read_audit_head_checkpoint()?
+        } else {
+            None
+        };
         let mut connection = self
             .connection
             .lock()
             .map_err(|_| DurableApprovalStoreError::Unavailable)?;
         let tx = connection.transaction()?;
-        let (record_count, head_mac) = verify_integrity_chain(&tx, &key)?;
+        let (record_count, head_mac, checkpoint_prefix_matches) =
+            verify_integrity_chain(&tx, &key, checkpoint)?;
         let checkpoint_active: Option<String> = tx
             .query_row(
                 "SELECT metadata_value FROM security_metadata WHERE metadata_key = ?1",
@@ -631,24 +672,28 @@ impl SqliteDurableApprovalStore {
         drop(connection);
 
         if self.integrity_enabled() {
-            match self.read_audit_head_checkpoint()? {
-                Some((checkpoint_count, checkpoint_mac)) => {
+            match (checkpoint, checkpoint_prefix_matches) {
+                (Some((checkpoint_count, checkpoint_mac)), Some(true)) => {
                     if checkpoint_count != record_count || checkpoint_mac != head_mac {
-                        return Err(
-                            DurableApprovalStoreError::IntegrityAuditCheckpointMissingOrMismatch,
-                        );
-                    }
-                    if checkpoint_active.as_deref() != Some("1") {
+                        // Crash-window recovery: checkpoint is a verified prefix, DB is ahead.
+                        self.write_audit_head_checkpoint(record_count, head_mac)?;
+                        self.mark_audit_head_checkpoint_active()?;
+                    } else if checkpoint_active.as_deref() != Some("1") {
                         self.mark_audit_head_checkpoint_active()?;
                     }
                 }
-                None if checkpoint_active.is_none() => {
+                (Some(_), _) => {
+                    return Err(
+                        DurableApprovalStoreError::IntegrityAuditCheckpointMissingOrMismatch,
+                    );
+                }
+                (None, _) if checkpoint_active.is_none() => {
                     // Upgrade anchor: no previous checkpoint. Anchor current verified head.
                     // This does not prove pre-anchor history was not truncated.
                     self.write_audit_head_checkpoint(record_count, head_mac)?;
                     self.mark_audit_head_checkpoint_active()?;
                 }
-                None => {
+                (None, _) => {
                     return Err(
                         DurableApprovalStoreError::IntegrityAuditCheckpointMissingOrMismatch,
                     );
@@ -1167,7 +1212,8 @@ fn initialize_schema(connection: &Connection) -> Result<(), DurableApprovalStore
 fn verify_integrity_chain(
     connection: &Connection,
     key: &integrity_audit::IntegrityKey,
-) -> Result<(u64, [u8; 32]), DurableApprovalStoreError> {
+    expected_checkpoint: Option<(u64, [u8; 32])>,
+) -> Result<(u64, [u8; 32], Option<bool>), DurableApprovalStoreError> {
     let mut statement = connection.prepare(
         "SELECT sequence, occurred_at_ms, event_type, payload_json, previous_mac, record_mac
          FROM integrity_audit ORDER BY sequence",
@@ -1175,6 +1221,7 @@ fn verify_integrity_chain(
     let mut rows = statement.query([])?;
     let mut expected_sequence = 1_u64;
     let mut previous_mac = [0_u8; 32];
+    let mut checkpoint_prefix_matches: Option<bool> = None;
 
     while let Some(row) = rows.next()? {
         let stored_sequence = from_i64(row.get::<_, i64>(0)?);
@@ -1210,12 +1257,26 @@ fn verify_integrity_chain(
             &stored_mac,
         )?;
         previous_mac = stored_mac;
+        if let Some((checkpoint_count, checkpoint_mac)) = expected_checkpoint
+            && stored_sequence == checkpoint_count
+        {
+            checkpoint_prefix_matches = Some(previous_mac == checkpoint_mac);
+        }
         expected_sequence = expected_sequence
             .checked_add(1)
             .ok_or(DurableApprovalStoreError::IntegrityAuditCorrupt)?;
     }
 
-    Ok((expected_sequence - 1, previous_mac))
+    let record_count = expected_sequence - 1;
+    if let Some((checkpoint_count, checkpoint_mac)) = expected_checkpoint {
+        if checkpoint_count == 0 {
+            checkpoint_prefix_matches = Some(checkpoint_mac == [0_u8; 32]);
+        } else if checkpoint_count > record_count {
+            checkpoint_prefix_matches = Some(false);
+        }
+    }
+
+    Ok((record_count, previous_mac, checkpoint_prefix_matches))
 }
 
 fn payload_mac_v1(
@@ -1709,9 +1770,11 @@ mod tests {
             )
             .unwrap();
 
-        let (count, head) = verify_integrity_chain(&connection, &key).unwrap();
+        let (count, head, checkpoint_prefix) =
+            verify_integrity_chain(&connection, &key, None).unwrap();
         assert_eq!(count, 1);
         assert_eq!(head, record_mac);
+        assert_eq!(checkpoint_prefix, None);
 
         connection
             .execute(
@@ -1721,7 +1784,7 @@ mod tests {
             .unwrap();
 
         assert!(matches!(
-            verify_integrity_chain(&connection, &key),
+            verify_integrity_chain(&connection, &key, None),
             Err(DurableApprovalStoreError::IntegrityAuditCorrupt)
         ));
     }
@@ -1768,7 +1831,7 @@ mod tests {
             .unwrap();
 
         assert!(matches!(
-            verify_integrity_chain(&connection, &key),
+            verify_integrity_chain(&connection, &key, None),
             Err(DurableApprovalStoreError::IntegrityAuditCorrupt)
         ));
     }
@@ -1952,7 +2015,7 @@ mod tests {
     }
 
     #[test]
-    fn protected_store_fails_closed_when_db_is_ahead_of_checkpoint() {
+    fn protected_store_recovers_when_db_is_ahead_of_verified_checkpoint_prefix() {
         let key = integrity_audit::test_key([0x57; 32]);
         let operator = LocalOperator::new(
             LocalOperatorId::new("operator-1").unwrap(),
@@ -1972,8 +2035,39 @@ mod tests {
         )
         .unwrap();
         store.store_session(&operator, &session, 200).unwrap();
-        // simulate crash after DB commit but before checkpoint write: rewind checkpoint to 0
+        // Simulate crash after DB commit but before checkpoint write: rewind checkpoint to 0.
+        // The retained chain still verifies under the OS key and checkpoint is a verified prefix.
         *store.test_audit_head.as_ref().unwrap().lock().unwrap() = Some((0, [0_u8; 32]));
+        let snapshot = store.load_session_snapshot(session.id()).unwrap();
+        assert_eq!(snapshot.session_id, "session-1");
+        let status = store.verify_integrity_audit().unwrap();
+        assert_eq!(status.record_count, 1);
+        assert!(status.suffix_truncation_protected);
+    }
+
+    #[test]
+    fn protected_store_fails_closed_when_checkpoint_not_prefix_of_retained_chain() {
+        let key = integrity_audit::test_key([0x58; 32]);
+        let operator = LocalOperator::new(
+            LocalOperatorId::new("operator-1").unwrap(),
+            "Local operator",
+        )
+        .unwrap();
+        let session = LocalOperatorSession::new(
+            SessionId::new("session-1").unwrap(),
+            operator.id().clone(),
+            100,
+            1_000,
+        )
+        .unwrap();
+        let store = SqliteDurableApprovalStore::open_in_memory_protected_for_test_with_checkpoint(
+            key,
+            Some((0, [0_u8; 32])),
+        )
+        .unwrap();
+        store.store_session(&operator, &session, 200).unwrap();
+        // Checkpoint points to a different head than the verified row at same sequence.
+        *store.test_audit_head.as_ref().unwrap().lock().unwrap() = Some((1, [9_u8; 32]));
         assert!(matches!(
             store.load_session_snapshot(session.id()),
             Err(DurableApprovalStoreError::IntegrityAuditCheckpointMissingOrMismatch)
