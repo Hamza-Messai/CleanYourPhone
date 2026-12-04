@@ -106,6 +106,8 @@ pub enum DurableApprovalStoreError {
     IntegrityAuditPayloadTooLarge,
     #[error("could not identify the durable database path: {0}")]
     DatabasePathIdentity(String),
+    #[error("durable database path is insecure or unsupported: {0}")]
+    InsecureDatabasePath(String),
     #[error(
         "external audit-head checkpoint is missing, invalid, or does not match the retained chain"
     )]
@@ -233,19 +235,18 @@ impl SqliteDurableApprovalStore {
                 "database path must not be empty".to_owned(),
             ));
         }
-        let connection = Connection::open(path)?;
         let keyring_account = if protected {
             if path == Path::new(":memory:") {
                 return Err(DurableApprovalStoreError::IntegrityRequiresFileDatabase);
             }
-            let canonical_path = std::fs::canonicalize(path).map_err(|error| {
-                DurableApprovalStoreError::DatabasePathIdentity(error.to_string())
-            })?;
-            let path_digest = Sha256::digest(canonical_path.to_string_lossy().as_bytes());
-            Some(format!("database-{path_digest:x}"))
+            Some(Self::prepare_protected_database_path(path)?)
         } else {
+            if path != Path::new(":memory:") {
+                Self::reject_symlink_path(path)?;
+            }
             None
         };
+        let connection = Connection::open(path)?;
         Self::from_connection(
             connection,
             max_sessions,
@@ -256,6 +257,78 @@ impl SqliteDurableApprovalStore {
             #[cfg(test)]
             None,
         )
+    }
+
+    fn reject_symlink_path(path: &Path) -> Result<(), DurableApprovalStoreError> {
+        let parent = path.parent().ok_or_else(|| {
+            DurableApprovalStoreError::InsecureDatabasePath(
+                "database path must have a parent directory".to_owned(),
+            )
+        })?;
+        let parent_meta = fs::symlink_metadata(parent).map_err(|e| {
+            DurableApprovalStoreError::DatabasePathIdentity(format!(
+                "parent metadata {}: {e}",
+                parent.display()
+            ))
+        })?;
+        if parent_meta.file_type().is_symlink() || !parent_meta.is_dir() {
+            return Err(DurableApprovalStoreError::InsecureDatabasePath(format!(
+                "parent directory is not a real directory: {}",
+                parent.display()
+            )));
+        }
+        match fs::symlink_metadata(path) {
+            Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => {
+                Err(DurableApprovalStoreError::InsecureDatabasePath(format!(
+                    "database path is not a regular file: {}",
+                    path.display()
+                )))
+            }
+            Ok(_) | Err(_) => Ok(()),
+        }
+    }
+
+    fn prepare_protected_database_path(path: &Path) -> Result<String, DurableApprovalStoreError> {
+        Self::reject_symlink_path(path)?;
+        // Ensure the DB file exists before canonicalization so key identity is stable.
+        // Create-new avoids following an existing symlink target.
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        match options.open(path) {
+            Ok(file) => file.sync_all().map_err(|e| {
+                DurableApprovalStoreError::DatabasePathIdentity(format!("sync new db: {e}"))
+            })?,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => {
+                return Err(DurableApprovalStoreError::DatabasePathIdentity(format!(
+                    "create db file: {error}"
+                )));
+            }
+        }
+        let meta = fs::symlink_metadata(path).map_err(|e| {
+            DurableApprovalStoreError::DatabasePathIdentity(format!("db metadata: {e}"))
+        })?;
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(DurableApprovalStoreError::InsecureDatabasePath(
+                "database path is not a regular file".to_owned(),
+            ));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(|e| {
+                DurableApprovalStoreError::DatabasePathIdentity(format!("chmod db file: {e}"))
+            })?;
+        }
+        let canonical_path = fs::canonicalize(path)
+            .map_err(|error| DurableApprovalStoreError::DatabasePathIdentity(error.to_string()))?;
+        let path_digest = Sha256::digest(canonical_path.to_string_lossy().as_bytes());
+        Ok(format!("database-{path_digest:x}"))
     }
 
     /// In-memory SQLite is useful for deterministic host-only tests. It cannot provision an OS key.
@@ -2374,5 +2447,32 @@ mod tests {
             store.verify_backup_manifest(&manifest, b"tampered"),
             Err(DurableApprovalStoreError::BackupManifestMismatch)
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn protected_open_rejects_symlink_database_path() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!(
+            "clean-your-phone-durable-symlink-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let target = root.join("target.sqlite");
+        fs::write(&target, b"").unwrap();
+        let link = root.join("link.sqlite");
+        symlink(&target, &link).unwrap();
+        let err = SqliteDurableApprovalStore::open_protected(&link).unwrap_err();
+        assert!(matches!(
+            err,
+            DurableApprovalStoreError::InsecureDatabasePath(_)
+        ));
+        let _ = fs::remove_file(&link);
+        let _ = fs::remove_file(&target);
+        let _ = fs::remove_dir(&root);
     }
 }
