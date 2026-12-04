@@ -19,6 +19,10 @@ use thiserror::Error;
 
 use crate::approval::{ApprovalStatus, PlanApprovalRecord};
 use crate::integrity_audit;
+#[cfg(not(test))]
+use keyring::{Entry, Error as KeyringError};
+#[cfg(test)]
+type TestAuditHeadCheckpoint = Arc<Mutex<Option<(u64, [u8; 32])>>>;
 
 const SCHEMA_VERSION: i64 = 3;
 const DEFAULT_MAX_SESSIONS: usize = 1_024;
@@ -28,6 +32,9 @@ const MAX_APPROVAL_JSON_BYTES: usize = 64 * 1024;
 const MAX_INTEGRITY_AUDIT_RECORDS: u64 = 50_000;
 const MAX_INTEGRITY_AUDIT_PAYLOAD_BYTES: usize = 16 * 1024;
 const INTEGRITY_KEY_METADATA_NAME: &str = "integrity_key_sha256";
+const AUDIT_HEAD_CHECKPOINT_ACTIVE: &str = "audit_head_checkpoint_active_v1";
+#[cfg(not(test))]
+const AUDIT_HEAD_CHECKPOINT_SERVICE: &str = "org.clean-your-phone.approval-audit-head.v1";
 
 #[derive(Debug, Error)]
 pub enum DurableApprovalStoreError {
@@ -83,6 +90,12 @@ pub enum DurableApprovalStoreError {
     IntegrityAuditPayloadTooLarge,
     #[error("could not identify the durable database path: {0}")]
     DatabasePathIdentity(String),
+    #[error(
+        "external audit-head checkpoint is missing, invalid, or does not match the retained chain"
+    )]
+    IntegrityAuditCheckpointMissingOrMismatch,
+    #[error("external audit-head checkpoint could not be read or written: {0}")]
+    IntegrityAuditCheckpointStore(String),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -130,7 +143,8 @@ pub struct IntegrityAuditRecord {
 pub struct IntegrityAuditVerification {
     pub record_count: u64,
     pub head_mac_sha256: String,
-    /// False until a separately protected external checkpoint is implemented.
+    /// True only when an external checkpoint exists and matches the retained head.
+    /// Missing checkpoint on a protected store fails closed.
     pub suffix_truncation_protected: bool,
 }
 
@@ -142,6 +156,9 @@ pub struct SqliteDurableApprovalStore {
     keyring_account: Option<String>,
     #[cfg(test)]
     test_integrity_key: Option<integrity_audit::IntegrityKey>,
+    #[cfg(test)]
+    #[allow(clippy::type_complexity)]
+    test_audit_head: Option<Arc<Mutex<Option<(u64, [u8; 32])>>>>,
 }
 
 impl SqliteDurableApprovalStore {
@@ -216,6 +233,8 @@ impl SqliteDurableApprovalStore {
             keyring_account,
             #[cfg(test)]
             None,
+            #[cfg(test)]
+            None,
         )
     }
 
@@ -228,6 +247,8 @@ impl SqliteDurableApprovalStore {
             None,
             #[cfg(test)]
             None,
+            #[cfg(test)]
+            None,
         )
     }
 
@@ -235,13 +256,25 @@ impl SqliteDurableApprovalStore {
     fn open_in_memory_protected_for_test(
         key: integrity_audit::IntegrityKey,
     ) -> Result<Self, DurableApprovalStoreError> {
+        Self::open_in_memory_protected_for_test_with_checkpoint(key, Some((0, [0_u8; 32])))
+    }
+
+    #[cfg(test)]
+    fn open_in_memory_protected_for_test_with_checkpoint(
+        key: integrity_audit::IntegrityKey,
+        checkpoint: Option<(u64, [u8; 32])>,
+    ) -> Result<Self, DurableApprovalStoreError> {
         let store = Self::from_connection(
             Connection::open_in_memory()?,
             DEFAULT_MAX_SESSIONS,
             DEFAULT_MAX_APPROVALS,
             Some("test-in-memory".to_owned()),
             Some(key),
+            Some(Arc::new(Mutex::new(checkpoint))),
         )?;
+        if let Some((count, head)) = checkpoint {
+            store.write_audit_head_checkpoint(count, head)?;
+        }
         Ok(store)
     }
 
@@ -251,6 +284,7 @@ impl SqliteDurableApprovalStore {
         max_approvals: usize,
         keyring_account: Option<String>,
         #[cfg(test)] test_integrity_key: Option<integrity_audit::IntegrityKey>,
+        #[cfg(test)] test_audit_head: Option<TestAuditHeadCheckpoint>,
     ) -> Result<Self, DurableApprovalStoreError> {
         connection.busy_timeout(std::time::Duration::from_secs(5))?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
@@ -262,6 +296,8 @@ impl SqliteDurableApprovalStore {
             keyring_account,
             #[cfg(test)]
             test_integrity_key,
+            #[cfg(test)]
+            test_audit_head,
         };
         if store.integrity_enabled() {
             store.initialize_integrity_protection()?;
@@ -272,6 +308,13 @@ impl SqliteDurableApprovalStore {
 
     fn integrity_enabled(&self) -> bool {
         self.keyring_account.is_some()
+    }
+
+    #[cfg(not(test))]
+    fn audit_checkpoint_account(&self) -> Option<String> {
+        self.keyring_account
+            .as_ref()
+            .map(|account| format!("{account}:audit-head"))
     }
 
     fn append_audit_event<T: Serialize>(
@@ -285,6 +328,81 @@ impl SqliteDurableApprovalStore {
         let occurred_at_unix_ms = current_unix_ms();
         self.append_integrity_audit(occurred_at_unix_ms, event_type, payload)?;
         Ok(())
+    }
+
+    fn read_audit_head_checkpoint(
+        &self,
+    ) -> Result<Option<(u64, [u8; 32])>, DurableApprovalStoreError> {
+        #[cfg(test)]
+        {
+            if let Some(head) = &self.test_audit_head {
+                let guard = head
+                    .lock()
+                    .map_err(|_| DurableApprovalStoreError::Unavailable)?;
+                Ok(*guard)
+            } else {
+                Ok(None)
+            }
+        }
+        #[cfg(not(test))]
+        {
+            let Some(account) = self.audit_checkpoint_account() else {
+                return Ok(None);
+            };
+            let entry = Entry::new(AUDIT_HEAD_CHECKPOINT_SERVICE, &account).map_err(|error| {
+                DurableApprovalStoreError::IntegrityAuditCheckpointStore(error.to_string())
+            })?;
+            let secret = match entry.get_secret() {
+                Ok(secret) => secret,
+                Err(KeyringError::NoEntry) => return Ok(None),
+                Err(error) => {
+                    return Err(DurableApprovalStoreError::IntegrityAuditCheckpointStore(
+                        error.to_string(),
+                    ));
+                }
+            };
+            if secret.len() != 40 {
+                return Err(DurableApprovalStoreError::IntegrityAuditCheckpointMissingOrMismatch);
+            }
+            let mut count = [0_u8; 8];
+            count.copy_from_slice(&secret[0..8]);
+            let mut mac = [0_u8; 32];
+            mac.copy_from_slice(&secret[8..40]);
+            Ok(Some((u64::from_be_bytes(count), mac)))
+        }
+    }
+
+    fn write_audit_head_checkpoint(
+        &self,
+        record_count: u64,
+        head_mac: [u8; 32],
+    ) -> Result<(), DurableApprovalStoreError> {
+        #[cfg(test)]
+        {
+            if let Some(head) = &self.test_audit_head {
+                let mut guard = head
+                    .lock()
+                    .map_err(|_| DurableApprovalStoreError::Unavailable)?;
+                *guard = Some((record_count, head_mac));
+            }
+            Ok(())
+        }
+        #[cfg(not(test))]
+        {
+            let Some(account) = self.audit_checkpoint_account() else {
+                return Ok(());
+            };
+            let entry = Entry::new(AUDIT_HEAD_CHECKPOINT_SERVICE, &account).map_err(|error| {
+                DurableApprovalStoreError::IntegrityAuditCheckpointStore(error.to_string())
+            })?;
+            let mut bytes = [0_u8; 40];
+            bytes[0..8].copy_from_slice(&record_count.to_be_bytes());
+            bytes[8..40].copy_from_slice(&head_mac);
+            entry.set_secret(&bytes).map_err(|error| {
+                DurableApprovalStoreError::IntegrityAuditCheckpointStore(error.to_string())
+            })?;
+            Ok(())
+        }
     }
 
     /// Provisions or validates the OS-protected integrity key for this database.
@@ -459,6 +577,9 @@ impl SqliteDurableApprovalStore {
             ],
         )?;
         tx.commit()?;
+        // Persist checkpoint after commit. If this fails, the store fails closed on next verify
+        // (db ahead of checkpoint) until recovery/migration is implemented.
+        self.write_audit_head_checkpoint(sequence, record_mac)?;
 
         Ok(IntegrityAuditRecord {
             sequence,
@@ -469,10 +590,26 @@ impl SqliteDurableApprovalStore {
         })
     }
 
-    /// Verifies the retained HMAC chain and returns its current head.
+    fn mark_audit_head_checkpoint_active(&self) -> Result<(), DurableApprovalStoreError> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| DurableApprovalStoreError::Unavailable)?;
+        connection.execute(
+            "INSERT INTO security_metadata (metadata_key, metadata_value) VALUES (?1, '1')
+             ON CONFLICT(metadata_key) DO UPDATE SET metadata_value = '1'",
+            params![AUDIT_HEAD_CHECKPOINT_ACTIVE],
+        )?;
+        Ok(())
+    }
+
+    /// Verifies the retained HMAC chain and its external head checkpoint.
     ///
-    /// This detects edits, reordering, and gaps in retained records. It cannot detect suffix
-    /// truncation without an independently protected external checkpoint.
+    /// The HMAC chain detects edits, reordering, and gaps in retained records. The external
+    /// checkpoint detects suffix truncation only when it is present and matches the retained head.
+    /// Protected stores fail closed when the checkpoint is missing/mismatched. A legacy protected
+    /// store with no checkpoint marker anchors the current verified head once (cannot detect
+    /// truncation that occurred before anchoring); after anchoring, missing/mismatch fails closed.
     pub fn verify_integrity_audit(
         &self,
     ) -> Result<IntegrityAuditVerification, DurableApprovalStoreError> {
@@ -483,11 +620,46 @@ impl SqliteDurableApprovalStore {
             .map_err(|_| DurableApprovalStoreError::Unavailable)?;
         let tx = connection.transaction()?;
         let (record_count, head_mac) = verify_integrity_chain(&tx, &key)?;
+        let checkpoint_active: Option<String> = tx
+            .query_row(
+                "SELECT metadata_value FROM security_metadata WHERE metadata_key = ?1",
+                [AUDIT_HEAD_CHECKPOINT_ACTIVE],
+                |row| row.get(0),
+            )
+            .optional()?;
         tx.commit()?;
+        drop(connection);
+
+        if self.integrity_enabled() {
+            match self.read_audit_head_checkpoint()? {
+                Some((checkpoint_count, checkpoint_mac)) => {
+                    if checkpoint_count != record_count || checkpoint_mac != head_mac {
+                        return Err(
+                            DurableApprovalStoreError::IntegrityAuditCheckpointMissingOrMismatch,
+                        );
+                    }
+                    if checkpoint_active.as_deref() != Some("1") {
+                        self.mark_audit_head_checkpoint_active()?;
+                    }
+                }
+                None if checkpoint_active.is_none() => {
+                    // Upgrade anchor: no previous checkpoint. Anchor current verified head.
+                    // This does not prove pre-anchor history was not truncated.
+                    self.write_audit_head_checkpoint(record_count, head_mac)?;
+                    self.mark_audit_head_checkpoint_active()?;
+                }
+                None => {
+                    return Err(
+                        DurableApprovalStoreError::IntegrityAuditCheckpointMissingOrMismatch,
+                    );
+                }
+            }
+        }
+
         Ok(IntegrityAuditVerification {
             record_count,
             head_mac_sha256: hex_bytes(&head_mac),
-            suffix_truncation_protected: false,
+            suffix_truncation_protected: self.integrity_enabled(),
         })
     }
 
@@ -1710,6 +1882,101 @@ mod tests {
         assert!(matches!(
             store.load_approval_snapshot("approval-1"),
             Err(DurableApprovalStoreError::IntegrityAuditCorrupt)
+        ));
+    }
+
+    #[test]
+    fn protected_store_fails_closed_on_missing_audit_head_checkpoint() {
+        let key = integrity_audit::test_key([0x55; 32]);
+        let operator = LocalOperator::new(
+            LocalOperatorId::new("operator-1").unwrap(),
+            "Local operator",
+        )
+        .unwrap();
+        let session = LocalOperatorSession::new(
+            SessionId::new("session-1").unwrap(),
+            operator.id().clone(),
+            100,
+            1_000,
+        )
+        .unwrap();
+        let store = SqliteDurableApprovalStore::open_in_memory_protected_for_test_with_checkpoint(
+            key, None,
+        )
+        .unwrap();
+        store.store_session(&operator, &session, 200).unwrap();
+        // simulate lost external checkpoint
+        *store.test_audit_head.as_ref().unwrap().lock().unwrap() = None;
+        assert!(matches!(
+            store.load_session_snapshot(session.id()),
+            Err(DurableApprovalStoreError::IntegrityAuditCheckpointMissingOrMismatch)
+        ));
+    }
+
+    #[test]
+    fn protected_store_detects_suffix_truncation_with_checkpoint() {
+        let key = integrity_audit::test_key([0x56; 32]);
+        let operator = LocalOperator::new(
+            LocalOperatorId::new("operator-1").unwrap(),
+            "Local operator",
+        )
+        .unwrap();
+        let session = LocalOperatorSession::new(
+            SessionId::new("session-1").unwrap(),
+            operator.id().clone(),
+            100,
+            1_000,
+        )
+        .unwrap();
+        let store = SqliteDurableApprovalStore::open_in_memory_protected_for_test_with_checkpoint(
+            key,
+            Some((0, [0_u8; 32])),
+        )
+        .unwrap();
+        store.store_session(&operator, &session, 200).unwrap();
+        store
+            .store_approval_record(&approval(&session, &operator))
+            .unwrap();
+        // truncate last audit row but keep checkpoint
+        let conn = store.connection.lock().unwrap();
+        conn.execute(
+            "DELETE FROM integrity_audit WHERE sequence = (SELECT MAX(sequence) FROM integrity_audit)",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        assert!(matches!(
+            store.load_approval_snapshot("approval-1"),
+            Err(DurableApprovalStoreError::IntegrityAuditCheckpointMissingOrMismatch)
+        ));
+    }
+
+    #[test]
+    fn protected_store_fails_closed_when_db_is_ahead_of_checkpoint() {
+        let key = integrity_audit::test_key([0x57; 32]);
+        let operator = LocalOperator::new(
+            LocalOperatorId::new("operator-1").unwrap(),
+            "Local operator",
+        )
+        .unwrap();
+        let session = LocalOperatorSession::new(
+            SessionId::new("session-1").unwrap(),
+            operator.id().clone(),
+            100,
+            1_000,
+        )
+        .unwrap();
+        let store = SqliteDurableApprovalStore::open_in_memory_protected_for_test_with_checkpoint(
+            key,
+            Some((0, [0_u8; 32])),
+        )
+        .unwrap();
+        store.store_session(&operator, &session, 200).unwrap();
+        // simulate crash after DB commit but before checkpoint write: rewind checkpoint to 0
+        *store.test_audit_head.as_ref().unwrap().lock().unwrap() = Some((0, [0_u8; 32]));
+        assert!(matches!(
+            store.load_session_snapshot(session.id()),
+            Err(DurableApprovalStoreError::IntegrityAuditCheckpointMissingOrMismatch)
         ));
     }
 
