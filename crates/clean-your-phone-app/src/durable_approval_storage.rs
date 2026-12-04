@@ -6,6 +6,7 @@
 //! The existing process-local approval services are not wired to this store in this phase.
 
 use std::{
+    fs,
     path::Path,
     sync::{Arc, Mutex},
 };
@@ -35,6 +36,21 @@ const INTEGRITY_KEY_METADATA_NAME: &str = "integrity_key_sha256";
 const AUDIT_HEAD_CHECKPOINT_ACTIVE: &str = "audit_head_checkpoint_active_v1";
 #[cfg(not(test))]
 const AUDIT_HEAD_CHECKPOINT_SERVICE: &str = "org.clean-your-phone.approval-audit-head.v1";
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct DurableStoreBackupManifest {
+    pub schema_version: i64,
+    pub db_file_name: String,
+    pub db_sha256: String,
+    pub db_size_bytes: u64,
+    pub integrity_key_fingerprint_sha256: String,
+    pub audit_head_record_count: u64,
+    pub audit_head_mac_sha256: String,
+    pub checkpoint_active: bool,
+    pub checkpoint_record_count: Option<u64>,
+    pub checkpoint_head_mac_sha256: Option<String>,
+    pub exported_at_unix_ms: u64,
+}
 
 #[derive(Debug, Error)]
 pub enum DurableApprovalStoreError {
@@ -706,6 +722,75 @@ impl SqliteDurableApprovalStore {
             head_mac_sha256: hex_bytes(&head_mac),
             suffix_truncation_protected: self.integrity_enabled(),
         })
+    }
+
+    /// Exports a verifiable manifest for a protected DB snapshot.
+    ///
+    /// This does NOT export or rotate key material and does NOT restore anything.
+    /// It binds DB bytes (SHA-256), key fingerprint metadata, verified audit head, and checkpoint
+    /// state so operators can detect tampered backup copies. Backup/restore remains incomplete.
+    pub fn export_backup_manifest(
+        &self,
+        db_path: impl AsRef<Path>,
+        exported_at_unix_ms: u64,
+    ) -> Result<DurableStoreBackupManifest, DurableApprovalStoreError> {
+        let db_path = db_path.as_ref();
+        let bytes = fs::read(db_path).map_err(|e| {
+            DurableApprovalStoreError::DatabasePathIdentity(format!("read db for backup: {e}"))
+        })?;
+        let db_file_name = db_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| {
+                DurableApprovalStoreError::DatabasePathIdentity(
+                    "database file name must be valid UTF-8".to_owned(),
+                )
+            })?
+            .to_owned();
+        self.export_backup_manifest_for_bytes(&db_file_name, &bytes, exported_at_unix_ms)
+    }
+
+    fn export_backup_manifest_for_bytes(
+        &self,
+        db_file_name: &str,
+        db_bytes: &[u8],
+        exported_at_unix_ms: u64,
+    ) -> Result<DurableStoreBackupManifest, DurableApprovalStoreError> {
+        if !self.integrity_enabled() {
+            return Err(DurableApprovalStoreError::IntegrityRequiresFileDatabase);
+        }
+        let verification = self.verify_integrity_audit()?;
+        let key = self.load_integrity_key()?;
+        let checkpoint = self.read_audit_head_checkpoint()?;
+        let checkpoint_active = self.is_checkpoint_active()?;
+        Ok(DurableStoreBackupManifest {
+            schema_version: SCHEMA_VERSION,
+            db_file_name: db_file_name.to_owned(),
+            db_sha256: hex_bytes(&Sha256::digest(db_bytes)),
+            db_size_bytes: u64::try_from(db_bytes.len()).unwrap_or(u64::MAX),
+            integrity_key_fingerprint_sha256: key.fingerprint_sha256().to_owned(),
+            audit_head_record_count: verification.record_count,
+            audit_head_mac_sha256: verification.head_mac_sha256,
+            checkpoint_active,
+            checkpoint_record_count: checkpoint.map(|(c, _)| c),
+            checkpoint_head_mac_sha256: checkpoint.map(|(_, m)| hex_bytes(&m)),
+            exported_at_unix_ms,
+        })
+    }
+
+    fn is_checkpoint_active(&self) -> Result<bool, DurableApprovalStoreError> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| DurableApprovalStoreError::Unavailable)?;
+        let active: Option<String> = connection
+            .query_row(
+                "SELECT metadata_value FROM security_metadata WHERE metadata_key = ?1",
+                [AUDIT_HEAD_CHECKPOINT_ACTIVE],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(active.as_deref() == Some("1"))
     }
 
     /// Stores a validated session context. This is attribution/context only, not authentication.
@@ -2079,6 +2164,78 @@ mod tests {
         assert!(matches!(
             SqliteDurableApprovalStore::open_protected(":memory:"),
             Err(DurableApprovalStoreError::IntegrityRequiresFileDatabase)
+        ));
+    }
+
+    #[test]
+    fn protected_store_exports_backup_manifest_binding_verified_head() {
+        let key = integrity_audit::test_key([0x59; 32]);
+        let operator = LocalOperator::new(
+            LocalOperatorId::new("operator-1").unwrap(),
+            "Local operator",
+        )
+        .unwrap();
+        let session = LocalOperatorSession::new(
+            SessionId::new("session-1").unwrap(),
+            operator.id().clone(),
+            100,
+            1_000,
+        )
+        .unwrap();
+        let store = SqliteDurableApprovalStore::open_in_memory_protected_for_test_with_checkpoint(
+            key.clone(),
+            Some((0, [0_u8; 32])),
+        )
+        .unwrap();
+        store.store_session(&operator, &session, 200).unwrap();
+
+        let manifest = store
+            .export_backup_manifest_for_bytes("approvals.db", b"db-bytes", 123)
+            .unwrap();
+        assert_eq!(manifest.schema_version, SCHEMA_VERSION);
+        assert_eq!(manifest.db_file_name, "approvals.db");
+        assert_eq!(manifest.db_sha256, hex_bytes(&Sha256::digest(b"db-bytes")));
+        assert_eq!(manifest.db_size_bytes, 8);
+        assert_eq!(
+            manifest.integrity_key_fingerprint_sha256,
+            key.fingerprint_sha256()
+        );
+        assert_eq!(manifest.audit_head_record_count, 1);
+        assert!(manifest.checkpoint_active);
+        assert_eq!(manifest.checkpoint_record_count, Some(1));
+        assert_eq!(
+            manifest.checkpoint_head_mac_sha256.as_deref(),
+            Some(manifest.audit_head_mac_sha256.as_str())
+        );
+        assert_eq!(manifest.exported_at_unix_ms, 123);
+    }
+
+    #[test]
+    fn backup_manifest_export_fails_closed_when_checkpoint_missing() {
+        let key = integrity_audit::test_key([0x5a; 32]);
+        let operator = LocalOperator::new(
+            LocalOperatorId::new("operator-1").unwrap(),
+            "Local operator",
+        )
+        .unwrap();
+        let session = LocalOperatorSession::new(
+            SessionId::new("session-1").unwrap(),
+            operator.id().clone(),
+            100,
+            1_000,
+        )
+        .unwrap();
+        let store = SqliteDurableApprovalStore::open_in_memory_protected_for_test_with_checkpoint(
+            key,
+            Some((0, [0_u8; 32])),
+        )
+        .unwrap();
+        store.store_session(&operator, &session, 200).unwrap();
+        *store.test_audit_head.as_ref().unwrap().lock().unwrap() = None;
+
+        assert!(matches!(
+            store.export_backup_manifest_for_bytes("approvals.db", b"db-bytes", 123),
+            Err(DurableApprovalStoreError::IntegrityAuditCheckpointMissingOrMismatch)
         ));
     }
 }
