@@ -52,6 +52,20 @@ pub struct DurableStoreBackupManifest {
     pub exported_at_unix_ms: u64,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct BackupPreflightReport {
+    pub manifest_schema_version: i64,
+    pub db_schema_version: i64,
+    pub db_sha256: String,
+    pub db_size_bytes: u64,
+    pub integrity_key_fingerprint_sha256: String,
+    pub audit_head_record_count: u64,
+    pub checkpoint_active: bool,
+    /// True only when bytes hash/size match manifest and DB is readable with expected schema.
+    /// This does NOT verify OS-key HMAC/authenticity, does NOT restore, and does NOT trust rows.
+    pub bytes_and_schema_consistent: bool,
+}
+
 #[derive(Debug, Error)]
 pub enum DurableApprovalStoreError {
     #[error("SQLite storage error: {0}")]
@@ -870,18 +884,52 @@ impl SqliteDurableApprovalStore {
         Ok(active.as_deref() == Some("1"))
     }
 
-    /// Verifies a backup manifest against this protected store's current verified state.
+    /// Read-only preflight for a backup candidate (no restore/import, no key verification).
     ///
-    /// This does not restore data and does not trust manifest payload contents for authorization.
-    /// It fails closed on mismatch or when integrity verification fails.
-    pub fn verify_backup_manifest(
-        &self,
+    /// Checks manifest well-formedness, DB bytes hash/size binding, SQLite header magic, and the
+    /// expected schema version from the SQLite header. It cannot verify HMAC/key ownership,
+    /// cannot detect tamper without the OS key, and must not be treated as authorization/trust.
+    pub fn preflight_backup_candidate(
         manifest: &DurableStoreBackupManifest,
         db_bytes: &[u8],
-    ) -> Result<(), DurableApprovalStoreError> {
-        if !self.integrity_enabled() {
-            return Err(DurableApprovalStoreError::IntegrityRequiresFileDatabase);
+    ) -> Result<BackupPreflightReport, DurableApprovalStoreError> {
+        Self::validate_manifest_shape(manifest)?;
+        if manifest.db_size_bytes != u64::try_from(db_bytes.len()).unwrap_or(u64::MAX) {
+            return Err(DurableApprovalStoreError::BackupManifestMismatch);
         }
+        let actual_db_sha = hex_bytes(&Sha256::digest(db_bytes));
+        if actual_db_sha != manifest.db_sha256 {
+            return Err(DurableApprovalStoreError::BackupManifestMismatch);
+        }
+        let db_schema_version = Self::read_sqlite_schema_version(db_bytes)?;
+        if db_schema_version != SCHEMA_VERSION {
+            return Err(DurableApprovalStoreError::UnsupportedSchema);
+        }
+        Ok(BackupPreflightReport {
+            manifest_schema_version: manifest.schema_version,
+            db_schema_version,
+            db_sha256: actual_db_sha,
+            db_size_bytes: manifest.db_size_bytes,
+            integrity_key_fingerprint_sha256: manifest.integrity_key_fingerprint_sha256.clone(),
+            audit_head_record_count: manifest.audit_head_record_count,
+            checkpoint_active: manifest.checkpoint_active,
+            bytes_and_schema_consistent: true,
+        })
+    }
+
+    fn read_sqlite_schema_version(db_bytes: &[u8]) -> Result<i64, DurableApprovalStoreError> {
+        const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
+        if db_bytes.len() < 100 || db_bytes[0..16] != SQLITE_MAGIC[..] {
+            return Err(DurableApprovalStoreError::InvalidBackupManifest);
+        }
+        let mut version_bytes = [0_u8; 4];
+        version_bytes.copy_from_slice(&db_bytes[60..64]);
+        Ok(i64::from(u32::from_be_bytes(version_bytes)))
+    }
+
+    fn validate_manifest_shape(
+        manifest: &DurableStoreBackupManifest,
+    ) -> Result<(), DurableApprovalStoreError> {
         if manifest.schema_version != SCHEMA_VERSION
             || manifest.db_file_name.is_empty()
             || manifest.db_file_name.contains('/')
@@ -901,6 +949,31 @@ impl SqliteDurableApprovalStore {
         {
             return Err(DurableApprovalStoreError::InvalidBackupManifest);
         }
+        match (
+            manifest.checkpoint_record_count,
+            manifest.checkpoint_head_mac_sha256.as_deref(),
+        ) {
+            (Some(_), Some(mac))
+                if mac.len() == 64 && mac.bytes().all(|b| b.is_ascii_hexdigit()) => {}
+            (None, None) => {}
+            _ => return Err(DurableApprovalStoreError::InvalidBackupManifest),
+        }
+        Ok(())
+    }
+
+    /// Verifies a backup manifest against this protected store's current verified state.
+    ///
+    /// This does not restore data and does not trust manifest payload contents for authorization.
+    /// It fails closed on mismatch or when integrity verification fails.
+    pub fn verify_backup_manifest(
+        &self,
+        manifest: &DurableStoreBackupManifest,
+        db_bytes: &[u8],
+    ) -> Result<(), DurableApprovalStoreError> {
+        if !self.integrity_enabled() {
+            return Err(DurableApprovalStoreError::IntegrityRequiresFileDatabase);
+        }
+        Self::validate_manifest_shape(manifest)?;
         if manifest.db_size_bytes != u64::try_from(db_bytes.len()).unwrap_or(u64::MAX) {
             return Err(DurableApprovalStoreError::BackupManifestMismatch);
         }
@@ -2445,6 +2518,61 @@ mod tests {
             .unwrap();
         assert!(matches!(
             store.verify_backup_manifest(&manifest, b"tampered"),
+            Err(DurableApprovalStoreError::BackupManifestMismatch)
+        ));
+    }
+
+    #[test]
+    fn backup_preflight_accepts_matching_bytes_and_schema() {
+        let mut bytes = vec![0_u8; 100];
+        bytes[0..16].copy_from_slice(b"SQLite format 3\0");
+        bytes[60..64].copy_from_slice(&(SCHEMA_VERSION as u32).to_be_bytes());
+        let manifest = DurableStoreBackupManifest {
+            schema_version: SCHEMA_VERSION,
+            db_file_name: "approvals.db".to_owned(),
+            db_sha256: hex_bytes(&Sha256::digest(&bytes)),
+            db_size_bytes: bytes.len() as u64,
+            integrity_key_fingerprint_sha256: "11".repeat(32),
+            audit_head_record_count: 2,
+            audit_head_mac_sha256: "22".repeat(32),
+            checkpoint_active: true,
+            checkpoint_record_count: Some(2),
+            checkpoint_head_mac_sha256: Some("33".repeat(32)),
+            exported_at_unix_ms: 1,
+        };
+        let report =
+            SqliteDurableApprovalStore::preflight_backup_candidate(&manifest, &bytes).unwrap();
+        assert!(report.bytes_and_schema_consistent);
+        assert_eq!(report.db_schema_version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn backup_preflight_rejects_hash_mismatch_or_bad_schema() {
+        let mut bytes = vec![0_u8; 100];
+        bytes[0..16].copy_from_slice(b"SQLite format 3\0");
+        bytes[60..64].copy_from_slice(&999_u32.to_be_bytes());
+        let manifest = DurableStoreBackupManifest {
+            schema_version: SCHEMA_VERSION,
+            db_file_name: "approvals.db".to_owned(),
+            db_sha256: hex_bytes(&Sha256::digest(&bytes)),
+            db_size_bytes: bytes.len() as u64,
+            integrity_key_fingerprint_sha256: "11".repeat(32),
+            audit_head_record_count: 2,
+            audit_head_mac_sha256: "22".repeat(32),
+            checkpoint_active: true,
+            checkpoint_record_count: Some(2),
+            checkpoint_head_mac_sha256: Some("33".repeat(32)),
+            exported_at_unix_ms: 1,
+        };
+        assert!(matches!(
+            SqliteDurableApprovalStore::preflight_backup_candidate(&manifest, &bytes),
+            Err(DurableApprovalStoreError::UnsupportedSchema)
+        ));
+        let mut bad = manifest.clone();
+        bad.db_sha256 = "00".repeat(32);
+        bytes[60..64].copy_from_slice(&(SCHEMA_VERSION as u32).to_be_bytes());
+        assert!(matches!(
+            SqliteDurableApprovalStore::preflight_backup_candidate(&bad, &bytes),
             Err(DurableApprovalStoreError::BackupManifestMismatch)
         ));
     }
