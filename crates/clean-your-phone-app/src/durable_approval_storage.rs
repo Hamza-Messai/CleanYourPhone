@@ -1548,6 +1548,59 @@ impl SqliteDurableApprovalStore {
 
     /// Read-only verification that a backup candidate can be safely imported.
     ///
+    /// Read-only plan for a verified restore-copy to a NEW destination path.
+    ///
+    /// Performs verification/compatibility checks and reports whether the destination is safe to use.
+    /// Does NOT write, does NOT import, does NOT swap active state, does NOT verify OS keyring checkpoint.
+    #[allow(dead_code)]
+    pub(crate) fn plan_verified_restore_copy(
+        &self,
+        manifest: &DurableStoreBackupManifest,
+        db_bytes: &[u8],
+        key: &integrity_audit::IntegrityKey,
+        destination: &Path,
+    ) -> Result<RestoreCopyPlan, DurableApprovalStoreError> {
+        if !self.integrity_enabled() {
+            return Err(DurableApprovalStoreError::IntegrityRequiresFileDatabase);
+        }
+        let verification = self.verify_restore_candidate(manifest, db_bytes, key)?;
+        let destination_exists = match fs::symlink_metadata(destination) {
+            Ok(_) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(e) => {
+                return Err(DurableApprovalStoreError::DatabasePathIdentity(format!(
+                    "restore destination metadata {}: {e}",
+                    destination.display()
+                )));
+            }
+        };
+        if let Some(parent) = destination.parent() {
+            let parent_meta = fs::symlink_metadata(parent).map_err(|e| {
+                DurableApprovalStoreError::DatabasePathIdentity(format!(
+                    "restore destination parent metadata {}: {e}",
+                    parent.display()
+                ))
+            })?;
+            if parent_meta.file_type().is_symlink() || !parent_meta.is_dir() {
+                return Err(DurableApprovalStoreError::InsecureDatabasePath(format!(
+                    "restore destination parent is not a real directory: {}",
+                    parent.display()
+                )));
+            }
+        } else {
+            return Err(DurableApprovalStoreError::DatabasePathIdentity(
+                "restore destination has no parent".to_owned(),
+            ));
+        }
+
+        Ok(RestoreCopyPlan {
+            destination: destination.display().to_string(),
+            destination_exists,
+            would_overwrite: destination_exists,
+            verification,
+        })
+    }
+
     /// Writes a verified backup candidate to a NEW destination path (no overwrite, no active-store swap).
     ///
     /// Fail-closed: verifies candidate integrity + compatibility before writing, writes only when the
@@ -1745,6 +1798,14 @@ pub struct RestoreCopyReport {
     pub bytes_written: u64,
     pub verification: RestoreVerificationReport,
     pub post_write_inspection: BackupCandidateIntegrityReport,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct RestoreCopyPlan {
+    pub destination: String,
+    pub destination_exists: bool,
+    pub would_overwrite: bool,
+    pub verification: RestoreVerificationReport,
 }
 
 fn initialize_schema(connection: &Connection) -> Result<(), DurableApprovalStoreError> {
@@ -3223,6 +3284,100 @@ mod tests {
         ));
 
         let _ = fs::remove_file(&dest);
+        let _ = fs::remove_file(&candidate_path);
+        let _ = fs::remove_dir(&root);
+    }
+
+    #[test]
+    fn plan_verified_restore_copy_reports_safe_new_destination() {
+        let key = integrity_audit::test_key([0x73; 32]);
+        let store = SqliteDurableApprovalStore::open_in_memory_protected_for_test_with_checkpoint(
+            key.clone(),
+            Some((0, [0_u8; 32])),
+        )
+        .unwrap();
+        let root = std::env::temp_dir().join(format!(
+            "clean-your-phone-restore-plan-ok-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let candidate_path = root.join("candidate.db");
+        let conn = Connection::open(&candidate_path).unwrap();
+        initialize_schema(&conn).unwrap();
+        drop(conn);
+        let bytes = fs::read(&candidate_path).unwrap();
+        let manifest = DurableStoreBackupManifest {
+            schema_version: SCHEMA_VERSION,
+            db_file_name: "candidate.db".to_owned(),
+            db_sha256: hex_bytes(&Sha256::digest(&bytes)),
+            db_size_bytes: bytes.len() as u64,
+            integrity_key_fingerprint_sha256: key.fingerprint_sha256(),
+            audit_head_record_count: 0,
+            audit_head_mac_sha256: hex_bytes(&[0_u8; 32]),
+            checkpoint_active: false,
+            checkpoint_record_count: None,
+            checkpoint_head_mac_sha256: None,
+            exported_at_unix_ms: 1,
+        };
+        let dest = root.join("restored-copy.db");
+        let plan = store
+            .plan_verified_restore_copy(&manifest, &bytes, &key, &dest)
+            .unwrap();
+        assert!(plan.verification.compatible);
+        assert!(!plan.destination_exists);
+        assert!(!plan.would_overwrite);
+        assert!(!dest.exists());
+
+        let _ = fs::remove_file(&candidate_path);
+        let _ = fs::remove_dir(&root);
+    }
+
+    #[test]
+    fn plan_verified_restore_copy_rejects_tampered_candidate() {
+        let key = integrity_audit::test_key([0x74; 32]);
+        let store = SqliteDurableApprovalStore::open_in_memory_protected_for_test_with_checkpoint(
+            key.clone(),
+            Some((0, [0_u8; 32])),
+        )
+        .unwrap();
+        let root = std::env::temp_dir().join(format!(
+            "clean-your-phone-restore-plan-bad-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let candidate_path = root.join("candidate.db");
+        let conn = Connection::open(&candidate_path).unwrap();
+        initialize_schema(&conn).unwrap();
+        drop(conn);
+        let mut bytes = fs::read(&candidate_path).unwrap();
+        let manifest = DurableStoreBackupManifest {
+            schema_version: SCHEMA_VERSION,
+            db_file_name: "candidate.db".to_owned(),
+            db_sha256: hex_bytes(&Sha256::digest(&bytes)),
+            db_size_bytes: bytes.len() as u64,
+            integrity_key_fingerprint_sha256: key.fingerprint_sha256(),
+            audit_head_record_count: 0,
+            audit_head_mac_sha256: hex_bytes(&[0_u8; 32]),
+            checkpoint_active: false,
+            checkpoint_record_count: None,
+            checkpoint_head_mac_sha256: None,
+            exported_at_unix_ms: 1,
+        };
+        bytes[100] ^= 0xFF;
+        let dest = root.join("restored-copy.db");
+        assert!(matches!(
+            store.plan_verified_restore_copy(&manifest, &bytes, &key, &dest),
+            Err(DurableApprovalStoreError::BackupManifestMismatch)
+        ));
+        assert!(!dest.exists());
         let _ = fs::remove_file(&candidate_path);
         let _ = fs::remove_dir(&root);
     }
