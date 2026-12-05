@@ -3707,6 +3707,252 @@ mod tests {
         let _ = fs::remove_dir(&root);
     }
 
+    #[test]
+    fn protected_file_store_reopens_with_matching_checkpoint() {
+        let key = integrity_audit::test_key([0x81; 32]);
+        let root = std::env::temp_dir().join(format!(
+            "clean-your-phone-pr97-reopen-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let db_path = root.join("approvals.db");
+        let checkpoint: TestAuditHeadCheckpoint = Arc::new(Mutex::new(Some((0, [0_u8; 32]))));
+
+        let store = SqliteDurableApprovalStore::from_connection(
+            Connection::open(&db_path).unwrap(),
+            DEFAULT_MAX_SESSIONS,
+            DEFAULT_MAX_APPROVALS,
+            Some("test-pr97-reopen".to_owned()),
+            Some(key.clone()),
+            Some(checkpoint.clone()),
+        )
+        .unwrap();
+        let operator = LocalOperator::new(
+            LocalOperatorId::new("operator-pr97").unwrap(),
+            "Local operator",
+        )
+        .unwrap();
+        let session = LocalOperatorSession::new(
+            SessionId::new("session-pr97").unwrap(),
+            operator.id().clone(),
+            100,
+            1_000,
+        )
+        .unwrap();
+        store.store_session(&operator, &session, 200).unwrap();
+        let expected_checkpoint = *checkpoint.lock().unwrap();
+        drop(store);
+
+        let reopened = SqliteDurableApprovalStore::from_connection(
+            Connection::open(&db_path).unwrap(),
+            DEFAULT_MAX_SESSIONS,
+            DEFAULT_MAX_APPROVALS,
+            Some("test-pr97-reopen".to_owned()),
+            Some(key),
+            Some(Arc::new(Mutex::new(expected_checkpoint))),
+        );
+        assert!(
+            reopened.is_ok(),
+            "reopen should verify with matching checkpoint"
+        );
+
+        let _ = fs::remove_file(&db_path);
+        let _ = fs::remove_dir(&root);
+    }
+
+    #[test]
+    fn protected_file_store_fails_closed_on_tamper_after_reopen() {
+        let key = integrity_audit::test_key([0x82; 32]);
+        let root = std::env::temp_dir().join(format!(
+            "clean-your-phone-pr97-tamper-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let db_path = root.join("approvals.db");
+
+        let store = SqliteDurableApprovalStore::from_connection(
+            Connection::open(&db_path).unwrap(),
+            DEFAULT_MAX_SESSIONS,
+            DEFAULT_MAX_APPROVALS,
+            Some("test-pr97-tamper".to_owned()),
+            Some(key.clone()),
+            Some(Arc::new(Mutex::new(Some((0, [0_u8; 32]))))),
+        )
+        .unwrap();
+        let operator = LocalOperator::new(
+            LocalOperatorId::new("operator-pr97b").unwrap(),
+            "Local operator",
+        )
+        .unwrap();
+        let session = LocalOperatorSession::new(
+            SessionId::new("session-pr97b").unwrap(),
+            operator.id().clone(),
+            100,
+            1_000,
+        )
+        .unwrap();
+        store.store_session(&operator, &session, 200).unwrap();
+        drop(store);
+
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "UPDATE sessions SET operator_json = ?1 WHERE session_id = ?2",
+            params!["{\"tampered\":true}", "session-pr97b"],
+        )
+        .unwrap();
+        drop(conn);
+
+        let reopened = SqliteDurableApprovalStore::from_connection(
+            Connection::open(&db_path).unwrap(),
+            DEFAULT_MAX_SESSIONS,
+            DEFAULT_MAX_APPROVALS,
+            Some("test-pr97-tamper".to_owned()),
+            Some(key),
+            Some(Arc::new(Mutex::new(None))),
+        );
+        // tampered payload should be detected fail-closed (payload MAC or audit verification path)
+        assert!(reopened.is_err());
+
+        let _ = fs::remove_file(&db_path);
+        let _ = fs::remove_dir(&root);
+    }
+
+    #[test]
+    fn protected_store_concurrent_writes_preserve_audit_integrity() {
+        let key = integrity_audit::test_key([0x84; 32]);
+        let store = SqliteDurableApprovalStore::open_in_memory_protected_for_test_with_checkpoint(
+            key,
+            Some((0, [0_u8; 32])),
+        )
+        .unwrap();
+        let operator = LocalOperator::new(
+            LocalOperatorId::new("operator-pr97d").unwrap(),
+            "Local operator",
+        )
+        .unwrap();
+        let mut handles = Vec::new();
+        for i in 0..4_u64 {
+            let cloned = SqliteDurableApprovalStore {
+                connection: Arc::clone(&store.connection),
+                max_sessions: store.max_sessions,
+                max_approvals: store.max_approvals,
+                keyring_account: store.keyring_account.clone(),
+                #[cfg(test)]
+                test_integrity_key: store.test_integrity_key.clone(),
+                #[cfg(test)]
+                test_audit_head: store.test_audit_head.clone(),
+            };
+            let operator = operator.clone();
+            handles.push(std::thread::spawn(move || {
+                let session = LocalOperatorSession::new(
+                    SessionId::new(format!("session-pr97d-{i}")).unwrap(),
+                    operator.id().clone(),
+                    100,
+                    1_000,
+                )
+                .unwrap();
+                cloned.store_session(&operator, &session, 200 + i).unwrap();
+            }));
+        }
+        for handle in handles {
+            handle.join().unwrap();
+        }
+        let verification = store.verify_integrity_audit().unwrap();
+        assert_eq!(verification.record_count, 4);
+    }
+
+    #[test]
+    fn protected_file_store_detects_truncation_on_reopen_when_checkpoint_active() {
+        let key = integrity_audit::test_key([0x83; 32]);
+        let root = std::env::temp_dir().join(format!(
+            "clean-your-phone-pr97-trunc-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let db_path = root.join("approvals.db");
+
+        let store = SqliteDurableApprovalStore::from_connection(
+            Connection::open(&db_path).unwrap(),
+            DEFAULT_MAX_SESSIONS,
+            DEFAULT_MAX_APPROVALS,
+            Some("test-pr97-trunc".to_owned()),
+            Some(key.clone()),
+            Some(Arc::new(Mutex::new(Some((0, [0_u8; 32]))))),
+        )
+        .unwrap();
+        let operator = LocalOperator::new(
+            LocalOperatorId::new("operator-pr97c").unwrap(),
+            "Local operator",
+        )
+        .unwrap();
+        store
+            .store_session(
+                &operator,
+                &LocalOperatorSession::new(
+                    SessionId::new("session-a").unwrap(),
+                    operator.id().clone(),
+                    100,
+                    1_000,
+                )
+                .unwrap(),
+                100,
+            )
+            .unwrap();
+        store
+            .store_session(
+                &operator,
+                &LocalOperatorSession::new(
+                    SessionId::new("session-b").unwrap(),
+                    operator.id().clone(),
+                    100,
+                    1_000,
+                )
+                .unwrap(),
+                101,
+            )
+            .unwrap();
+        // capture checkpoint head after 2 events
+        let checkpoint = store.read_audit_head_checkpoint().unwrap();
+        drop(store);
+
+        // truncate integrity audit log to simulate rollback
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "DELETE FROM integrity_audit WHERE sequence = (SELECT MAX(sequence) FROM integrity_audit)",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+
+        let reopened = SqliteDurableApprovalStore::from_connection(
+            Connection::open(&db_path).unwrap(),
+            DEFAULT_MAX_SESSIONS,
+            DEFAULT_MAX_APPROVALS,
+            Some("test-pr97-trunc".to_owned()),
+            Some(key),
+            Some(Arc::new(Mutex::new(checkpoint))),
+        );
+        assert!(matches!(
+            reopened,
+            Err(DurableApprovalStoreError::IntegrityAuditCheckpointMissingOrMismatch)
+        ));
+
+        let _ = fs::remove_file(&db_path);
+        let _ = fs::remove_dir(&root);
+    }
+
     #[cfg(unix)]
     #[test]
     fn protected_open_rejects_symlink_database_path() {
