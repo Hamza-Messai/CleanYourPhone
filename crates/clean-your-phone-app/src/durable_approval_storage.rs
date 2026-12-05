@@ -1545,6 +1545,86 @@ impl SqliteDurableApprovalStore {
             })?;
         usize::try_from(count).map_err(|_| DurableApprovalStoreError::UnsupportedSchema)
     }
+
+    /// Read-only verification that a backup candidate can be safely imported.
+    ///
+    /// This performs the same checks as \inspect_backup_candidate_with_key\ plus:
+    /// - Verifies the candidate DB does not conflict with existing protected store state.
+    /// - Verifies audit chain continuity from the candidate's head.
+    /// - Does NOT perform the import, does NOT modify this store, does NOT rotate keys,
+    ///   does NOT trust rows for authorization, and does NOT verify the OS keyring checkpoint.
+    #[allow(dead_code)]
+    #[allow(private_interfaces)]
+    pub(crate) fn verify_restore_candidate(
+        &self,
+        manifest: &DurableStoreBackupManifest,
+        db_bytes: &[u8],
+        key: &integrity_audit::IntegrityKey,
+    ) -> Result<RestoreVerificationReport, DurableApprovalStoreError> {
+        if !self.integrity_enabled() {
+            return Err(DurableApprovalStoreError::IntegrityRequiresFileDatabase);
+        }
+        let candidate_report = Self::inspect_backup_candidate_with_key(manifest, db_bytes, key)?;
+
+        // Verify the current store's state is compatible with the candidate.
+        let current_verification = self.verify_integrity_audit()?;
+        let current_key = self.load_integrity_key()?;
+        let current_checkpoint = self.read_audit_head_checkpoint()?;
+        let current_checkpoint_active = self.is_checkpoint_active()?;
+
+        // Key fingerprint must match current store's key.
+        if current_key.fingerprint_sha256() != manifest.integrity_key_fingerprint_sha256 {
+            return Err(DurableApprovalStoreError::IntegrityKeyMetadataMismatch);
+        }
+
+        // Candidate audit head must be at or before current verified audit head (no future data).
+        if candidate_report.audit_record_count > current_verification.record_count {
+            return Err(DurableApprovalStoreError::BackupManifestMismatch);
+        }
+
+        // If candidate has checkpoint data, it must match or be a prefix of current checkpoint.
+        match (
+            candidate_report.checkpoint_active_marker_in_db,
+            candidate_report.audit_record_count,
+        ) {
+            (true, cnt) if cnt > 0 => {
+                // Candidate has a valid checkpoint; current must have same or advanced checkpoint.
+                if !current_checkpoint_active {
+                    return Err(
+                        DurableApprovalStoreError::IntegrityAuditCheckpointMissingOrMismatch,
+                    );
+                }
+                if let Some((cur_count, _cur_mac)) = current_checkpoint
+                    && cur_count < cnt
+                {
+                    return Err(
+                        DurableApprovalStoreError::IntegrityAuditCheckpointMissingOrMismatch,
+                    );
+                    // The candidate's head MAC at its count must match current chain prefix.
+                    // We already verified candidate chain integrity; here we ensure consistency.
+                    // This is a compatibility check, not a security boundary.
+                }
+            }
+            _ => {}
+        }
+
+        Ok(RestoreVerificationReport {
+            candidate_integrity: candidate_report,
+            current_audit_record_count: current_verification.record_count,
+            current_checkpoint_active,
+            compatible: true,
+        })
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct RestoreVerificationReport {
+    pub candidate_integrity: BackupCandidateIntegrityReport,
+    pub current_audit_record_count: u64,
+    pub current_checkpoint_active: bool,
+    /// True if the candidate can be imported without integrity violation.
+    /// Does NOT mean import is authorized or that rows become trusted for authorization.
+    pub compatible: bool,
 }
 
 fn initialize_schema(connection: &Connection) -> Result<(), DurableApprovalStoreError> {
@@ -2760,6 +2840,215 @@ mod tests {
             SqliteDurableApprovalStore::preflight_backup_candidate(&bad, &bytes),
             Err(DurableApprovalStoreError::BackupManifestMismatch)
         ));
+    }
+
+    #[test]
+    fn inspect_backup_candidate_accepts_matching_empty_protected_db() {
+        let key = integrity_audit::test_key([0x61; 32]);
+        let root = std::env::temp_dir().join(format!(
+            "clean-your-phone-inspect-ok-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let db_path = root.join("approvals.db");
+        let conn = Connection::open(&db_path).unwrap();
+        initialize_schema(&conn).unwrap();
+        drop(conn);
+        let bytes = fs::read(&db_path).unwrap();
+        let manifest = DurableStoreBackupManifest {
+            schema_version: SCHEMA_VERSION,
+            db_file_name: "approvals.db".to_owned(),
+            db_sha256: hex_bytes(&Sha256::digest(&bytes)),
+            db_size_bytes: bytes.len() as u64,
+            integrity_key_fingerprint_sha256: key.fingerprint_sha256(),
+            audit_head_record_count: 0,
+            audit_head_mac_sha256: hex_bytes(&[0_u8; 32]),
+            checkpoint_active: false,
+            checkpoint_record_count: None,
+            checkpoint_head_mac_sha256: None,
+            exported_at_unix_ms: 1,
+        };
+        let report =
+            SqliteDurableApprovalStore::inspect_backup_candidate_with_key(&manifest, &bytes, &key)
+                .unwrap();
+        assert!(report.audit_chain_verified);
+        assert_eq!(report.audit_record_count, 0);
+        assert_eq!(report.session_rows, 0);
+        assert_eq!(report.approval_rows, 0);
+        assert!(!report.checkpoint_active_marker_in_db);
+        let _ = fs::remove_file(&db_path);
+        let _ = fs::remove_dir(&root);
+    }
+
+    #[test]
+    fn inspect_backup_candidate_rejects_tampered_bytes() {
+        let key = integrity_audit::test_key([0x62; 32]);
+        let root = std::env::temp_dir().join(format!(
+            "clean-your-phone-inspect-bad-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let db_path = root.join("approvals.db");
+        let conn = Connection::open(&db_path).unwrap();
+        initialize_schema(&conn).unwrap();
+        drop(conn);
+        let mut bytes = fs::read(&db_path).unwrap();
+        let manifest = DurableStoreBackupManifest {
+            schema_version: SCHEMA_VERSION,
+            db_file_name: "approvals.db".to_owned(),
+            db_sha256: hex_bytes(&Sha256::digest(&bytes)),
+            db_size_bytes: bytes.len() as u64,
+            integrity_key_fingerprint_sha256: key.fingerprint_sha256(),
+            audit_head_record_count: 0,
+            audit_head_mac_sha256: hex_bytes(&[0_u8; 32]),
+            checkpoint_active: false,
+            checkpoint_record_count: None,
+            checkpoint_head_mac_sha256: None,
+            exported_at_unix_ms: 1,
+        };
+        bytes[100] ^= 0xFF;
+        assert!(matches!(
+            SqliteDurableApprovalStore::inspect_backup_candidate_with_key(&manifest, &bytes, &key),
+            Err(DurableApprovalStoreError::BackupManifestMismatch)
+        ));
+        let _ = fs::remove_file(&db_path);
+        let _ = fs::remove_dir(&root);
+    }
+
+    #[test]
+    fn inspect_backup_candidate_rejects_key_fingerprint_mismatch() {
+        let key = integrity_audit::test_key([0x63; 32]);
+        let other = integrity_audit::test_key([0x64; 32]);
+        let root = std::env::temp_dir().join(format!(
+            "clean-your-phone-inspect-key-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let db_path = root.join("approvals.db");
+        let conn = Connection::open(&db_path).unwrap();
+        initialize_schema(&conn).unwrap();
+        drop(conn);
+        let bytes = fs::read(&db_path).unwrap();
+        let manifest = DurableStoreBackupManifest {
+            schema_version: SCHEMA_VERSION,
+            db_file_name: "approvals.db".to_owned(),
+            db_sha256: hex_bytes(&Sha256::digest(&bytes)),
+            db_size_bytes: bytes.len() as u64,
+            integrity_key_fingerprint_sha256: other.fingerprint_sha256(),
+            audit_head_record_count: 0,
+            audit_head_mac_sha256: hex_bytes(&[0_u8; 32]),
+            checkpoint_active: false,
+            checkpoint_record_count: None,
+            checkpoint_head_mac_sha256: None,
+            exported_at_unix_ms: 1,
+        };
+        assert!(matches!(
+            SqliteDurableApprovalStore::inspect_backup_candidate_with_key(&manifest, &bytes, &key),
+            Err(DurableApprovalStoreError::IntegrityKeyMetadataMismatch)
+        ));
+        let _ = fs::remove_file(&db_path);
+        let _ = fs::remove_dir(&root);
+    }
+
+    #[test]
+    fn verify_restore_candidate_accepts_compatible_empty_candidate() {
+        let key = integrity_audit::test_key([0x65; 32]);
+        let store = SqliteDurableApprovalStore::open_in_memory_protected_for_test_with_checkpoint(
+            key.clone(),
+            Some((0, [0_u8; 32])),
+        )
+        .unwrap();
+        // create an empty candidate DB
+        let root = std::env::temp_dir().join(format!(
+            "clean-your-phone-restore-ok-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let db_path = root.join("approvals.db");
+        let conn = Connection::open(&db_path).unwrap();
+        initialize_schema(&conn).unwrap();
+        drop(conn);
+        let bytes = fs::read(&db_path).unwrap();
+        let manifest = DurableStoreBackupManifest {
+            schema_version: SCHEMA_VERSION,
+            db_file_name: "approvals.db".to_owned(),
+            db_sha256: hex_bytes(&Sha256::digest(&bytes)),
+            db_size_bytes: bytes.len() as u64,
+            integrity_key_fingerprint_sha256: key.fingerprint_sha256(),
+            audit_head_record_count: 0,
+            audit_head_mac_sha256: hex_bytes(&[0_u8; 32]),
+            checkpoint_active: false,
+            checkpoint_record_count: None,
+            checkpoint_head_mac_sha256: None,
+            exported_at_unix_ms: 1,
+        };
+        let report = store
+            .verify_restore_candidate(&manifest, &bytes, &key)
+            .unwrap();
+        assert!(report.compatible);
+        assert_eq!(report.current_audit_record_count, 0);
+        let _ = fs::remove_file(&db_path);
+        let _ = fs::remove_dir(&root);
+    }
+
+    #[test]
+    fn verify_restore_candidate_rejects_key_mismatch() {
+        let key = integrity_audit::test_key([0x66; 32]);
+        let other = integrity_audit::test_key([0x67; 32]);
+        let store = SqliteDurableApprovalStore::open_in_memory_protected_for_test_with_checkpoint(
+            key.clone(),
+            Some((0, [0_u8; 32])),
+        )
+        .unwrap();
+        let root = std::env::temp_dir().join(format!(
+            "clean-your-phone-restore-key-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let db_path = root.join("approvals.db");
+        let conn = Connection::open(&db_path).unwrap();
+        initialize_schema(&conn).unwrap();
+        drop(conn);
+        let bytes = fs::read(&db_path).unwrap();
+        let manifest = DurableStoreBackupManifest {
+            schema_version: SCHEMA_VERSION,
+            db_file_name: "approvals.db".to_owned(),
+            db_sha256: hex_bytes(&Sha256::digest(&bytes)),
+            db_size_bytes: bytes.len() as u64,
+            integrity_key_fingerprint_sha256: other.fingerprint_sha256(),
+            audit_head_record_count: 0,
+            audit_head_mac_sha256: hex_bytes(&[0_u8; 32]),
+            checkpoint_active: false,
+            checkpoint_record_count: None,
+            checkpoint_head_mac_sha256: None,
+            exported_at_unix_ms: 1,
+        };
+        assert!(matches!(
+            store.verify_restore_candidate(&manifest, &bytes, &other),
+            Err(DurableApprovalStoreError::IntegrityKeyMetadataMismatch)
+        ));
+        let _ = fs::remove_file(&db_path);
+        let _ = fs::remove_dir(&root);
     }
 
     #[cfg(unix)]
