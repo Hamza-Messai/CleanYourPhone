@@ -205,6 +205,40 @@ pub struct IntegrityAuditVerification {
     pub suffix_truncation_protected: bool,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyRotationRecoveryStatus {
+    /// DB key fingerprint matches the currently available host credential key.
+    Ready,
+    /// Protected store but required key/account metadata is missing.
+    MissingMetadata,
+    /// Host credential key is missing; do NOT auto-create a replacement key.
+    MissingHostCredentialKey,
+    /// Host credential key exists but fingerprint does not match DB metadata.
+    FingerprintMismatch,
+    /// Host credential probe/read failed (locked/unavailable/error).
+    CredentialStoreUnavailable,
+    /// Store is not file-backed/protected by OS keyring integrity.
+    NotProtected,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct KeyRotationRecoveryReport {
+    pub protected_store: bool,
+    pub metadata_key_fingerprint_sha256: Option<String>,
+    pub host_key_fingerprint_sha256: Option<String>,
+    pub host_key_present: bool,
+    pub fingerprints_match: bool,
+    pub status: KeyRotationRecoveryStatus,
+    /// Explicitly false: this slice never rotates keys and never exports secrets.
+    pub rotation_performed: bool,
+    /// Explicitly false: this slice never imports/restores active durable state.
+    pub restore_performed: bool,
+    /// Explicitly false: no automatic key replacement/recovery mutation is performed.
+    pub automatic_mutation_performed: bool,
+    pub message: String,
+}
+
 #[derive(Clone)]
 pub struct SqliteDurableApprovalStore {
     connection: Arc<Mutex<Connection>>,
@@ -871,6 +905,128 @@ impl SqliteDurableApprovalStore {
             head_mac_sha256: hex_bytes(&head_mac),
             suffix_truncation_protected: self.integrity_enabled(),
         })
+    }
+
+    /// Read-only key-rotation/recovery status report.
+    ///
+    /// This never rotates keys, never creates/replaces host credentials, never exports secrets,
+    /// never imports/restores active state, and never escalates trust.
+    pub fn key_rotation_recovery_report(
+        &self,
+    ) -> Result<KeyRotationRecoveryReport, DurableApprovalStoreError> {
+        if !self.integrity_enabled() {
+            return Ok(KeyRotationRecoveryReport {
+                protected_store: false,
+                metadata_key_fingerprint_sha256: None,
+                host_key_fingerprint_sha256: None,
+                host_key_present: false,
+                fingerprints_match: false,
+                status: KeyRotationRecoveryStatus::NotProtected,
+                rotation_performed: false,
+                restore_performed: false,
+                automatic_mutation_performed: false,
+                message: "Store is not protected by an OS keyring integrity key; rotation/recovery policy does not apply.".to_owned(),
+            });
+        }
+
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| DurableApprovalStoreError::Unavailable)?;
+        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let metadata: Option<String> = tx
+            .query_row(
+                "SELECT metadata_value FROM security_metadata WHERE metadata_key = ?1",
+                [INTEGRITY_KEY_METADATA_NAME],
+                |row| row.get(0),
+            )
+            .optional()?;
+        tx.commit()?;
+        drop(connection);
+
+        let Some(metadata_fingerprint) = metadata else {
+            return Ok(KeyRotationRecoveryReport {
+                protected_store: true,
+                metadata_key_fingerprint_sha256: None,
+                host_key_fingerprint_sha256: None,
+                host_key_present: false,
+                fingerprints_match: false,
+                status: KeyRotationRecoveryStatus::MissingMetadata,
+                rotation_performed: false,
+                restore_performed: false,
+                automatic_mutation_performed: false,
+                message: "Protected store is missing integrity key metadata; fail closed. No automatic key creation/recovery performed.".to_owned(),
+            });
+        };
+
+        #[cfg(test)]
+        let probe = if let Some(key) = &self.test_integrity_key {
+            integrity_audit::ExistingKeyProbe::Present(key.clone())
+        } else {
+            integrity_audit::ExistingKeyProbe::Missing
+        };
+        #[cfg(not(test))]
+        let probe = {
+            let account = self
+                .keyring_account
+                .as_deref()
+                .ok_or(DurableApprovalStoreError::IntegrityRequiresFileDatabase)?;
+            integrity_audit::probe_existing_key(account)
+        };
+
+        let report = match probe {
+            integrity_audit::ExistingKeyProbe::Present(key) => {
+                let host_fp = key.fingerprint_sha256();
+                let fingerprints_match = host_fp == metadata_fingerprint;
+                KeyRotationRecoveryReport {
+                    protected_store: true,
+                    metadata_key_fingerprint_sha256: Some(metadata_fingerprint),
+                    host_key_fingerprint_sha256: Some(host_fp),
+                    host_key_present: true,
+                    fingerprints_match,
+                    status: if fingerprints_match {
+                        KeyRotationRecoveryStatus::Ready
+                    } else {
+                        KeyRotationRecoveryStatus::FingerprintMismatch
+                    },
+                    rotation_performed: false,
+                    restore_performed: false,
+                    automatic_mutation_performed: false,
+                    message: if fingerprints_match {
+                        "Host key matches DB metadata. No rotation/recovery performed.".to_owned()
+                    } else {
+                        "Host key fingerprint does not match DB metadata; fail closed. No automatic key replacement/rotation performed.".to_owned()
+                    },
+                }
+            }
+            integrity_audit::ExistingKeyProbe::Missing => KeyRotationRecoveryReport {
+                protected_store: true,
+                metadata_key_fingerprint_sha256: Some(metadata_fingerprint),
+                host_key_fingerprint_sha256: None,
+                host_key_present: false,
+                fingerprints_match: false,
+                status: KeyRotationRecoveryStatus::MissingHostCredentialKey,
+                rotation_performed: false,
+                restore_performed: false,
+                automatic_mutation_performed: false,
+                message: "Host credential key is missing for existing DB metadata; fail closed. No automatic key creation/recovery performed.".to_owned(),
+            },
+            integrity_audit::ExistingKeyProbe::Error(error) => KeyRotationRecoveryReport {
+                protected_store: true,
+                metadata_key_fingerprint_sha256: Some(metadata_fingerprint),
+                host_key_fingerprint_sha256: None,
+                host_key_present: false,
+                fingerprints_match: false,
+                status: KeyRotationRecoveryStatus::CredentialStoreUnavailable,
+                rotation_performed: false,
+                restore_performed: false,
+                automatic_mutation_performed: false,
+                message: format!(
+                    "Host credential store unavailable or unreadable; fail closed. No automatic mutation performed. detail={error}"
+                ),
+            },
+        };
+        Ok(report)
     }
 
     /// Exports a verifiable manifest for a protected DB snapshot.
@@ -4166,6 +4322,123 @@ mod tests {
         let _ = fs::remove_file(&link);
         let _ = fs::remove_file(&target);
         let _ = fs::remove_dir(&root);
+    }
+
+    #[test]
+    fn key_rotation_recovery_report_ready_for_protected_store_without_mutation() {
+        let key = integrity_audit::test_key([0x61; 32]);
+        let store =
+            SqliteDurableApprovalStore::open_in_memory_protected_for_test(key.clone()).unwrap();
+        let report = store.key_rotation_recovery_report().unwrap();
+        assert_eq!(report.status, KeyRotationRecoveryStatus::Ready);
+        assert!(report.protected_store);
+        assert!(report.host_key_present);
+        assert!(report.fingerprints_match);
+        assert!(!report.rotation_performed);
+        assert!(!report.restore_performed);
+        assert!(!report.automatic_mutation_performed);
+        assert_eq!(
+            report.metadata_key_fingerprint_sha256.as_deref(),
+            Some(key.fingerprint_sha256().as_str())
+        );
+        assert_eq!(
+            report.host_key_fingerprint_sha256.as_deref(),
+            Some(key.fingerprint_sha256().as_str())
+        );
+    }
+
+    #[test]
+    fn key_rotation_recovery_report_not_protected_for_unprotected_store() {
+        let store = SqliteDurableApprovalStore::open_in_memory().unwrap();
+        let report = store.key_rotation_recovery_report().unwrap();
+        assert_eq!(report.status, KeyRotationRecoveryStatus::NotProtected);
+        assert!(!report.protected_store);
+        assert!(!report.host_key_present);
+        assert!(!report.fingerprints_match);
+        assert!(!report.automatic_mutation_performed);
+    }
+
+    #[test]
+    fn key_rotation_recovery_report_fails_closed_when_metadata_missing() {
+        let key = integrity_audit::test_key([0x62; 32]);
+        let store = SqliteDurableApprovalStore::open_in_memory_protected_for_test(key).unwrap();
+        {
+            let conn = store.connection.lock().unwrap();
+            conn.execute(
+                "DELETE FROM security_metadata WHERE metadata_key = ?1",
+                params![INTEGRITY_KEY_METADATA_NAME],
+            )
+            .unwrap();
+        }
+        let report = store.key_rotation_recovery_report().unwrap();
+        assert_eq!(report.status, KeyRotationRecoveryStatus::MissingMetadata);
+        assert!(report.protected_store);
+        assert!(!report.automatic_mutation_performed);
+    }
+
+    #[test]
+    fn key_rotation_recovery_report_detects_host_key_mismatch_without_rotation() {
+        let key_a = integrity_audit::test_key([0x63; 32]);
+        let key_b = integrity_audit::test_key([0x64; 32]);
+        let store =
+            SqliteDurableApprovalStore::open_in_memory_protected_for_test(key_a.clone()).unwrap();
+        // Simulate host credential presenting a different key than DB metadata (no mutation).
+        let mismatched = SqliteDurableApprovalStore {
+            connection: store.connection.clone(),
+            max_sessions: store.max_sessions,
+            max_approvals: store.max_approvals,
+            keyring_account: store.keyring_account.clone(),
+            test_integrity_key: Some(key_b.clone()),
+            test_audit_head: store.test_audit_head.clone(),
+        };
+        let report = mismatched.key_rotation_recovery_report().unwrap();
+        assert_eq!(
+            report.status,
+            KeyRotationRecoveryStatus::FingerprintMismatch
+        );
+        assert!(report.host_key_present);
+        assert!(!report.fingerprints_match);
+        assert!(!report.rotation_performed);
+        assert!(!report.automatic_mutation_performed);
+        assert_eq!(
+            report.metadata_key_fingerprint_sha256.as_deref(),
+            Some(key_a.fingerprint_sha256().as_str())
+        );
+        assert_eq!(
+            report.host_key_fingerprint_sha256.as_deref(),
+            Some(key_b.fingerprint_sha256().as_str())
+        );
+    }
+
+    #[test]
+    fn key_rotation_recovery_report_detects_missing_host_key_without_auto_creation() {
+        let key = integrity_audit::test_key([0x65; 32]);
+        let store =
+            SqliteDurableApprovalStore::open_in_memory_protected_for_test(key.clone()).unwrap();
+        // Simulate missing host credential key while metadata remains.
+        let missing = SqliteDurableApprovalStore {
+            connection: store.connection.clone(),
+            max_sessions: store.max_sessions,
+            max_approvals: store.max_approvals,
+            keyring_account: store.keyring_account.clone(),
+            test_integrity_key: None,
+            test_audit_head: store.test_audit_head.clone(),
+        };
+        let report = missing.key_rotation_recovery_report().unwrap();
+        assert_eq!(
+            report.status,
+            KeyRotationRecoveryStatus::MissingHostCredentialKey
+        );
+        assert!(report.protected_store);
+        assert!(!report.host_key_present);
+        assert!(!report.fingerprints_match);
+        assert!(!report.rotation_performed);
+        assert!(!report.automatic_mutation_performed);
+        assert_eq!(
+            report.metadata_key_fingerprint_sha256.as_deref(),
+            Some(key.fingerprint_sha256().as_str())
+        );
+        assert_eq!(report.host_key_fingerprint_sha256, None);
     }
 
     #[test]
