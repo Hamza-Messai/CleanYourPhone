@@ -75,12 +75,40 @@ fn key_from_secret(mut secret: Vec<u8>) -> Result<IntegrityKey, String> {
     Ok(IntegrityKey(bytes))
 }
 
+#[derive(Debug)]
+pub(crate) enum ExistingKeyProbe {
+    Present(IntegrityKey),
+    Missing,
+    Error(String),
+}
+
+/// Probe for an existing key without creating one. Used for fail-closed status/reporting.
+pub(crate) fn probe_existing_key(account: &str) -> ExistingKeyProbe {
+    let _guard = match access_guard() {
+        Ok(guard) => guard,
+        Err(error) => return ExistingKeyProbe::Error(error),
+    };
+    let entry = match Entry::new(KEYRING_SERVICE, account) {
+        Ok(entry) => entry,
+        Err(error) => return ExistingKeyProbe::Error(error.to_string()),
+    };
+    match entry.get_secret() {
+        Ok(secret) => match key_from_secret(secret) {
+            Ok(key) => ExistingKeyProbe::Present(key),
+            Err(error) => ExistingKeyProbe::Error(error),
+        },
+        Err(KeyringError::NoEntry) => ExistingKeyProbe::Missing,
+        Err(error) => ExistingKeyProbe::Error(error.to_string()),
+    }
+}
+
 /// Load an existing key. Missing, locked, or unsupported credential stores are errors.
 pub(crate) fn load_existing_key(account: &str) -> Result<IntegrityKey, String> {
-    let _guard = access_guard()?;
-    let entry = Entry::new(KEYRING_SERVICE, account).map_err(|error| error.to_string())?;
-    let secret = entry.get_secret().map_err(|error| error.to_string())?;
-    key_from_secret(secret)
+    match probe_existing_key(account) {
+        ExistingKeyProbe::Present(key) => Ok(key),
+        ExistingKeyProbe::Missing => Err("NoEntry".to_owned()),
+        ExistingKeyProbe::Error(error) => Err(error),
+    }
 }
 
 /// Create a key only when the credential is absent. The caller must hold an IMMEDIATE
