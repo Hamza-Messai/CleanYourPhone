@@ -322,6 +322,34 @@ impl SqliteDurableApprovalStore {
         }
     }
 
+    #[cfg(windows)]
+    fn harden_windows_db_path_permissions(path: &Path) -> Result<(), DurableApprovalStoreError> {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        let meta = fs::symlink_metadata(path).map_err(|e| {
+            DurableApprovalStoreError::DatabasePathIdentity(format!(
+                "windows db metadata {}: {e}",
+                path.display()
+            ))
+        })?;
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(DurableApprovalStoreError::InsecureDatabasePath(format!(
+                "database path is not a regular file: {}",
+                path.display()
+            )));
+        }
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(DurableApprovalStoreError::InsecureDatabasePath(format!(
+                "database path is a reparse point: {}",
+                path.display()
+            )));
+        }
+        // Best-effort only: this does NOT apply a restrictive Windows DACL/ACL.
+        // There is no WinAPI ACL dependency in this crate yet; operators must place the DB in an
+        // access-controlled directory. Gate C still requires Windows ACL verification/hardening evidence.
+        Ok(())
+    }
+
     fn prepare_protected_database_path(path: &Path) -> Result<String, DurableApprovalStoreError> {
         Self::reject_symlink_path(path)?;
         // Ensure the DB file exists before canonicalization so key identity is stable.
@@ -358,6 +386,10 @@ impl SqliteDurableApprovalStore {
             fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(|e| {
                 DurableApprovalStoreError::DatabasePathIdentity(format!("chmod db file: {e}"))
             })?;
+        }
+        #[cfg(windows)]
+        {
+            Self::harden_windows_db_path_permissions(path)?;
         }
         let canonical_path = fs::canonicalize(path)
             .map_err(|error| DurableApprovalStoreError::DatabasePathIdentity(error.to_string()))?;
@@ -1767,6 +1799,10 @@ impl SqliteDurableApprovalStore {
                     destination.display()
                 ))
             })?;
+        }
+        #[cfg(windows)]
+        {
+            Self::harden_windows_db_path_permissions(destination)?;
         }
 
         let written = fs::read(destination).map_err(|e| {
@@ -3977,6 +4013,37 @@ mod tests {
         ));
         let _ = fs::remove_file(&link);
         let _ = fs::remove_file(&target);
+        let _ = fs::remove_dir(&root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_db_path_hardening_rejects_non_regular_and_accepts_regular_file() {
+        let root = std::env::temp_dir().join(format!(
+            "clean-your-phone-durable-win-acl-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+
+        // Directory is not an acceptable DB file path.
+        let err =
+            SqliteDurableApprovalStore::harden_windows_db_path_permissions(&root).unwrap_err();
+        assert!(matches!(
+            err,
+            DurableApprovalStoreError::InsecureDatabasePath(_)
+        ));
+
+        // Regular file passes this best-effort check. This does NOT prove a restrictive Windows
+        // DACL/ACL is applied; it only proves the path is a non-reparse regular file.
+        let db = root.join("approvals.sqlite");
+        fs::write(&db, b"").unwrap();
+        SqliteDurableApprovalStore::harden_windows_db_path_permissions(&db).unwrap();
+
+        let _ = fs::remove_file(&db);
         let _ = fs::remove_dir(&root);
     }
 }
