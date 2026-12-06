@@ -153,6 +153,14 @@ pub enum DurableApprovalStoreError {
     BackupManifestMismatch,
     #[error("backup manifest is invalid")]
     InvalidBackupManifest,
+    #[error(
+        "guarded restore apply denied: explicit operator action, verified backup-before-swap, and rollback evidence are required; active-store swap is not implemented"
+    )]
+    RestoreApplyDenied,
+    #[error(
+        "guarded restore apply is not implemented: no active-store import/swap, no trust escalation"
+    )]
+    RestoreApplyNotImplemented,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1847,6 +1855,60 @@ impl SqliteDurableApprovalStore {
         })
     }
 
+    /// Guarded restore-apply gate (FAIL-CLOSED, NOT IMPLEMENTED).
+    ///
+    /// This enforces design constraints for a future authenticated import/apply path:
+    /// explicit operator action, verified backup-before-swap, rollback evidence, no silent swap,
+    /// and no trust escalation. It NEVER imports into the active store and NEVER swaps files.
+    #[allow(dead_code)]
+    pub(crate) fn guarded_restore_apply_denied(
+        &self,
+        manifest: &DurableStoreBackupManifest,
+        db_bytes: &[u8],
+        key: &integrity_audit::IntegrityKey,
+        request: &GuardedRestoreApplyRequest,
+    ) -> Result<GuardedRestoreApplyDeniedReport, DurableApprovalStoreError> {
+        if !self.integrity_enabled() {
+            return Err(DurableApprovalStoreError::IntegrityRequiresFileDatabase);
+        }
+        // Verify current store and candidate first (read-only). Do not mutate state.
+        let _current = self.verify_integrity_audit()?;
+        let _candidate = self.verify_restore_candidate(manifest, db_bytes, key)?;
+
+        let current_backup_copy_path_present = match &request.current_backup_copy_path {
+            Some(path) => path.is_file(),
+            None => false,
+        };
+        let rollback_evidence_present = match &request.rollback_evidence_path {
+            Some(path) => path.exists(),
+            None => false,
+        };
+
+        let _report = GuardedRestoreApplyDeniedReport {
+            explicit_operator_action_confirmed: request.explicit_operator_action_confirmed,
+            current_backup_copy_path_present,
+            rollback_evidence_present,
+            acknowledge_no_silent_swap_no_trust_escalation: request
+                .acknowledge_no_silent_swap_no_trust_escalation,
+            current_store_verified: true,
+            candidate_verified: true,
+            active_store_swap_performed: false,
+            trust_escalation_performed: false,
+            denial_reason: "active-store import/swap is not implemented; explicit operator action + backup-before-swap evidence + rollback evidence are required and would still not authorize trust escalation".to_owned(),
+        };
+
+        if !request.explicit_operator_action_confirmed
+            || !current_backup_copy_path_present
+            || !rollback_evidence_present
+            || !request.acknowledge_no_silent_swap_no_trust_escalation
+        {
+            return Err(DurableApprovalStoreError::RestoreApplyDenied);
+        }
+
+        // Even when preconditions are stated, the active swap path is intentionally not implemented.
+        Err(DurableApprovalStoreError::RestoreApplyNotImplemented)
+    }
+
     /// Read-only plan for a verified restore-copy to a NEW destination path.
     ///
     /// Performs verification/compatibility checks and reports whether the destination is safe to use.
@@ -2131,6 +2193,34 @@ pub struct RestoreApplyPackagePlan {
     pub staged_candidate_would_overwrite: bool,
     /// Manual package only; no files written and no active-store swap/import.
     pub ready_to_build_package: bool,
+}
+
+/// Explicit operator-confirmed request for a future guarded restore-apply.
+///
+/// This is a design/fail-closed gate only. No active-store import/swap is implemented.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GuardedRestoreApplyRequest {
+    /// Caller must set this only after an explicit operator action in a trusted flow.
+    pub explicit_operator_action_confirmed: bool,
+    /// Path to a backup copy of the current active store (must exist; verification is required by future apply path).
+    pub current_backup_copy_path: Option<std::path::PathBuf>,
+    /// Rollback evidence path/reference must be present before any future swap.
+    pub rollback_evidence_path: Option<std::path::PathBuf>,
+    /// Caller must acknowledge there is no silent swap and no trust escalation.
+    pub acknowledge_no_silent_swap_no_trust_escalation: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct GuardedRestoreApplyDeniedReport {
+    pub explicit_operator_action_confirmed: bool,
+    pub current_backup_copy_path_present: bool,
+    pub rollback_evidence_present: bool,
+    pub acknowledge_no_silent_swap_no_trust_escalation: bool,
+    pub current_store_verified: bool,
+    pub candidate_verified: bool,
+    pub active_store_swap_performed: bool,
+    pub trust_escalation_performed: bool,
+    pub denial_reason: String,
 }
 
 fn initialize_schema(connection: &Connection) -> Result<(), DurableApprovalStoreError> {
@@ -4001,6 +4091,122 @@ mod tests {
         ));
         assert!(!dest.exists());
         let _ = fs::remove_file(&candidate_path);
+        let _ = fs::remove_dir(&root);
+    }
+
+    #[test]
+    fn guarded_restore_apply_denies_without_explicit_operator_action_or_evidence() {
+        let key = integrity_audit::test_key([0x79; 32]);
+        let store = SqliteDurableApprovalStore::open_in_memory_protected_for_test_with_checkpoint(
+            key.clone(),
+            Some((0, [0_u8; 32])),
+        )
+        .unwrap();
+        let root = std::env::temp_dir().join(format!(
+            "clean-your-phone-restore-guarded-deny-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let candidate_path = root.join("candidate.db");
+        let conn = Connection::open(&candidate_path).unwrap();
+        initialize_schema(&conn).unwrap();
+        drop(conn);
+        let bytes = fs::read(&candidate_path).unwrap();
+        let manifest = DurableStoreBackupManifest {
+            schema_version: SCHEMA_VERSION,
+            db_file_name: "candidate.db".to_owned(),
+            db_sha256: hex_bytes(&Sha256::digest(&bytes)),
+            db_size_bytes: bytes.len() as u64,
+            integrity_key_fingerprint_sha256: key.fingerprint_sha256(),
+            audit_head_record_count: 0,
+            audit_head_mac_sha256: hex_bytes(&[0_u8; 32]),
+            checkpoint_active: false,
+            checkpoint_record_count: None,
+            checkpoint_head_mac_sha256: None,
+            exported_at_unix_ms: 1,
+        };
+
+        let request = GuardedRestoreApplyRequest {
+            explicit_operator_action_confirmed: false,
+            current_backup_copy_path: None,
+            rollback_evidence_path: None,
+            acknowledge_no_silent_swap_no_trust_escalation: false,
+        };
+        let err = store
+            .guarded_restore_apply_denied(&manifest, &bytes, &key, &request)
+            .unwrap_err();
+        assert!(matches!(err, DurableApprovalStoreError::RestoreApplyDenied));
+        let _ = fs::remove_file(&candidate_path);
+        let _ = fs::remove_dir(&root);
+    }
+
+    #[test]
+    fn guarded_restore_apply_is_fail_closed_even_when_preconditions_are_present() {
+        let key = integrity_audit::test_key([0x7A; 32]);
+        let store = SqliteDurableApprovalStore::open_in_memory_protected_for_test_with_checkpoint(
+            key.clone(),
+            Some((0, [0_u8; 32])),
+        )
+        .unwrap();
+        let root = std::env::temp_dir().join(format!(
+            "clean-your-phone-restore-guarded-not-impl-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let candidate_path = root.join("candidate.db");
+        let conn = Connection::open(&candidate_path).unwrap();
+        initialize_schema(&conn).unwrap();
+        drop(conn);
+        let bytes = fs::read(&candidate_path).unwrap();
+        let manifest = DurableStoreBackupManifest {
+            schema_version: SCHEMA_VERSION,
+            db_file_name: "candidate.db".to_owned(),
+            db_sha256: hex_bytes(&Sha256::digest(&bytes)),
+            db_size_bytes: bytes.len() as u64,
+            integrity_key_fingerprint_sha256: key.fingerprint_sha256(),
+            audit_head_record_count: 0,
+            audit_head_mac_sha256: hex_bytes(&[0_u8; 32]),
+            checkpoint_active: false,
+            checkpoint_record_count: None,
+            checkpoint_head_mac_sha256: None,
+            exported_at_unix_ms: 1,
+        };
+        let backup_copy = root.join("current-backup-copy.db");
+        let rollback_evidence = root.join("rollback-evidence.json");
+        fs::write(&backup_copy, b"placeholder-backup-copy").unwrap();
+        fs::write(&rollback_evidence, b"{\"rollback\":\"evidence\"}").unwrap();
+
+        let request = GuardedRestoreApplyRequest {
+            explicit_operator_action_confirmed: true,
+            current_backup_copy_path: Some(backup_copy.clone()),
+            rollback_evidence_path: Some(rollback_evidence.clone()),
+            acknowledge_no_silent_swap_no_trust_escalation: true,
+        };
+        let err = store
+            .guarded_restore_apply_denied(&manifest, &bytes, &key, &request)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            DurableApprovalStoreError::RestoreApplyNotImplemented
+        ));
+
+        // No swap/import side effects: evidence files unchanged, candidate not applied anywhere.
+        assert_eq!(fs::read(&backup_copy).unwrap(), b"placeholder-backup-copy");
+        assert_eq!(
+            fs::read(&rollback_evidence).unwrap(),
+            b"{\"rollback\":\"evidence\"}"
+        );
+        let _ = fs::remove_file(&candidate_path);
+        let _ = fs::remove_file(&backup_copy);
+        let _ = fs::remove_file(&rollback_evidence);
         let _ = fs::remove_dir(&root);
     }
 
